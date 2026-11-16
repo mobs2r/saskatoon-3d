@@ -9,6 +9,8 @@ import { psxMaterial, tex } from './psx.js';
 import { makeZombie, Save, repTier, ragdollStart, ragdollStep, FACTIONS } from './missions.js';
 import { sfx, VOICES } from './dialogue.js';
 import { tomAt, TOM_MENU, TOM_VOICES, TOM_RADIUS, tomLine } from './tomhortons.js';
+import { pickVladLine } from './vlad.js';
+import { initBlood, spray, pool } from './blood.js';
 
 // ---------- zones ----------
 // camp:   riverside park north of Sask Cres E by the Buckwold + the Penthouse block   -> no zombies
@@ -266,7 +268,7 @@ export class Life {
       this.scene.add(g); this.zombies.push(g); return;
     }
   }
-  killZombie(z, by, from, power = 1.2) { const u = z.userData; if (u.dead) return; u.dead = true; const f = from || this.player.p; ragdollStart(z, f.x, f.y, power); if (by === 'player') this.loot(u); }
+  killZombie(z, by, from, power = 1.2) { const u = z.userData; if (u.dead) return; u.dead = true; const f = from || this.player.p; { const zx = u.x ?? z.position.x, zy = u.y ?? -z.position.z, l = Math.hypot(zx - f.x, zy - f.y) || 1; initBlood(this.scene, this.ground); spray(zx, zy, this.ground.at(zx, zy) + 1.3, 'zombie', (zx - f.x) / l, (zy - f.y) / l); setTimeout(() => pool(zx, zy, 'zombie'), 700); } ragdollStart(z, f.x, f.y, power); if (by === 'player') this.loot(u); }
   // zombie loot: cash every kill, sometimes rounds for your gun, rarely a vest
   loot(u) { const S = this.SV, c = 8 + Math.floor(Math.random() * 28); S.cash += c; let t = `+$${c}`;
     const W = window.__weaponInfo?.(this.player); if (W?.clip && W.key !== '22' && Math.random() < 0.35) { const n = 2 + Math.floor(Math.random() * W.clip * 0.4); W.ammo.res += n; t += ` · +${n} rounds`; }
@@ -289,7 +291,7 @@ export class Life {
   }
   // ---------------- provocation ----------------
   attackNpc(n, melee) {
-    const u = n.userData; if (u.dead || u.essential) return; u.hp -= melee ? 1 : 2; sfx(melee ? 'thud' : 'shot'); const fac = u.faction || 'lanewatch';
+    const u = n.userData; if (u.dead || u.essential) return; u.hp -= melee ? 1 : 2; sfx(melee ? 'thud' : 'shot'); const fac = u.faction || 'lanewatch'; { const bk = fac === 'clowns' ? 'clown' : 'human', pp = this.player.p, l = Math.hypot(u.x - pp.x, u.y - pp.y) || 1; initBlood(this.scene, this.ground); spray(u.x, u.y, this.ground.at(u.x, u.y) + 1.3, bk, (u.x - pp.x) / l, (u.y - pp.y) / l); if (u.hp <= 0) setTimeout(() => pool(u.x, u.y, bk), 700); }
     const killed = u.hp <= 0; this.repHit(killed ? -25 : -10, fac);
     if (killed) { u.dead = true; ragdollStart(n, this.player.p.x, this.player.p.y, melee ? 0.6 : 1); this.dropLoot?.(n); this.MS.pop(fac === 'clowns' ? 'KILLER CLOWN DOWN' : fac === 'marquee' ? 'YOU KILLED AN OMERTA MEMBER' : fac === 'midway' ? 'YOU KILLED A FURRY' : u.role === 'civ' || u.role === 'vendor' ? 'YOU KILLED A SURVIVOR' : 'YOU KILLED A LANE WATCH GUARD', '#ff5040'); }
     for (const m of this.npcs) { const w = m.userData; if (w.dead || (w.faction || 'lanewatch') !== fac) continue; if (Math.hypot(w.x - u.x, w.y - u.y) < 28) { if (w.role === 'guard' || w.role === 'patrol') w.hostile = true; else w.fleeT = 18; } }
@@ -304,7 +306,7 @@ export class Life {
   key(e) {
     if (this.MS.blocking || this.dead || this.player.driving) return;
     if (e.code === 'KeyT') { const n = this.nearestNpc(); if (!n) return; e.stopImmediatePropagation(); this.talk(n); }
-    else if (this.offer?.menu && /^Digit[123]$/.test(e.code)) { e.stopImmediatePropagation(); this.buyTom(this.offer.menu[+e.code.slice(5) - 1]); }
+    else if (this.offer?.menu && /^Digit[1-5]$/.test(e.code) && this.offer.menu[+e.code.slice(5) - 1]) { e.stopImmediatePropagation(); this.buyTom(this.offer.menu[+e.code.slice(5) - 1]); }
     else if (e.code === 'KeyB' && this.offer?.menu) { e.stopImmediatePropagation(); this.buyTom(this.offer.menu[0]); }
     else if (e.code === 'KeyB' && this.offer) { e.stopImmediatePropagation(); this.buy(this.offer); }
     else if (e.code === 'KeyH') { this.useHeal(); }
@@ -313,6 +315,7 @@ export class Life {
     const u = n.userData, P = this.player; n.rotation.y = Math.atan2(P.p.y - u.y, P.p.x - u.x);
     if (this.hostileOnSight()) { this.MS.dlg.play([['guard', "We know what you did. Walk away while you still can."]]); return; }
     if (u.vendor?.tom) { this.MS.dlg.play([['tom', tomLine()]], () => { this.offer = u.vendor; this.offerT = this.t; }); return; }
+    if (u.vendor?.vlad) { this.MS.dlg.play(pickVladLine(), () => { this.offer = u.vendor; this.offerT = this.t; }); return; }   // vlad.js: random pool (incl. the 2-page fish joke)
     if (u.role === 'vendor') { this.MS.dlg.play(u.vendor.lines, () => { this.offer = u.vendor; this.offerT = this.t; }); return; }
     if (u.line && (u.name || u.voice)) { const L = Array.isArray(u.line) ? u.line[Math.floor(Math.random() * u.line.length)] : u.line; this.MS.dlg.play([[u.voice || 'guild', L, u.name]]); return; }   // named NPCs (e.g. The Omerta)
     if (u.role === 'guard' || u.role === 'patrol') { this.MS.dlg.play([['guard', GUARD_LINES[Math.floor(Math.random() * GUARD_LINES.length)]]]); return; }
@@ -327,7 +330,8 @@ export class Life {
   buyTom(m) {
     const S = this.SV; if (S.cash < m.price) { this.MS.pop(`Need $${m.price} (have $${S.cash})`, '#ff9040'); return; }
     S.cash -= m.price; sfx('buy');
-    if (m.coffee) { this.hp = Math.min(100, this.hp + m.heal); this.player.coffeeT = 45; this.MS.pop(`${m.item} +${m.heal} HP · push boost 45s`, '#ffd040'); }
+    if (m.coffee) { this.hp = Math.min(100, this.hp + m.heal); this.player.coffeeT = 45; this.player.stam = 1; this.player.winded = false; this.MS.pop(`${m.item} +${m.heal} HP · full stamina · push boost 45s`, '#ffd040'); }
+    else if (m.instant) { this.hp = Math.min(100, this.hp + m.heal); this.MS.pop(`${m.item} (−$${m.price}) +${m.heal} HP`, '#ffd040'); }
     else { S.inv[m.item] = (S.inv[m.item] || 0) + 1; this.MS.pop(`Bought ${m.item} (−$${m.price}) · H to eat`); }
     Save.save(S);
   }
@@ -351,12 +355,14 @@ export class Life {
       const dx = P.p.x - u.x, dy = P.p.y - u.y, d = Math.hypot(dx, dy);
       if (d > 110) { this.scene.remove(z); this.zombies.splice(i, 1); continue; }
       const nb = this.night(); let mx = 0, my = 0, sp = u.speed * (1 + 0.4 * nb); const aggro = u.aggro * (1 + 0.25 * nb);   // night: 1.4x speed, 1.25x aggro range
-      const safe = tomAt(P.p.x, P.p.y);   // Tom Hortons sanctuary: the dead don't aggro on anyone inside it
+      const safe = tomAt(P.p.x, P.p.y);   // Vlad Norton's sanctuary: the dead don't aggro on anyone inside it
       // the dead hunt ALL humans: the player first, otherwise the nearest living NPC (any faction) — except inside Klaus Veen's club
       if (!(d < aggro && !blocking && !this.dead && !safe) && !window.__CLUB) { u.preyT = (u.preyT || 0) - dt; if (u.preyT <= 0) { u.preyT = 0.8; u.prey = null; let bd = aggro * 0.85; for (const m of this.npcs) { const w = m.userData; if (w.dead || w.static || w.zombie || factionOf(w) === 'clowns' || w.zAbs != null) continue; const e = Math.hypot(w.x - u.x, w.y - u.y); if (e < bd) { bd = e; u.prey = m; } } }
         const m = u.prey, w = m?.userData; if (w && !w.dead) { const ex = w.x - u.x, ey = w.y - u.y, e = Math.hypot(ex, ey) || 1; mx = ex / e; my = ey / e; u.biteN = (u.biteN || 0) - dt;
           if (e < 1.15 && u.biteN <= 0) { u.biteN = 1.0; w.fleeT = 6; if (w.essential) {} else if ((w.hp = (w.hp ?? 3) - 1) <= 0) { w.dead = true; ragdollStart(m, u.x, u.y, 0.8); this.dropLoot?.(m); u.prey = null; } } } }
-      if (d < aggro && !blocking && !this.dead && !safe) { mx = dx / d; my = dy / d; if (Math.random() < dt * 0.15) sfx('moan', Math.max(0.2, 1 - d / 20)); }
+      if (d < aggro && !blocking && !this.dead && !safe) { mx = dx / d; my = dy / d;
+        // around corners: follow the nav-grid flow field (nav.js) instead of walking into the wall; line of sight re-checked 4x/s
+        const NAV = window.__NAV; if (NAV && d > 1.2) { u.losT = (u.losT || 0) - dt; if (u.losT <= 0) { u.losT = 0.25 + Math.random() * 0.1; u.los = NAV.clear(u.x, u.y, P.p.x, P.p.y, this.ground.at(u.x, u.y)); } if (!u.los) { const f = NAV.dir(u.x, u.y); if (f) { mx = f.x; my = f.y; } } } if (Math.random() < dt * 0.15) sfx('moan', Math.max(0.2, 1 - d / 20)); }
       else if (!(mx || my)) { u.wt -= dt; if (u.wt <= 0) { u.wt = 3 + Math.random() * 5; const a = Math.random() * 6.28; u.wx = Math.cos(a); u.wy = Math.sin(a); } mx = u.wx; my = u.wy; sp *= 0.3; }
       const p = { x: u.x + mx * sp * dt, y: u.y + my * sp * dt }; this.col.resolve(p, 0.3, this.ground.at(p.x, p.y), 0.4);
       const th = tomAt(u.x, u.y);
@@ -417,7 +423,7 @@ export class Life {
     if (this.offer && (t - this.offerT > 12 || !talkable || talkable.userData.vendor !== this.offer)) this.offer = null;
     const S = this.SV;
     this.prompt.style.display = (talkable || this.offer) && !blocking && !P.driving ? 'block' : 'none';
-    this.prompt.innerHTML = this.offer?.menu ? `TOM HORTONS — ${this.offer.menu.map((m, i) => `${i + 1} ${m.item} ($${m.price})`).join(' · ')}` : this.offer ? `B — buy ${this.offer.item} ($${this.offer.price})` : talkable ? `T — talk${talkable.userData.name ? ' to ' + talkable.userData.name : ''}${talkable.userData.role === 'vendor' ? ' / trade' : ''}` : '';
+    this.prompt.innerHTML = this.offer?.menu ? `${this.offer.menuName || "VLAD NORTON'S"} — ${this.offer.menu.map((m, i) => `${i + 1} ${m.item} ($${m.price})`).join(' · ')}` : this.offer ? `B — buy ${this.offer.item} ($${this.offer.price})` : talkable ? `T — talk${talkable.userData.name ? ' to ' + talkable.userData.name : ''}${talkable.userData.role === 'vendor' ? ' / trade' : ''}` : '';
     const heals = VENDORS.filter(v => v.heal > 0).reduce((a, v) => a + (S.inv[v.item] || 0), 0);
     this.ui.innerHTML = heals ? `<div class="lz">H heal (${heals})</div>` : '';   // health/armor/money live in the GTA HUD (gtahud.js)
   }

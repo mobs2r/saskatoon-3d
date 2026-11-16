@@ -4,7 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { psxMaterial, PSX } from './psx.js';
 import { V, boxPlatform } from './world.js';
-const PAINT = { silver: 0xa4a8ac, white: 0xe8e8e2, maroon: 0x6a1418, darkgreen: 0x1e3c2a, navy: 0x1a2440, black: 0x1a1a1c, champagne: 0xb8a888, red: 0x9a1c18 };
+const PAINT = { silver: 0xa4a8ac, white: 0xe8e8e2, maroon: 0x6a1418, darkgreen: 0x1e3c2a, navy: 0x1a2440, black: 0x1a1a1c, champagne: 0xb8a888, red: 0x9a1c18, burnt: 0x2e2724, rust: 0x5a3a26 };
 // merged solid core (lower body + cab) so parked cars aren't hollow
 function coreGeo([L, W, H]) { return mergeGeometries([new THREE.BoxGeometry(L * 0.9, H * 0.36, W * 0.86).translate(0, H * 0.33, 0), new THREE.BoxGeometry(L * 0.42, H * 0.3, W * 0.78).translate(-L * 0.04, H * 0.66, 0)]); }
 function coreMesh(d) { return new THREE.Mesh(coreGeo(d), psxMaterial({ tint: 0x161618 })); }
@@ -58,7 +58,7 @@ export async function buildCars(ground, colliders, extra = []) {
       const zl = (ground.at(c.x - sa * tw, c.y + ca * tw)), zrt = ground.at(c.x + sa * tw, c.y - ca * tw), z = (zf + zr) / 2 - 0.02;
       if (c.z != null) e.set(0, a, 0); else e.set(Math.atan2(zl - zrt, 2 * tw), a, Math.atan2(zf - zr, 2 * wb)); q.setFromEuler(e);   // c.z: seat flat on a paved slab (carports)
       m4.compose(V(c.x, c.y, c.z ?? z), q, new THREE.Vector3(1, 1, 1));
-      ip && (ip.setMatrixAt(i, m4), ip.setColorAt(i, new THREE.Color(PAINT[c.c] ?? 0xcccccc))); id && id.setMatrixAt(i, m4); ic.setMatrixAt(i, m4);
+      ip && (ip.setMatrixAt(i, m4), ip.setColorAt(i, new THREE.Color(PAINT[c.c] ?? 0xcccccc))); id && id.setMatrixAt(i, m4); if (id && list.some(q => q.burnt)) id.setColorAt(i, new THREE.Color(c.burnt ? 0x3a302c : 0xffffff));   // ruins.js: burnt-out shells (glass gone, trim charred) ic.setMatrixAt(i, m4);
       if (c.lights) { ir && ir.setMatrixAt(li, m4); ib && ib.setMatrixAt(li, m4); li++;
         for (const [side, col] of [[0.42, 'rgba(255,30,20,1)'], [-0.42, 'rgba(40,90,255,1)']]) { const s = new THREE.Sprite(glowSprite(col)); s.position.copy(V(c.x - sa * side - ca * 0.1, c.y + ca * side - sa * 0.1, z + 1.62)); s.scale.set(1.8, 1.8, 1); s.userData.red = side > 0; grp.add(s); sprites.push(s);
           // coloured wash on the road around the car (additive disc draped flat), alternating with the bar

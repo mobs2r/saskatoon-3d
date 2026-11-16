@@ -7,6 +7,8 @@
 // Naming rule (user): businesses still operating get light parody names; closed ones keep the real name (Clothes Cafe closed
 // Apr 2026, StarPhoenix). Everything is lettered in Questrial. Theatre marquee kept from ring 2.
 import * as THREE from 'three';
+import { maybeRussian } from './cyr.js';
+import { drawDecay, decayLevel } from './decay.js';
 import { V, Geo, obb } from './world.js';
 import { psxMaterial, PSX } from './psx.js';
 import { HERO } from './bw2009.js';
@@ -268,15 +270,16 @@ export function buildBroadway({ S, ground, T = {}, col }) {
         R(x0, z0 + 3.0, x1, z0 + 3.1, '#1a1a1a');   // sign-band shadow line
       }
       g.fillStyle = 'rgba(20,18,16,0.35)'; g.fillRect(0, Y(sfz + 0.25), w, 0.25 * sy);   // splash grime
+      if (!isTheatre && !window.__NO_DECAY) drawDecay(g, { X, Y, R, L, Hh, upper, glass, id: b.id, sfz });
     });
     tex.minFilter = THREE.LinearMipmapLinearFilter;
     const o = 0.07, Pq = (u, z) => V(a[0] + ux * u + nx * o, a[1] + uy * u + ny * o, base + z);
     const fg = new Geo(), nc = Math.max(1, Math.ceil(L / 1.5)), nr = Math.max(1, Math.ceil(Hh / 1.2));   // subdivided so vertex-lit lamps fall off across the face
     for (let i = 0; i < nc; i++) for (let j = 0; j < nr; j++) { const u0 = L * i / nc, u1 = L * (i + 1) / nc, z0 = Hh * j / nr, z1 = Hh * (j + 1) / nr; fg.quad(Pq(u0, z0), Pq(u1, z0), Pq(u1, z1), Pq(u0, z1), [u0 / L, z0 / Hh, u1 / L, z0 / Hh, u1 / L, z1 / Hh, u0 / L, z1 / Hh]); }
     mesh(fg, psxMaterial({ map: tex }));
-    const lit = hs(b.id + 11) < 0.78;
+    const lit = hs(b.id + 11) < 0.78 && decayLevel(b.id) !== 'burnt';
     for (const [x0, z0, x1, z1] of glass) if (lit) { const P = (u, z) => V(a[0] + ux * u + nx * (o + 0.02), a[1] + uy * u + ny * (o + 0.02), base + z); nightG.quad(P(x0, z0), P(x1, z0), P(x1, z1), P(x0, z1), [0, 0, 1, 0, 1, 1, 0, 1], 0, new THREE.Color(x1 - x0, z1 - z0, hs(b.id + x0))); }
-    for (const [x0, z0, x1, z1] of upper) if (hs(b.id + x0 * 13 + z0) < 0.3) { const P = (u, z) => V(a[0] + ux * u + nx * (o + 0.02), a[1] + uy * u + ny * (o + 0.02), base + z); upperNight.quad(P(x0, z0), P(x1, z0), P(x1, z1), P(x0, z1), [0, 0, 1, 0, 1, 1, 0, 1], 0, new THREE.Color(x1 - x0, z1 - z0, hs(b.id + x0 * 3))); }
+    for (const [x0, z0, x1, z1] of upper) if (decayLevel(b.id) !== 'burnt' && hs(b.id + x0 * 13 + z0) < 0.3) { const P = (u, z) => V(a[0] + ux * u + nx * (o + 0.02), a[1] + uy * u + ny * (o + 0.02), base + z); upperNight.quad(P(x0, z0), P(x1, z0), P(x1, z1), P(x0, z1), [0, 0, 1, 0, 1, 1, 0, 1], 0, new THREE.Color(x1 - x0, z1 - z0, hs(b.id + x0 * 3))); }
     if (HS && !isTheatre) {   // wrap the exposed side walls in the same material (corner blocks read as one building, not a cream box)
       let ring = b.f; let A2 = 0; for (let i = 0; i < ring.length; i++) { const p = ring[i], q = ring[(i + 1) % ring.length]; A2 += p[0] * q[1] - q[0] * p[1]; } if (A2 < 0) ring = ring.slice().reverse();
       for (let i = 0; i < ring.length; i++) { const p = ring[i], q = ring[(i + 1) % ring.length], Ls = Math.hypot(q[0] - p[0], q[1] - p[1]); if (Ls < 3) continue; const sux = (q[0] - p[0]) / Ls, suy = (q[1] - p[1]) / Ls; if (Math.abs(suy) > 0.5) continue;
@@ -296,7 +299,7 @@ export function buildBroadway({ S, ground, T = {}, col }) {
     // sign boards per unit (first unit = the business name), awnings on some
     const ang = Math.atan2(ny, nx);
     for (let u = 0; u < units; u++) {
-      const SH = HS?.shops?.[u], nm = SH?.n || (u === 0 ? name : FILL[Math.floor(hs(b.id * 3 + u) * FILL.length)]), [bg, fgc] = SH ? [SH.bg, SH.fg] : PAL[Math.floor(hs(nm) * PAL.length)], font = SH?.font || FONTS[Math.floor(hs(nm + 'f') * FONTS.length)];
+      const SH = HS?.shops?.[u], nm = maybeRussian(SH?.n || (u === 0 ? name : FILL[Math.floor(hs(b.id * 3 + u) * FILL.length)]), b.id * 0.37 + u * 5.1, SH?.keep || window.__NO_CYR), [bg, fgc] = SH ? [SH.bg, SH.fg] : PAL[Math.floor(hs(nm) * PAL.length)], font = SH?.font || FONTS[Math.floor(hs(nm + 'f') * FONTS.length)];
       const uwu = U1[u] - U0[u], sw = SH?.band ? uwu - 0.1 : uwu - 0.9, um = (U0[u] + U1[u]) / 2, cxm = a[0] + ux * um, cym = a[1] + uy * um, zs = base + 0.3 + WALK + 3.42;
       const sm = new THREE.Mesh(new THREE.BoxGeometry(0.14, SH?.band ? 0.72 : 0.62, sw), [new THREE.MeshBasicMaterial({ map: textTex(nm, bg, fgc, font, 1024, 112) }), ...Array(5).fill(new THREE.MeshBasicMaterial({ color: new THREE.Color(bg).multiplyScalar(0.6) }))]);
       sm.position.copy(V(cxm + nx * 0.14, cym + ny * 0.14, zs)); sm.rotation.y = ang; grp.add(sm);

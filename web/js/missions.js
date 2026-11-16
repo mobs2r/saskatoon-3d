@@ -17,7 +17,7 @@ export const FACTIONS = {
   v_guns: { name: 'Bridge City Arms', turf: 'gun stores', color: '#9aa0a8', vendor: true },
   v_skate: { name: 'Veen Skate Supply', turf: 'skate shops (a Klaus Veen joint)', color: '#b070ff', vendor: true },
   v_golf: { name: 'Golf USA', turf: 'golf & sports (a Klaus Veen joint)', color: '#4ab06a', vendor: true },
-  v_tom: { name: 'Tom Hortons', turf: 'coffee & donuts', color: '#c8302a', vendor: true },
+  v_tom: { name: "Vlad Norton's", turf: 'coffee & donuts', color: '#c8302a', vendor: true },
   v_063: { name: '0.63', turf: 'convenience stores', color: '#f08020', vendor: true },
   kestrel: { name: 'Task Force Kestrel', turf: 'Buckwold Bridge deck (military base of operations)', color: '#7a8a4a' },   // fictional military unit; hostile once provoked
 };
@@ -63,6 +63,16 @@ export function makeZombie() {
   return g;
 }
 
+
+// the small '!' over a mission character's head (canvas sprite, Questrial, faint)
+const _bang = {}; function bangMat(stranger) { const k = stranger ? 's' : 'm'; if (_bang[k]) return _bang[k];
+  const c = document.createElement('canvas'); c.width = 32; c.height = 64; const g = c.getContext('2d'); g.font = 'bold 56px Questrial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.lineWidth = 6; g.strokeStyle = 'rgba(20,16,8,0.85)'; g.strokeText('!', 16, 34); g.fillStyle = stranger ? '#e8e8e8' : '#f0c020'; g.fillText('!', 16, 34);
+  const t = new THREE.CanvasTexture(c); return _bang[k] = new THREE.SpriteMaterial({ map: t, transparent: true, opacity: 0.8, depthWrite: false, fog: false }); }
+const _bb = new THREE.Box3(), _wp = new THREE.Vector3();
+function placeBang(m, npc, t) { if (!npc) return; const ud = m.userData; npc.getWorldPosition(_wp); ud.wp = { x: _wp.x, y: -_wp.z };
+  if (ud.fixed ??= (() => { let sk = false; npc.traverse(o => { if (o.isSkinnedMesh) sk = true; }); return sk; })()) { ud.ox = 0; ud.oz = 0; ud.oy = 1.72; } else if ((ud.bbT = (ud.bbT || 0) - 1) <= 0) { _bb.setFromObject(npc); const ok = isFinite(_bb.max.y); ud.oy = ok ? _bb.max.y - _wp.y : 1.8; ud.ox = ok ? (_bb.min.x + _bb.max.x) / 2 - _wp.x : 0; ud.oz = ok ? (_bb.min.z + _bb.max.z) / 2 - _wp.z : 0; ud.bbT = 30; }
+  m.position.set(_wp.x + ud.ox, _wp.y + ud.oy + 0.32 + Math.sin(t * 2.2) * 0.05, _wp.z + ud.oz); }
 export class Missions {
   constructor({ scene, camera, player, ground, col, hud }) {
     Object.assign(this, { scene, camera, player, ground, col, hud }); this.dlg = new Dialogue(); this.S = Save.load(); this.S.inv ??= {}; for (const k of Object.keys(FACTIONS)) this.S.rep[k] ??= (k === 'midway' ? 10 : 0); if (this.S.loadout) Object.assign(player.loadout, this.S.loadout);
@@ -75,6 +85,8 @@ export class Missions {
     this.gate = () => { for (const m of this.markers) { const d = m.userData.def, ok = (!d.requires || this.S.done[d.requires]) && !(d.once && this.S.done[d.id]) && !d.hidden?.(this); if (!this.active) m.visible = ok; m.userData.npc.visible = true; } };
     window.addEventListener('mousedown', (e) => { if (e.button === 0 && !this.dlg.active && !this.blocking && !this.player.driving && !this.player.paused && (this.active?.armed || (!this.active && this.S.done.lw1_bins_night))) this.fire(); });
     window.addEventListener('keydown', (e) => { if (this.screen.style.display === 'block' && (e.code === 'Space' || e.code === 'Enter')) { this.screen.style.display = 'none'; } });
+    this.mprompt = document.createElement('div'); this.mprompt.id = 'mprompt'; document.body.appendChild(this.mprompt);
+    addEventListener('keydown', (e) => { if (e.code !== 'KeyT' || e.repeat || !this.talkable || this.active || this.blocking || this.confirming || this.player.driving) return; e.stopImmediatePropagation(); const d = this.talkable, P = this.player; if (P.mode === 'skate') P.v = 0; this.talkable = null; this.mprompt.style.display = 'none'; if (d.confirm) this.askConfirm(d); else this.start(d); }, true);
   }
   // permanent-choice gate (e.g. the Omerta's contract on Peter Frost): Y accepts, N walks away
   askConfirm(d) {
@@ -94,10 +106,12 @@ export class Missions {
   }
   get blocking() { return this.dlg.active || this.screen.style.display === 'block'; }
   addMarker(d) {
+    // user 11:06: no big glowing cylinders on mission characters. They're talked to like any NPC (walk up, T); the only tell is a
+    // small, faint, bobbing '!' billboard over the head (+ the radar blip).
     const [x, y] = d.start, z = d.startZ ?? this.ground.at(x, y);
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 2.4, 20, 1, true), new THREE.MeshBasicMaterial({ color: d.type === 'stranger' ? 0xe8e8e8 : 0xf0c020, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false }));
-    m.position.copy(V(x, y, z + 1.2)); m.userData.def = d; this.scene.add(m); this.markers.push(m);
-    if (d.npcObj) { m.userData.npc = d.npcObj; if (d.markerScale) m.scale.setScalar(d.markerScale); return; }   // setpiece-owned giver (e.g. Peter Frost in his rocking chair)
+    const m = new THREE.Sprite(bangMat(d.type === 'stranger')); m.scale.set(0.2, 0.4, 1); m.renderOrder = 5;
+    m.position.copy(V(x, y, z + 2.2)); m.userData.def = d; this.scene.add(m); this.markers.push(m);
+    if (d.npcObj) { m.userData.npc = d.npcObj; return; }   // setpiece-owned giver (e.g. Peter Frost in his rocking chair)
     let npc;   // Darlene: retired dispatcher, red parka, grey hair, navy toque
     if (npcReady()) { npc = makeRigged('civ', Object.assign({ coat: 0x8a2a22, hairc: 0xa8a8a0, skin: 0xe8c4ac, hatc: 0x2a4a8a, backpack: false }, d.look || {})); npc.traverse(o => { if (o.isMesh) o.userData.npc = null; }); npc.userData.npc = true; }
     else { npc = makeZombie(); npc.userData.npc = true; npc.traverse(o => { if (o.isMesh && o.material.color?.getHex() === 0x7d8a72) o.material = new THREE.MeshBasicMaterial({ color: 0xd8b8a0 }); });
@@ -114,6 +128,7 @@ export class Missions {
   }
   nextObjective() {
     const A = this.active; A.step++; A.objT = 0; this.clearObjectiveObjects();
+    if (this.mprompt) this.mprompt.style.display = 'none';
     const o = A.d.objectives[A.step]; if (!o) { A.armed = false; return this.dlg.play(A.d.debrief || [], () => this.complete()); }
     o.setup?.(this, A); this.pop(o.title);
     if (o.lines) this.dlg.play(o.lines);
@@ -138,6 +153,7 @@ export class Missions {
     // one click = the stick up close on foot, otherwise Walt's .22 (free roam unlocks after Bins Night). Survivors can be hit too —
     // that is what provokes them (life.js).
     if (window.__NOGUN) { this.pop('No guns in here', '#ffd21a'); return; }
+    if ((window.__JAM || 0) > performance.now() && this.player.weapon()) { this.pop('Jammed! (Bramble)', '#bfd8ff'); return; }
     const A = this.active, P = this.player, L = this.life; this.ray.setFromCamera(new THREE.Vector2(0, 0), this.camera); this.ray.far = /frost/i.test(P.weapon() || '') ? 140 : 40;
     const targets = [...this.zombies, ...(L ? L.zombies : [])].filter(z => !z.userData.dead), npcs = L ? L.npcs.filter(n => !n.userData.dead) : [];
     const hits = this.ray.intersectObjects([...targets, ...npcs], true);
@@ -170,7 +186,7 @@ export class Missions {
   pop(t, c = '#ffd040') { const e = document.createElement('div'); e.className = 'mpop'; e.style.color = c; e.textContent = t; document.body.appendChild(e); setTimeout(() => e.remove(), 2200); }
   fail(why) {
     const A = this.active; if (!A) return; this.active = null; this.cleanup();
-    this.showScreen(`<h1 style="color:#ff5040">MISSION FAILED</h1><h2>${A.d.title}</h2><p>${why}</p><p>Score ${A.score} · Lameshots ${A.lames}</p><p class="k">Walk back to the yellow marker to retry · SPACE to close</p>`);
+    this.showScreen(`<h1 style="color:#ff5040">MISSION FAILED</h1><h2>${A.d.title}</h2><p>${why}</p><p>Score ${A.score} · Lameshots ${A.lames}</p><p class="k">Talk to them again (look for the !) to retry · SPACE to close</p>`);
   }
   complete() {
     const A = this.active, d = A.d, time = this.t - A.t0; this.active = null;
@@ -182,7 +198,7 @@ export class Missions {
     const rows = S.boards[d.id].slice(0, 5).map((e, i) => `<tr${e === entry ? ' class="me"' : ''}><td>${i + 1}</td><td>${e.score}</td><td>${Math.floor(e.time / 60)}:${String(e.time % 60).padStart(2, '0')}</td><td>${e.date}</td></tr>`).join('');
     this.showScreen(`<h1>MISSION COMPLETE</h1><h2>${d.title}</h2>
       <p>Score <b>${A.score}</b> (time bonus ${timeBonus}, trick shots ${A.tshots}, lameshots ${A.lames}, bites ${A.bites}) · rank #${rank}</p>
-      <p>${d.type === 'stranger' ? `<span style="color:#e8e8e8">? Strangers &amp; Freaks — ${d.giver}</span>` : ''}${Object.entries(d.rep || {}).map(([f, v]) => `<span style="color:${FACTIONS[f]?.color}">${FACTIONS[f]?.name ?? f} ${v > 0 ? '+' : ''}${v}</span> → ${S.rep[f]} (${repTier(S.rep[f])})`).join(' · ')}</p>
+      <p>${d.type === 'stranger' ? `<span style="color:#e8e8e8">! Strangers &amp; Freaks — ${d.giver}</span>` : ''}${Object.entries(d.rep || {}).map(([f, v]) => `<span style="color:${FACTIONS[f]?.color}">${FACTIONS[f]?.name ?? f} ${v > 0 ? '+' : ''}${v}</span> → ${S.rep[f]} (${repTier(S.rep[f])})`).join(' · ')}</p>
       <table><tr><th>#</th><th>Score</th><th>Time</th><th>Date</th></tr>${rows}</table><p class="k">Local leaderboard · SPACE to close</p>`);
   }
   showScreen(h) { this.screen.innerHTML = h; this.screen.style.display = 'block'; }
@@ -190,15 +206,19 @@ export class Missions {
   update(dt) {
     this.t += dt; this.dlg.update(dt); const P = this.player, A = this.active;
     if (this.trickActive()) this.lastTrick = this.t;
-    for (const m of this.markers) { m.rotation.y += dt; const npc = m.userData.npc; if (npc.userData.head) npc.userData.head.rotation.y = Math.sin(this.t * 0.7) * 0.4;
+    for (const m of this.markers) { const npc = m.userData.npc; if (npc.userData.head) npc.userData.head.rotation.y = Math.sin(this.t * 0.7) * 0.4;
       const d = m.userData.def; if (d.roam && !this.active && !this.dlg.active) {   // roaming giver: walk the route, pause at each point, marker follows
         const R = m.userData.roam ??= { i: 0, wait: 2, x: d.start[0], y: d.start[1] }; const near = Math.hypot(P.p.x - R.x, P.p.y - R.y) < 4;
         if (!near && (R.wait -= dt) <= 0) { const [tx, ty] = d.roam[R.i], dx = tx - R.x, dy = ty - R.y, L = Math.hypot(dx, dy); if (L < 0.3) { R.i = (R.i + 1) % d.roam.length; R.wait = 2 + Math.random() * 4; } else { const st = Math.min(L, 1.15 * dt); R.x += dx / L * st; R.y += dy / L * st; npc.rotation.y = Math.atan2(dy, dx); } }
         else if (near) npc.rotation.y = Math.atan2(P.p.y - R.y, P.p.x - R.x);
-        d.start = [R.x, R.y]; const gz = this.ground.at(R.x, R.y); m.position.copy(V(R.x, R.y, gz + 1.2)); npc.position.copy(V(R.x + 0.9, R.y + 0.3, gz)); } }
+        d.start = [R.x, R.y]; const gz = this.ground.at(R.x, R.y); npc.position.copy(V(R.x + 0.9, R.y + 0.3, gz)); }
+      placeBang(m, npc, this.t); }
     if (!A) {
       this.gate?.();
-      if (!this.blocking && !P.driving && !this.life?.dead) for (const m of this.markers) { const d = m.userData.def; if (m.visible && Math.hypot(P.p.x - d.start[0], P.p.y - d.start[1]) < 1.6) { if (P.mode === 'skate') { P.v = 0; } if (d.confirm) { if (!this.confirming) this.askConfirm(d); } else this.start(d); break; } }
+      // walk up + T, like any NPC (no walk-into trigger any more)
+      this.talkable = null;
+      if (!this.blocking && !P.driving && !this.life?.dead) for (const m of this.markers) { const d = m.userData.def; if (!m.visible) continue; const w = m.userData.wp; const dn = w ? Math.hypot(P.p.x - w.x, P.p.y - w.y) : 1e9; if (dn < 2.6 || Math.hypot(P.p.x - d.start[0], P.p.y - d.start[1]) < 1.8) { this.talkable = d; break; } }
+      this.mprompt.style.display = this.talkable ? 'block' : 'none'; if (this.talkable) this.mprompt.textContent = `T — talk to ${this.talkable.giver || 'them'}`;
       this.ui.innerHTML = ''; return;
     }
     const o = A.d.objectives[A.step];
@@ -237,7 +257,7 @@ function essentialMat() {   // red downward chevron, drawn on top of everything,
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return _essM = new THREE.SpriteMaterial({ map: t, depthTest: false, depthWrite: false, fog: false, transparent: true });
 }
 export const LANE_WATCH_1 = {
-  id: 'lw1_bins_night', title: 'Lane Watch 1 — Bins Night', faction: 'lanewatch', start: [-452.0, 316.6], npcAt: [-450.0, 316.6, -2.3],
+  id: 'lw1_bins_night', giver: 'Darlene', title: 'Lane Watch 1 — Bins Night', faction: 'lanewatch', start: [-452.0, 316.6], npcAt: [-450.0, 316.6, -2.3],
   // Darlene roams 10th St (south sidewalk) instead of standing in the Penthouse entrance; her marker walks with her
   roam: [[-461, 316.6], [-440, 316.8], [-421, 316.4], [-406, 316.2], [-421, 316.4], [-440, 316.8]], par: 240, timeLimit: 480, failScore: -1000,
   rep: { lanewatch: 15, marquee: -2 },
@@ -283,7 +303,7 @@ export const LANE_WATCH_1 = {
 // thin: go over the edge and you freeze.
 const BR = { x: -188.6, y: 681.6 };   // stranded pickup at the edge of the standing south span (S.bridges truss1907, d ≈ BL/4 − 7 m)
 export const LANE_WATCH_2 = {
-  id: 'lw2_past_victoria', title: 'Lane Watch 2 — Past Victoria', faction: 'lanewatch', anyShot: true, requires: 'lw1_bins_night', start: [-151.5, 468.0], npcAt: [-153.6, 466.6, 0.6],
+  id: 'lw2_past_victoria', giver: 'Ron', title: 'Lane Watch 2 — Past Victoria', faction: 'lanewatch', anyShot: true, requires: 'lw1_bins_night', start: [-151.5, 468.0], npcAt: [-153.6, 466.6, 0.6],
   look: { coat: 0x4a5a3a, hairc: 0x8a8478, skin: 0xe2bc9e, hatc: 0x9a2a20, backpack: false }, par: 300, timeLimit: 600, failScore: -1000,
   rep: { lanewatch: 20, kestrel: 5 },
   briefing: [

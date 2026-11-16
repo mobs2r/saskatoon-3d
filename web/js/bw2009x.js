@@ -59,11 +59,18 @@ export function buildBwExtras({ grp, HS, E, base, top, Hh, WALK, ctex, textTex, 
 // St. Joseph Catholic (rose window, arched portal, cupola turret; its belfry tower is in marquee.js), the brick gable hall north of it,
 // Koimisis Tis Theotokou Greek Orthodox (blue dome + gold cross), Augustana Lutheran (steep A-frame + free-standing bell tower with gold
 // spire), Emmanuel Anglican (stone lancets + square tower). Stained glass glows a little at night.
+// weathered precast concrete for Augustana's fins: grey-beige, vertical rain streaks, grime at the foot, a recessed reveal line
+let _concT = null; function concreteTex() { if (_concT) return _concT; const c = document.createElement('canvas'); c.width = 32; c.height = 128; const g = c.getContext('2d');
+  g.fillStyle = '#b4ad9f'; g.fillRect(0, 0, 32, 128); for (let i = 0; i < 260; i++) { const v = 150 + Math.random() * 40 | 0; g.fillStyle = `rgba(${v},${v - 6},${v - 16},0.35)`; g.fillRect(Math.random() * 32, Math.random() * 128, 2, 2); }
+  for (let i = 0; i < 9; i++) { const x = Math.random() * 30, len = 20 + Math.random() * 70, gr = g.createLinearGradient(0, 4, 0, 4 + len); gr.addColorStop(0, 'rgba(70,64,56,0.45)'); gr.addColorStop(1, 'rgba(70,64,56,0)'); g.fillStyle = gr; g.fillRect(x, 4, 1 + Math.random() * 2, len); }
+  const ft = g.createLinearGradient(0, 100, 0, 128); ft.addColorStop(0, 'rgba(60,52,40,0)'); ft.addColorStop(1, 'rgba(60,52,40,0.6)'); g.fillStyle = ft; g.fillRect(0, 100, 32, 28);
+  g.fillStyle = 'rgba(40,36,30,0.55)'; g.fillRect(15, 0, 2, 128); g.fillStyle = 'rgba(70,64,56,0.8)'; g.fillRect(0, 0, 32, 3);
+  _concT = new THREE.CanvasTexture(c); _concT.magFilter = THREE.NearestFilter; return _concT; }
 const CHURCH = {
-  552423672: { front: [1, 0], wall: 0xb8a888, stone: 0xd8ccb0, rose: true, cupola: [1], portal: 3 },
+  552423672: { front: [1, 0], wall: 0xb8a888, stone: 0xb3a994, rose: true, cupola: [1], portal: 3, buttress: true, apse: true, plinth: true },
   552423673: { front: [1, 0], wall: 0x8a4a32, stone: 0xd8c8a8, portal: 1, rose: false, lancetFront: 3 },
   1305491713: { front: [0, -1], wall: 0xe8e0cc, stone: 0xf4f0e4, dome: 0x2a5aa8, portal: 1, rose: true },
-  429082527: { front: [-1, 0], wall: 0xd8d0c0, stone: 0xf0ece0, aframe: true, bell: [-1, 1], portal: 1 },
+  429082527: { front: [-1, 0], wall: 0xd8d0c0, stone: 0xb9b2a4, aframe: true, bell: [-1, 1], portal: 1, buttress: true, plinth: true, fins: true },
   541817653: { front: [0, -1], wall: 0x9a9284, stone: 0xc8c0b0, tower: true, portal: 1, rose: true },
 };
 export function buildChurches({ S, ground, col }) {
@@ -102,6 +109,25 @@ export function buildChurches({ S, ground, col }) {
       for (let k = 0; k < 12; k++) { const a = k * Math.PI / 6; const w = new THREE.Mesh(new THREE.PlaneGeometry(0.35, 0.9), new THREE.MeshBasicMaterial({ map: glass(k), side: THREE.DoubleSide })); w.position.copy(P(Math.cos(a) * 2.02, Math.sin(a) * 2.02, dz + 1.1)); w.rotation.y = ang - a + Math.PI / 2; grp.add(w); }
       add(new THREE.BoxGeometry(0.12, 1.4, 0.12), gold, 0, 0, dz + 5.0); add(new THREE.BoxGeometry(0.12, 0.12, 0.8), gold, 0, 0, dz + 5.3); add(new THREE.BoxGeometry(0.12, 0.12, 0.5), gold, 0, 0, dz + 4.75, ang + 0.4); }
     if (C.aframe) { const ah = top - gmin + rise + 5; for (const s of [-1, 1]) { const pl = add(new THREE.BoxGeometry(2 * o.hu * 0.9, 0.3, Math.hypot(o.hv + 0.6, ah - (top - gmin)) + 1), psxMaterial({ tint: 0x3a3a3e }), 0, s * (o.hv + 0.6) / 2, top + (ah - (top - gmin)) / 2); pl.rotateX(s * (Math.PI / 2 - Math.atan2(ah - (top - gmin), o.hv + 0.6))); } }
+    // de-boxing (user: Augustana + St. Joseph's read as boxes): stone plinth band, stepped buttresses between the lancets, eave trim,
+    // a half-round apse behind St. Joseph's altar, and Augustana's tall vertical concrete fins between its narrow side windows
+    if (C.plinth) { for (const s of [-1, 1]) { add(new THREE.BoxGeometry(2 * o.hu + 0.4, 0.9, 0.22), stoneM, 0, s * (o.hv + 0.1), gmin + 0.45); add(new THREE.BoxGeometry(0.22, 0.9, 2 * o.hv + 0.4), stoneM, s * (o.hu + 0.1), 0, gmin + 0.45); }
+      for (const s of [-1, 1]) add(new THREE.BoxGeometry(2 * o.hu + 0.5, 0.25, 0.4), stoneM, 0, s * (o.hv + 0.16), top - 0.1); }
+    if (C.buttress) for (let u = -o.hu + 0.5; u <= o.hu - 0.4; u += 3.4) for (const s of [-1, 1]) { const H = top - gmin - 0.6;
+      const bM = psxMaterial({ map: concreteTex() }), bcM = psxMaterial({ tint: 0x6e6a62 });   /* weathered concrete, dark flashing (r12 review: flat cream pilasters) */
+      add(new THREE.BoxGeometry(0.7, H * 0.6, 0.75), bM, u, s * (o.hv + 0.37), gmin + H * 0.3); add(new THREE.BoxGeometry(0.6, H * 0.4, 0.5), bM, u, s * (o.hv + 0.25), gmin + H * 0.8);
+      const cap = add(new THREE.BoxGeometry(0.76, 0.16, 0.95), bcM, u, s * (o.hv + 0.4), gmin + H * 0.6 + 0.12); cap.rotateX(s * 0.5);
+      add(new THREE.BoxGeometry(0.66, 0.12, 0.56), bcM, u, s * (o.hv + 0.25), gmin + H + 0.02);                                   // top cap
+      add(new THREE.BoxGeometry(0.82, 0.45, 0.85), bcM, u, s * (o.hv + 0.37), gmin + 0.22);                                      // grimy footing
+      if (C.fins) { const finM = psxMaterial({ map: concreteTex() }), capM = psxMaterial({ tint: 0x6e6a62 });
+        add(new THREE.BoxGeometry(0.3, H + 1.5, 0.9), finM, u + 1.7, s * (o.hv + 0.45), gmin + (H + 1.5) / 2);                 // fin
+        add(new THREE.BoxGeometry(0.42, H + 1.2, 0.18), finM, u + 1.7, s * (o.hv + 0.95), gmin + (H + 1.2) / 2);                // thicker nosing on the fin's face
+        add(new THREE.BoxGeometry(0.46, 0.14, 1.1), capM, u + 1.7, s * (o.hv + 0.5), gmin + H + 1.55);                           // dark metal flashing cap
+        add(new THREE.BoxGeometry(0.5, 0.5, 1.15), capM, u + 1.7, s * (o.hv + 0.5), gmin + 0.25); } }                            // grimy footing
+    if (C.apse) { const r = o.hv * 0.72, h = top - gmin - 0.8, u0 = -o.hu; const ap = add(new THREE.CylinderGeometry(r, r, h, 14, 1, false, 0, Math.PI), wallM, u0, 0, gmin + h / 2); ap.rotation.y = ang + Math.PI;
+      const rf = add(new THREE.ConeGeometry(r + 0.25, rise * 0.8 + 1, 14, 1, false, 0, Math.PI), psxMaterial({ tint: 0x4a4a50 }), u0, 0, gmin + h + (rise * 0.8 + 1) / 2); rf.rotation.y = ang + Math.PI;
+      for (let k = 1; k < 4; k++) { const a2 = Math.PI / 2 + k * Math.PI / 4; const w = add(new THREE.PlaneGeometry(0.7, 2.6), new THREE.MeshBasicMaterial({ map: glass(k + 9) }), u0 - Math.sin(a2 - Math.PI / 2) * (r + 0.03), Math.cos(a2 - Math.PI / 2) * (r + 0.03) * 0 + (k - 2) * r * 0.62, gmin + 3.6, ang + Math.PI - (k - 2) * 0.7); }
+      col?.addCircle(P(u0 - r * 0.45, 0, 0).x, -P(u0 - r * 0.45, 0, 0).z, r * 0.62, { zTop: gmin + h, kind: 'wall' }); }
     if (C.bell) { const bu = C.bell[0] * (o.hu + 4), bv = C.bell[1] * (o.hv + 3), h = 15; add(new THREE.BoxGeometry(2.2, h, 2.2), stoneM, bu, bv, gmin + h / 2); add(new THREE.BoxGeometry(2.4, 0.3, 2.4), wallM, bu, bv, gmin + h);
       const bl = add(new THREE.CylinderGeometry(0.3, 0.55, 0.7, 10, 1, true), psxMaterial({ tint: 0x8a6a2a, side: THREE.DoubleSide }), bu, bv, gmin + h - 1.5);
       add(new THREE.ConeGeometry(1.2, 6.5, 4), gold, bu, bv, gmin + h + 3.25, ang + Math.PI / 4); add(new THREE.BoxGeometry(0.1, 1.0, 0.1), gold, bu, bv, gmin + h + 7.0);

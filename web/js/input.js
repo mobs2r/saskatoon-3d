@@ -34,9 +34,9 @@ export class Input {
     if (gp) {
       const dz = v => !Number.isFinite(v) || Math.abs(v) < 0.15 ? 0 : v,   // odd HID devices report missing/NaN axes: treat as centred
         b = i => !!gp.buttons[i]?.pressed, tr = i => gp.buttons[i]?.value || 0;
-      this.pad = { lx: dz(gp.axes[0]), ly: dz(gp.axes[1]), rx: dz(gp.axes[2]), ry: dz(gp.axes[3]), a: b(0), b: b(1), x: b(2), y: b(3), lt: tr(6), rt: tr(7), start: b(9), back: b(8), dl: b(14), dr: b(15), dd: b(13), lb: b(4), rb: b(5), l3: b(10) };
+      this.pad = { lx: dz(gp.axes[0]), ly: dz(gp.axes[1]), rx: dz(gp.axes[2]), ry: dz(gp.axes[3]), a: b(0), b: b(1), x: b(2), y: b(3), lt: tr(6), rt: tr(7), start: b(9), back: b(8), dl: b(14), dr: b(15), dd: b(13), du: b(12), lb: b(4), rb: b(5), l3: b(10) };
       const p = this.pad, pv = this.padPrev;
-      for (const k of ['a', 'b', 'x', 'y', 'start', 'back', 'lb', 'rb', 'dl', 'dr', 'dd']) { if (p[k] && !pv[k]) this.edges.push({ a: 'pad_' + k }); if (!p[k] && pv[k]) this.edges.push({ a: 'padup_' + k }); }
+      for (const k of ['a', 'b', 'x', 'y', 'start', 'back', 'lb', 'rb', 'dl', 'dr', 'dd', 'du']) { if (p[k] && !pv[k]) this.edges.push({ a: 'pad_' + k }); if (!p[k] && pv[k]) this.edges.push({ a: 'padup_' + k }); }
       this.padPrev = { ...p };
       if (this.flickMode) { this.flick.x = p.rx; this.flick.y = p.ry; this.flick.src = 'pad'; }
       else { this.look.x += p.rx * 900 * dt; this.look.y += p.ry * 600 * dt; if (p.rx || p.ry) this.lookT = performance.now(); }

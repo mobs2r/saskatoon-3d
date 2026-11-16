@@ -7,7 +7,7 @@ import { V } from './world.js';
 import { makeZombie } from './missions.js';
 
 const SAVE_KEY = 'saskatoon07.campaign.v1';
-export const TITLE_CAM = { pos: [-150, 850, 18], look: [-216, 735, 4.5], fov: 52, time: 18.05, fog: [70, 950] };
+export const TITLE_CAM = { pos: [-150, 775, 16], look: [-262, 648, 4.5], fov: 52, time: 17.25, fog: [90, 1100] };   // 09:20 relit: dusk, collapsed truss across the frame, camp lights right
 
 export function buildTitle({ camera, scene, ground, S, DAY, PSX, player, onStart }) {
   const Q = new URLSearchParams(location.search);
@@ -21,6 +21,7 @@ export function buildTitle({ camera, scene, ground, S, DAY, PSX, player, onStart
   const deck = (f) => { let cum = [0]; for (let i = 1; i < P.length; i++) cum.push(cum[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1])); const d = cum[cum.length - 1] * f; let i = 1; while (i < P.length - 1 && cum[i] < d) i++; const t = (d - cum[i - 1]) / (cum[i] - cum[i - 1] || 1), a = P[i - 1], b = P[i]; return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t + 0.75]; };
   const routes = [];
   for (let i = 0; i < 6; i++) { const f0 = 0.03 + Math.random() * 0.1, f1 = f0 + 0.05 + Math.random() * 0.1, o = (Math.random() - 0.5) * 4.5; const a = deck(f0), b = deck(Math.min(0.235, f1)); routes.push([[a[0] + o, a[1], a[2]], [b[0] + o * 0.8, b[1], b[2]]]); }
+  for (let i = 0; i < 8; i++) { const f0 = 0.56 + Math.random() * 0.1, f1 = Math.min(0.7, f0 + 0.02 + Math.random() * 0.04), o = (Math.random() - 0.5) * 4; const a = deck(f0), b = deck(f1); routes.push([[a[0] + o, a[1], a[2]], [b[0] + o * 0.7, b[1], b[2]]]); }   // the near (north) span: readable silhouettes
   for (let i = 0; i < 9; i++) { const x = -235 + Math.random() * 90, y = 624 + Math.random() * 30, x2 = x + (Math.random() - 0.5) * 24, y2 = y + (Math.random() - 0.5) * 10; routes.push([[x, y, null], [x2, y2, null]]); }
   const zs = routes.map(([a, b]) => { const g = makeZombie(); g.userData.alwaysAnim = true; scene.add(g); return { g, a, b, t: Math.random(), dir: Math.random() < 0.5 ? 1 : -1, wait: Math.random() * 3, spd: 0.35 + Math.random() * 0.35 }; });
   const zAt = (p, x, y) => p[2] != null ? p[2] : ground.at(x, y);
@@ -32,11 +33,11 @@ export function buildTitle({ camera, scene, ground, S, DAY, PSX, player, onStart
 #tmenu .wm{position:absolute;left:7.5vw;top:20vh;font:400 clamp(54px,8.4vw,128px)/1 Questrial,sans-serif;letter-spacing:.04em;color:#f2ede2;text-shadow:0 0 24px rgba(0,0,0,.6)}
 #tmenu .wm i{font-style:normal;color:#e23a2e}
 #tmenu .sub{position:absolute;left:7.7vw;top:calc(20vh + clamp(60px,9vw,138px));font-size:13px;letter-spacing:.42em;color:#9a958a}
-#tmenu ul{position:absolute;left:7.6vw;top:50vh;list-style:none;margin:0;padding:0}
-#tmenu li{font-size:clamp(17px,1.55vw,24px);line-height:2.05;letter-spacing:.06em;color:#bdb6a6;cursor:pointer;transition:color .12s,padding-left .12s,opacity .12s;opacity:.86}
+#tmenu ul{position:absolute;left:7.6vw;bottom:calc(4.5vh + 30px);list-style:none;margin:0;padding:0}
+#tmenu li{font-size:clamp(15px,min(1.55vw,3.2vh),24px);line-height:min(2.05em,7.4vh);letter-spacing:.06em;color:#bdb6a6;cursor:pointer;transition:color .12s,padding-left .12s,opacity .12s;opacity:.86}
 #tmenu li.on{color:#fff;padding-left:6px;opacity:1}
 #tmenu li.off{color:#5e5a52;cursor:default}
-#tmenu .pane{position:absolute;left:7.6vw;top:50vh;max-width:min(560px,42vw);font-size:14px;line-height:1.6;color:#cfc8b8}
+#tmenu .pane{position:absolute;left:7.6vw;top:calc(20vh + clamp(60px,9vw,138px) + 34px);bottom:calc(4.5vh + 30px);overflow:auto;max-width:min(560px,42vw);font-size:14px;line-height:1.6;color:#cfc8b8}
 #tmenu .pane b{color:#fff;font-weight:400}
 #tmenu .foot{position:absolute;left:7.6vw;bottom:4.5vh;font-size:11px;letter-spacing:.18em;color:#6e6a62}
 #tmenu .q{position:absolute;inset:0;background:#000;display:flex;align-items:center;justify-content:center;font-size:20px;letter-spacing:.3em;color:#8a857a}

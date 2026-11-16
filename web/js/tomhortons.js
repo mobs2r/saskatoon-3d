@@ -1,8 +1,8 @@
-// TOM HORTONS: every location in the mapped area is still open through the apocalypse (running joke).
+// VLAD NORTON'S (was the 'Tom Hortons' parody; renamed by the user 09:44): every location in the mapped area is still open through the apocalypse (running joke).
 // The parody wordmark is our own texture (tools/make_tomhortons.py): Yellowtail script (OFL) with the 'o' in Tom drawn as a
 // flat crosshair. Each store has lit windows, a staffer behind the drive-thru window who never leaves (deadpan babble),
 // survivors hanging around plus a drive-thru line with a car in the lane, and a menu you can buy from with cash:
-// coffee is a small heal plus a push-speed boost, donuts and Tombits heal. Zombies won't aggro on or path into the ~15 m
+// coffee is a small heal plus a push-speed boost, donuts and Vladbits heal. Zombies won't aggro on or path into the ~15 m
 // sanctuary radius.
 // Real locations come from OSM (the 'Tim Hortons' polygon at 1101 Broadway Ave, inside the current slice). The rest are
 // listed in DESIGN.md for later map rings.
@@ -11,25 +11,26 @@ import { V } from './world.js';
 import { buildFlagpoles } from './flags.js';
 
 export const TOM_SITES = [
-  // user (07:28): no Tom Hortons ON Broadway (the real Broadway Tim's opened ~2013). The 2007 store sits on the 8th St E strip
+  // user (07:28): no Vlad Norton's ON Broadway (the real Broadway Tim's opened ~2013). The 2007 store (then the Tom Hortons parody) sits on the 8th St E strip
   // instead, on the commercial lot south of 8th (OSM way 1458600386), drive-thru facing 8th.
   { id: 'th-8th-st', addr: '8th St E', x: 470.8, y: -84.0, w: 10.6, d: 11.6, replaces: 1458600386 },
 ];
 // 1101 Broadway is a real OSM Tim Hortons (way 561367068) sharing a building with a gas-bar shop (way 927256328) beside the
 // station canopy (way 561367066) at Broadway Ave & 11th St E. Those two footprints were being drawn as gable houses, which made
 // the store look dropped on a residential lot; they are rebuilt here as the parody 'SHALE' gas bar on a paved forecourt.
-export const GAS_SITES = [{ shop: [252.2, 260.1, -111.7, -100.9], canopy: [253.0, 265.8, -84.8, -67.6], lot: [236, 270, -116, -60] }];
+// user 09:44: the SHALE parody is now VLAD'S GAS BAR, with a real diner inside (vlad.js: pocket interior, Vlad Norton at the counter).
+export const GAS_SITES = [{ shop: [244.0, 262.5, -114.5, -99.6], canopy: [253.0, 265.8, -84.8, -67.6], lot: [236, 270, -116, -60] }];
 export const TOM_REPLACES = new Set([...TOM_SITES.map(s => s.replaces), 561367068, 927256328, 561367066]);   // 561367068: the old Broadway Tim's footprint, now just the gas bar's shop
 export const TOM_RADIUS = 15;
 export function tomAt(x, y, r = TOM_RADIUS) { for (const s of TOM_SITES) { const d = Math.hypot(x - s.x, y - s.y); if (d < r) return { s, d }; } return null; }
 export const TOM_MENU = [
   { key: 'Digit1', item: 'Double-double', price: 2, heal: 12, coffee: true },
   { key: 'Digit2', item: 'Donut', price: 3, heal: 25 },
-  { key: 'Digit3', item: 'Tombits (10)', price: 5, heal: 40 },
+  { key: 'Digit3', item: 'Vladbits (10)', price: 5, heal: 40 },
 ];
-export const TOM_VOICES = { tom: { name: 'Tom Hortons (counter)', pitch: 230, speed: 26, wave: 'triangle', vary: 0.06, formant: 1200, gain: 0.12 } };
-const LINES = ["Double-double?", "We're open.", "Welcome to Tom Hortons. Double-double?", "Roll up the rim's still on. Please play again.",
-  "The dead don't come in here. Nobody knows why. Double-double?", "Tombits are fresh. Fresh enough.", "Sorry, out of the steeped tea. Double-double?",
+export const TOM_VOICES = { tom: { name: "Vlad Norton's (counter)", pitch: 230, speed: 26, wave: 'triangle', vary: 0.06, formant: 1200, gain: 0.12 } };
+const LINES = ["Double-double?", "We're open.", "Welcome to Vlad Norton's. Double-double?", "Roll up the rim's still on. Please play again.",
+  "The dead don't come in here. Nobody knows why. Double-double?", "Vladbits are fresh. Fresh enough.", "Sorry, out of the steeped tea. Double-double?",
   "Have a good one.", "Twenty-four hours. That's the policy, eh."];
 export const tomLine = () => LINES[Math.floor(Math.random() * LINES.length)];
 
@@ -92,18 +93,25 @@ export function buildTomHortons({ scene, ground, col, life, makePerson }) {
     const [sx0, sx1, sy0, sy1] = G.shop, sz = ground.at((sx0 + sx1) / 2, (sy0 + sy1) / 2) + 0.1, sw = sx1 - sx0, sd = sy1 - sy0;
     bx(sw, sd, 3.8, M2(0xb8b4ac), (sx0 + sx1) / 2, (sy0 + sy1) / 2, sz + 1.9); bx(sw + 0.3, sd + 0.3, 0.2, M2(0x5a5a5a), (sx0 + sx1) / 2, (sy0 + sy1) / 2, sz + 3.9);
     bx(sw - 1.5, 0.05, 2.0, M2(0xfff0c0), (sx0 + sx1) / 2, sy1 + 0.03, sz + 1.2);   // lit shop glass (north)
-    const fas = new THREE.Mesh(new THREE.PlaneGeometry(sw, 0.7), new THREE.MeshBasicMaterial({ map: signTex('SHALE', '#e8c020', '#c81818') })); fas.position.copy(V((sx0 + sx1) / 2, sy1 + 0.17, sz + 3.3)); grp.add(fas);
+    const fas = new THREE.Mesh(new THREE.PlaneGeometry(sw, 0.7), new THREE.MeshBasicMaterial({ map: signTex("VLAD'S GAS BAR · DINER", '#f2ead8', '#b8102c') })); fas.position.copy(V((sx0 + sx1) / 2, sy1 + 0.17, sz + 3.3)); grp.add(fas);
     const [cx0, cx1, cy0, cy1] = G.canopy, cz = ground.at((cx0 + cx1) / 2, (cy0 + cy1) / 2) + 0.1;
     bx(cx1 - cx0, cy1 - cy0, 0.6, M2(0xe8e4dc), (cx0 + cx1) / 2, (cy0 + cy1) / 2, cz + 5.0);
-    for (const fy of [cy0 - 0.01, cy1 + 0.01]) { const f = new THREE.Mesh(new THREE.PlaneGeometry(cx1 - cx0, 0.6), new THREE.MeshBasicMaterial({ map: signTex('SHALE', '#c81818', '#f0d020'), side: THREE.DoubleSide })); f.position.copy(V((cx0 + cx1) / 2, fy, cz + 5.0)); grp.add(f); }
+    { const cm = new THREE.MeshBasicMaterial({ map: signTex("VLAD'S", '#b8102c', '#f6f0e2') });   // fascia on all four sides, each facing out (no mirrored text)
+      for (const [w, px, py, ry] of [[cx1 - cx0, (cx0 + cx1) / 2, cy0 - 0.02, 0], [cx1 - cx0, (cx0 + cx1) / 2, cy1 + 0.02, Math.PI], [cy1 - cy0, cx0 - 0.02, (cy0 + cy1) / 2, -Math.PI / 2], [cy1 - cy0, cx1 + 0.02, (cy0 + cy1) / 2, Math.PI / 2]]) { const f = new THREE.Mesh(new THREE.PlaneGeometry(w, 0.6), cm); f.position.copy(V(px, py, cz + 5.0)); f.rotation.y = ry; grp.add(f); } }
     for (const px of [cx0 + 2.5, cx1 - 2.5]) for (const py of [cy0 + 3, cy1 - 3]) { bx(0.35, 0.35, 4.7, M2(0xd8d4cc), px, py, cz + 2.35); col.addCircle(px, py, 0.3, { zTop: cz + 5.2, kind: 'pole' }); }
-    for (const px of [cx0 + 4.2, cx1 - 4.2]) { bx(0.9, 6.5, 0.2, M2(0x9a968e), px, (cy0 + cy1) / 2, cz + 0.1); for (const py of [(cy0 + cy1) / 2 - 1.6, (cy0 + cy1) / 2 + 1.6]) { bx(0.6, 0.9, 1.6, M2(0xd8d0c0), px, py, cz + 1.0); bx(0.62, 0.92, 0.35, M2(0xc81818), px, py, cz + 1.75); col.addBox(px, py, 0.7, 1.0, 0, { zTop: cz + 1.9, kind: 'bench' }); } }
+    for (const px of [cx0 + 4.2, cx1 - 4.2]) { bx(0.9, 6.5, 0.2, M2(0x9a968e), px, (cy0 + cy1) / 2, cz + 0.1); for (const e of [-0.45, 0.45]) window.__addGrind?.('rail_abs', [[px + e, (cy0 + cy1) / 2 - 3.2, cz + 0.2], [px + e, (cy0 + cy1) / 2 + 3.2, cz + 0.2]]); /* pump-island curbs grind */ for (const py of [(cy0 + cy1) / 2 - 1.6, (cy0 + cy1) / 2 + 1.6]) { bx(0.6, 0.9, 1.6, M2(0xd8d0c0), px, py, cz + 1.0); bx(0.62, 0.92, 0.35, M2(0xc81818), px, py, cz + 1.75); col.addBox(px, py, 0.7, 1.0, 0, { zTop: cz + 1.9, kind: 'bench' }); } }
     col.addBox((sx0 + sx1) / 2, (sy0 + sy1) / 2, sw, sd, 0, { zTop: sz + 4, kind: 'building' });
     // 2009 ref bw13/14: three flagpoles on the Broadway/8th corner of the forecourt (Canada · Métis · Canada — Métis replaces the Sask flag, user rule)
     grp.add(buildFlagpoles(ground, [{ x: lx0 + 3.0, y: ly1 - 2.5, h: 10.5, flag: 'canada', yaw: 0.5 }, { x: lx0 + 5.4, y: ly1 - 2.5, h: 10.5, flag: 'metis', yaw: 0.55 }, { x: lx0 + 7.8, y: ly1 - 2.5, h: 10.5, flag: 'russia', yaw: 0.45 }], col));
-    // AUTO SERVICE bays on the shop's west end
-    { const bw = Math.min(6.5, sw * 0.6), bxm = sx0 + bw / 2; for (let k = 0; k < 2; k++) bx(bw / 2 - 0.3, 0.06, 2.9, M2(0x8a9096), sx0 + 0.3 + k * bw / 2 + bw / 4, sy1 + 0.04, sz + 1.45);
-      const as = new THREE.Mesh(new THREE.PlaneGeometry(bw, 0.5), new THREE.MeshBasicMaterial({ map: signTex('AUTO SERVICE', '#f4f0e8', '#1a3a8a') })); as.position.copy(V(bxm, sy1 + 0.1, sz + 3.25)); grp.add(as); }
+    // diner frontage (north, facing the pumps): chrome band, big lit windows, glass door (the yellow marker sits here), small Cyrillic sign
+    { bx(sw, 0.08, 0.18, M2(0xc8ccd0), (sx0 + sx1) / 2, sy1 + 0.06, sz + 2.75); bx(sw, 0.08, 0.4, M2(0xb8102c), (sx0 + sx1) / 2, sy1 + 0.05, sz + 0.2);
+      const zak = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.42), new THREE.MeshBasicMaterial({ map: signTex('ЗАКУСОЧНАЯ', '#1a1a1a', '#ffd040') })); zak.position.copy(V(sx0 + 3.0, sy1 + 0.12, sz + 2.45)); grp.add(zak);
+      bx(1.1, 0.06, 2.2, M2(0x2a3a40), sx0 + 5.0, sy1 + 0.04, sz + 1.1);
+      // pylon sign by Broadway: VLAD'S GAS BAR + prices + DINER OPEN
+      const px = lx0 + 2.5, py = ly0 + 8, pz = ground.at(px, py); bx(0.4, 0.4, 7.0, M2(0x5a5a5a), px, py, pz + 3.5); col.addCircle(px, py, 0.3, { zTop: pz + 9, kind: 'pole' });
+      const pyl = new THREE.Mesh(new THREE.BoxGeometry(0.3, 1.2, 2.6), [new THREE.MeshBasicMaterial({ map: signTex("VLAD'S", '#b8102c', '#f6f0e2') }), new THREE.MeshBasicMaterial({ map: signTex("VLAD'S", '#b8102c', '#f6f0e2') }), ...Array(4).fill(M2(0x8a0c20))]); pyl.position.copy(V(px, py, pz + 7.6)); grp.add(pyl);
+      const pr = new THREE.Mesh(new THREE.BoxGeometry(0.25, 1.0, 2.4), [new THREE.MeshBasicMaterial({ map: signTex('REG 104.9  DSL 99.9', '#141414', '#ffd040') }), new THREE.MeshBasicMaterial({ map: signTex('REG 104.9  DSL 99.9', '#141414', '#ffd040') }), ...Array(4).fill(M2(0x2a2a2a))]); pr.position.copy(V(px, py, pz + 6.4)); grp.add(pr);
+      const dn = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.6, 2.4), [new THREE.MeshBasicMaterial({ map: signTex('DINER · OPEN', '#f2ead8', '#b8102c') }), new THREE.MeshBasicMaterial({ map: signTex('DINER · OPEN', '#f2ead8', '#b8102c') }), ...Array(4).fill(M2(0xd8d0c0))]); dn.position.copy(V(px, py, pz + 5.5)); grp.add(dn); }
   }
   grp.traverse(o => { o.frustumCulled = false; }); scene.add(grp); return grp;
 }

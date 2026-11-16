@@ -235,12 +235,12 @@ const recQuads = (g) => ({ quad(a, b, c, d, uv, cell) { const q = [a, b, c, d].m
   for (let i = Math.floor(Math.min(...xs) / RCELL); i <= Math.floor(Math.max(...xs) / RCELL); i++) for (let j = Math.floor(Math.min(...ys) / RCELL); j <= Math.floor(Math.max(...ys) / RCELL); j++) { const k = rcell(i, j); if (!RG.has(k)) RG.set(k, []); RG.get(k).push(qi); }
   return g.quad(a, b, c, d, uv, cell); } });
 export function buildRoads(S, ground, T) {
-  const asph = new Geo(), old = new Geo(), conc = new Geo(), curbs = new Geo();
+  const asph = new Geo(), old = new Geo(), conc = new Geo(), curbs = new Geo(), grav = new Geo();
   RQ.length = 0; RG.clear();
   for (const r of S.roads) {
     if (r.k === 'rail' || r.tu) continue;
     const off = roadOffset(r.k);
-    const g = ['footway', 'steps', 'pedestrian'].includes(r.k) ? conc : (['service', 'alley', 'path', 'cycleway', 'track'].includes(r.k) ? old : asph);
+    const g = r.s === 'gravel' ? grav : ['footway', 'steps', 'pedestrian'].includes(r.k) ? conc : (['service', 'alley', 'path', 'cycleway', 'track'].includes(r.k) ? old : asph);
     strip(recQuads(g), r.pts, r.w, ground, off, g === asph ? 4 : 3);
   }
   // lane markings (painted, worn): yellow centre lines on two-way roads, white lane dashes, edge lines on freeways
@@ -293,7 +293,7 @@ export function buildRoads(S, ground, T) {
   }
   const grp = new THREE.Group();
   const add = (geo, map, tint) => { const g = geo.build(); if (!g) return; const m = new THREE.Mesh(g, psxMaterial({ map, tint, persp: true })); m.frustumCulled = false; grp.add(m); };
-  add(asph, T.asphalt); add(old, T.asphalt_old); add(conc, T.concrete); add(curbs, T.concrete, 0xdedad2); add(rails, T.steel, 0x9aa0a4);
+  add(asph, T.asphalt); add(old, T.asphalt_old); add(grav, T.dirt, 0xb8ab96); add(conc, T.concrete); add(curbs, T.concrete, 0xdedad2); add(rails, T.steel, 0x9aa0a4);
   if (mkMesh) grp.add(mkMesh);
   return grp;
 }

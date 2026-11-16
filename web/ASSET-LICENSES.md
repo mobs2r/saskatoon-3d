@@ -11,4 +11,4 @@
   - Lorc (http://lorcblog.blogspot.com): machete
   - The game recolours them at runtime (white fill, dark outline, drop shadow).
 - UI & sign font: Questrial — Copyright 2011 The Questrial Project Authors (https://github.com/googlefonts/questrial), SIL Open Font License 1.1 (`fonts/Questrial-Regular.ttf`, licence text `fonts/Questrial-OFL.txt`). Used for all HUD, map, dialogue, menu and mission text and generic in-world signs; parody brand logos keep their own lettering.
-- Tom Hortons wordmark: original drawing in Yellowtail (Astigmatic), SIL OFL 1.1. It is a parody and uses no logo files.
+- Vlad Norton's wordmark: original drawing in Yellowtail (Astigmatic), SIL OFL 1.1. It is a parody and uses no logo files.

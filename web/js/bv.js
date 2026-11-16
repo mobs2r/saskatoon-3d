@@ -21,7 +21,7 @@ export const BV_CHECKPOINTS = [   // [x, y, road heading (rad), label]
 export function buildBuenaVista({ scene, S, ground, col, life, makePerson }) {
   const grp = new THREE.Group(); grp.name = 'buenavista'; scene.add(grp);
   const BVr = S.hoods?.['Buena Vista']; const BV = BVr ? (typeof BVr[0][0] === 'number' ? BVr : BVr[0]) : null; if (!BV) return { grp };
-  const inBV = (x, y) => pip(x, y, BV), gz = (x, y) => ground.at(x, y);
+  const inBV = (x, y) => pip(x, y, BV) || (x > -620 && x < -100 && y > 250 && y < 440) /* + 10th St / mission-alley blocks (tenth.js) */, gz = (x, y) => ground.at(x, y);
   const G = new Geo(false, true);   // vertex-coloured merged props
   const box = (x, y, z, sx, sy, sz, a, c) => G.box(x, z + sz / 2, -y, sx, sz, sy, a, c);   // world x/y, z = bottom; sx along heading a
   // ---- road index for "which side is the street" ----

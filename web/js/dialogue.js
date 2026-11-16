@@ -2,6 +2,7 @@
 // Voice profile: { pitch Hz, speed chars/s, wave, vary (0..1 random pitch spread), formant Hz (band-pass colour), gain }.
 // Punctuation: pauses on , ; : . ! ?  —  '!' sentences are louder/higher, '?' rises in pitch toward the end of the sentence.
 export const VOICES = {
+  vlad: { name: 'Vlad Norton', pitch: 118, speed: 19, wave: 'triangle', vary: 0.05, formant: 600, gain: 0.12 },   // flat, tired, proud
   darlene: { name: 'Darlene Kowalchuk', pitch: 330, speed: 34, wave: 'triangle', vary: 0.18, formant: 1400, gain: 0.16 },
   walt: { name: 'Walt Bzdel', pitch: 150, speed: 24, wave: 'sawtooth', vary: 0.1, formant: 700, gain: 0.11 },
   peter: { name: 'Peter Frost', pitch: 96, speed: 20, wave: 'triangle', vary: 0.08, formant: 520, gain: 0.12 },

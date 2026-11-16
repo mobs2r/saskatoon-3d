@@ -37,7 +37,7 @@ const AREAS = (S) => {
   const near = (x, y) => { let best = null, bd = 1e9; for (const [n, ax, ay, bx, by, pri] of segs) { if (Math.abs(ax - x) > 80 && Math.abs(bx - x) > 80) continue; const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy || 1; let t = ((x - ax) * dx + (y - ay) * dy) / L; t = Math.max(0, Math.min(1, t)); const d = Math.hypot(x - ax - dx * t, y - ay - dy * t) - (pri ? 8 : 0); if (d < bd) { bd = d; best = n; } } return bd < 45 ? best : null; };
   const hood = (x, y) => { for (const [n, polys] of Object.entries(S.hoods || {})) for (const poly of polys) if (inPoly(x, y, poly)) return n; return null; };
   return (x, y, z = 0) => {
-    if (tomAt(x, y, 25)) return 'Tom Hortons';
+    if (tomAt(x, y, 25)) return "Vlad Norton's";
     if (Math.hypot(x + 458, y - 300) < 28) return 'The Penthouse';
     if (Math.hypot(x + 712, y + 862) < 22) return 'Pelican Market';
     if (x > -615 && x < -570 && y > 595 && y < 820 && z > 15.2) return 'Kestrel Base — Buckwold Bridge';
@@ -110,11 +110,11 @@ export function makeGtaHud({ S, player, life, missions, PH, DAY, ui, camera }) {
   // ---------- points of interest ----------
   const pois = () => {
     const L = [];
-    for (const m of missions?.markers || []) { const d = m.userData.def; if (d && m.visible !== false) L.push(d.type === 'stranger' ? { x: d.start[0], y: d.start[1], c: '#e8e8e8', t: '?', n: `${d.giver}: ${d.title}` } : { x: d.start[0], y: d.start[1], c: '#f0c020', t: 'M', n: d.title }); }   // Strangers & Freaks: '?' blip
+    for (const m of missions?.markers || []) { const d = m.userData.def; if (d && m.visible !== false) L.push(d.type === 'stranger' ? { x: d.start[0], y: d.start[1], c: '#e8e8e8', t: '!', n: `${d.giver}: ${d.title}` } : { x: d.start[0], y: d.start[1], c: '#f0c020', t: '!', n: d.title }); }   // Strangers & Freaks: '?' blip
     for (const n of life?.npcs || []) if (n.userData.role === 'vendor') L.push({ x: n.userData.x, y: n.userData.y, c: '#4aa0ff', t: '$', n: n.userData.vendor?.sign });
     for (const z of missions?.zombies || []) { const u = z.userData; if (u.essential && !u.dead) L.push({ x: u.x, y: u.y, c: '#ff2a1a', t: 'X', n: 'Target' }); }   // essential mission targets
     { const c = (missions?.cps || []).find(c => c.visible); if (c) L.push({ x: c.userData.x, y: c.userData.y, c: '#ffd040', t: '•', n: 'Checkpoint' }); }
-    for (const s of TOM_SITES) L.push({ x: s.x, y: s.y, c: '#c8102e', t: 'T', n: 'Tom Hortons' });
+    for (const s of TOM_SITES) L.push({ x: s.x, y: s.y, c: '#c8102e', t: 'T', n: "Vlad Norton's" });
     L.push({ x: -713, y: -862, c: '#8cc4ec', t: 'M', n: 'Pelican Market' });
     if (PH?.entrance) L.push({ x: PH.entrance.x, y: PH.entrance.y, c: '#e8e6de', t: 'P', n: 'The Penthouse' });
     L.push({ x: (CAMP.x0 + CAMP.x1) / 2, y: (CAMP.y0 + CAMP.y1) / 2, c: '#50dc5a', t: 'C', n: 'Lane Watch Camp' });
@@ -127,6 +127,7 @@ export function makeGtaHud({ S, player, life, missions, PH, DAY, ui, camera }) {
   // ---------- radar (bottom-left) ----------
   const radar = document.createElement('canvas'); radar.id = 'radar'; radar.width = radar.height = 150; document.body.appendChild(radar); const rg = radar.getContext('2d');
   function drawRadar(camYaw) {
+    if ((window.__COMPASS_SCRAMBLE || 0) > performance.now()) camYaw += Math.sin(performance.now() * 0.011) * 2.4 + (Math.random() - 0.5) * 0.6;   // Rose anomaly: radar spins
     const P = player.p, R = 75, sc = 1 / MPP * 0.75; rg.save(); rg.clearRect(0, 0, 150, 150); rg.beginPath(); rg.arc(R, R, R, 0, 7); rg.clip();
     rg.fillStyle = '#2a2e30'; rg.fillRect(0, 0, 150, 150);
     rg.translate(R, R); rg.rotate(camYaw - Math.PI / 2); rg.scale(sc, sc); rg.drawImage(map, -mx(P.x), -my(P.y)); rg.restore();
@@ -142,7 +143,7 @@ export function makeGtaHud({ S, player, life, missions, PH, DAY, ui, camera }) {
   // ---------- full-screen map (M) ----------
   const gm = document.createElement('div'); gm.id = 'gmap'; gm.innerHTML = `<canvas></canvas><div class="ttl">EXHiBiT</div><div class="leg">
     <div><b style="background:#fff;border-radius:50%"></b>You</div><div><b style="background:#f0c020;border-radius:50%"></b>Mission</div><div><b style="background:#4aa0ff;border-radius:50%"></b>Vendor</div>
-    <div><b style="background:#c8102e;border-radius:50%"></b>Tom Hortons</div><div><b style="background:#e8e6de;border-radius:50%"></b>The Penthouse</div><div><b style="background:#50dc5a;border-radius:50%"></b>Survivor camp</div>
+    <div><b style="background:#c8102e;border-radius:50%"></b>Vlad Norton's</div><div><b style="background:#e8e6de;border-radius:50%"></b>The Penthouse</div><div><b style="background:#50dc5a;border-radius:50%"></b>Survivor camp</div>
     <div><b style="background:#ff40c0"></b>Waypoint</div><div><b style="background:rgba(80,220,90,.5)"></b>Safe zone</div><div><b style="background:rgba(240,200,60,.5)"></b>Sparse dead</div><div><b style="background:rgba(230,50,40,.55)"></b>Heavy dead</div><div><b style="background:#3a3c40"></b>Not mapped yet</div></div>
     <div class="hint">wheel zoom · drag pan · click set/clear waypoint · M / Esc close</div>`;
   document.body.appendChild(gm); const mc = gm.querySelector('canvas'), mg = mc.getContext('2d');

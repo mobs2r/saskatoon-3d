@@ -11,7 +11,7 @@
   glows/beams opt out of fog. Light PS2 flurries (520 soft flakes, camera-relative, wind drift; hidden in the Penthouse interior, the 11th St tunnel
   and the off-map cutscene sets) + a thin patchy dusting (terrain `uSnowAmt` 0.16, material snow ×0.45). Still late autumn, leaf litter shows.
 - **Font:** Questrial (OFL, `fonts/Questrial-Regular.ttf`) for all UI text and generic in-world signs; canvas textures wait on `document.fonts.load`.
-  Parody brand logos (Tom Hortons wordmark etc.) keep their own lettering.
+  Parody brand logos (Vlad Norton's wordmark etc.) keep their own lettering.
 - **HUD area label:** landmark → bridge → nearest named street (45 m) → neighbourhood; free/cutscene/shot cameras name where the camera is.
 - **Clutter (`js/clutter.js`):** back-lane wooden power poles with crossarms and sagging lines, black garbage + blue recycling carts in the lanes,
   green street-name blades + stop signs + hydrants at named intersections — all generated from OSM, kept out of buildings and special sites.

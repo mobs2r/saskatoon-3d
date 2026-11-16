@@ -17,8 +17,8 @@ export const ITEMS = {
   // --- consumables ---
   'Pizza Slice (0.63)': { w: 1, h: 1, kg: 0.2, $: 4, cat: 'food', heal: 20, desc: "0.63's pepperoni from the warmer. The Omerta would kill for it. Literally. +20 HP." },
   'Canned Beans': { w: 1, h: 1, kg: 0.45, $: 3, cat: 'food', heal: 15, desc: 'Brown beans in tomato sauce. +15 HP.' },
-  'Coffee (Tom Hortons)': { w: 1, h: 1, kg: 0.4, $: 2, cat: 'food', heal: 5, buff: { stam: 1, t: 60 }, desc: 'Double-double. +5 HP, full stamina, no winded for 60 s.' },
-  'Donut (Tom Hortons)': { w: 1, h: 1, kg: 0.1, $: 1, cat: 'food', heal: 10, desc: 'Honey dip. +10 HP.' },
+  "Coffee (Vlad Norton's)": { w: 1, h: 1, kg: 0.4, $: 2, cat: 'food', heal: 5, buff: { stam: 1, t: 60 }, desc: 'Double-double. +5 HP, full stamina, no winded for 60 s.' },
+  "Donut (Vlad Norton's)": { w: 1, h: 1, kg: 0.1, $: 1, cat: 'food', heal: 10, desc: 'Honey dip. +10 HP.' },
   'Big Slurpee-ish (0.63)': { w: 1, h: 1, kg: 0.6, $: 2, cat: 'food', heal: 5, buff: { stam: 1, t: 30 }, desc: 'The "Big Slush". Brain freeze, +5 HP, stamina.' },
   'First Aid Kit': { w: 2, h: 1, kg: 0.6, $: 45, cat: 'med', heal: 60, desc: '+60 HP.' },
   'Bandages': { w: 1, h: 1, kg: 0.1, $: 8, cat: 'med', heal: 25, desc: '+25 HP.' },

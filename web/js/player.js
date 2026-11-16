@@ -5,8 +5,18 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { psxMaterial } from './psx.js';
 import { V } from './world.js';
 
-const TRICKS = { KeyJ: { name: 'Kickflip', pts: 100, dur: 0.42, roll: 1, yaw: 0 }, KeyK: { name: 'Heelflip', pts: 100, dur: 0.42, roll: -1, yaw: 0 },
-  KeyL: { name: 'Pop Shove-it', pts: 80, dur: 0.38, roll: 0, yaw: 0.5 }, KeyU: { name: '360 Flip', pts: 250, dur: 0.6, roll: 1, yaw: 1 }, KeyI: { name: 'Hardflip', pts: 180, dur: 0.55, roll: 1, yaw: -0.5 } };
+// Trick set (cheapskate-style controller, our own implementation). Button + most recent direction within 150 ms picks the trick;
+// no direction repeats the last one. L/R are mirrored when riding switch. Flip/grab windows 300 ms: landing before 2/3 of it = bail.
+const FLIPS = { L: 'Kickflip', R: 'Heelflip', U: 'Tre Flip', D: 'Pop Shove-it', UL: 'Hardflip', UR: 'Inward Heelflip', DL: 'Varial Kickflip', DR: 'Varial Heelflip' };
+const FLIPV = { Kickflip: [1, 0, 100], Heelflip: [-1, 0, 100], 'Tre Flip': [1, 1, 250], 'Pop Shove-it': [0, 0.5, 80], Hardflip: [1, -0.5, 180], 'Inward Heelflip': [-1, 0.5, 180], 'Varial Kickflip': [1, 0.5, 150], 'Varial Heelflip': [-1, -0.5, 150], '360 Flip': [1, 1, 250] };
+const GRABS = { L: 'Melon', R: 'Indy', U: 'Nosegrab', D: 'Tailgrab', UL: 'Japan', UR: 'Madonna', DL: 'Stalefish', DR: 'Benihana' };
+const GRABP = { Melon: 80, Indy: 80, Nosegrab: 80, Tailgrab: 80, Japan: 120, Madonna: 150, Stalefish: 120, Benihana: 150 };
+const GRINDS = { N: '50-50', U: 'Nosegrind', D: '5-0', L: 'Noseslide', R: 'Tailslide', DL: 'Feeble', UL: 'Crooked', DR: 'Smith', UR: 'Overcrook' };
+const MIRROR = { L: 'R', R: 'L', UL: 'UR', UR: 'UL', DL: 'DR', DR: 'DL', U: 'U', D: 'D' };
+// controller values (see r4notes/cheapskate.md)
+export const SK = { PUSH: 2.5, PUSH_MS: 425, PUSH_CAP: 7.0, CRUISE: 6.0, DOWNHILL_MAX: 7.5, FRICTION: 0.75, BOOST_FRIC: 0.1, MANUAL_FRIC: 0.25, BRAKE: 5,
+  TURN_MAX: 4, TURN_K: 9.25, TURN_V: 0.7, AIR_STRAFE: 3, AIR_TURN: 0.3, IN_RAMP: 2, POP: 12, G: 9.81 * 5.3, SPIN: 500 * Math.PI / 180, REVERT: 700 * Math.PI / 180,
+  WIN: 150, TRICK_MS: 300, LAND_OK: 0.666, LATE_JUMP: 200, SNAP: 0.9, BAL_V: 20, BAL_A: 7, BAL_K: 2.0 };
 // parkour height bands (metres above the feet)
 export const PK = { STEP: 0.35, VAULT: 1.25, MANTLE: 2.2, CLIMB: 3.3, HANG: 1.85 };
 
@@ -101,6 +111,7 @@ export class Player {
     this.score = 0; this.combo = []; this.comboPts = 0; this.comboMult = 0; this.msg = ''; this.msgT = 0; this.landT = 0; this.pops = [];
     this.trick = null; this.charge = 0; this.grind = null; this.balance = 0; this.bailT = 0; this.pk = null; this.hang = null; this.pushT = 0;
     this.speed = 0; this._lp = null; this.paused = false;
+    this.tms = 0; this.dirT = {}; this.pressT = { flip: -1e9, grab: -1e9, grind: -1e9, up: -1e9, down: -1e9 }; this.lastFlip = 'Kickflip'; this.lastGrab = 'Melon'; this.switch = false; this.inL = 0; this.inR = 0; this.pushEnd = 0; this.revT = 0;
     this.keys = new Set(); this.axis = { x: 0, y: 0 }; this.sprint = false; this.grabT = 0; this.grabbing = null;
   }
   // carried on the BACK: spine_03 local +Z is the chest side, so the board sits at -Z with its grip facing out (board +y -> -Z),
@@ -146,35 +157,48 @@ export class Player {
       if ((c === 'KeyS' || c === 'KeyC') && this.sub === 'hang') this.dropHang();
       return;
     }
-    if (c === 'Space' && (this.sub === 'ground' || this.sub === 'manual')) this.charging = true;
-    if (c === 'Space' && this.sub === 'grind') { this.leaveGrind(4.2); this.addTrick('Ollie out', 0); }
-    if (c === 'KeyQ') { this.grab(true, 'Indy'); return; }
-    if (TRICKS[c] && this.sub === 'air' && !this.trick) { this.trick = { ...TRICKS[c], t: 0 }; this.addTrick(this.trick.name, this.trick.pts); }
-    if (c === 'KeyC' && this.sub === 'ground' && this.v > 2) { this.sub = 'manual'; this.balance = 0; this.addTrick('Manual', 0); }
+    if (c === 'Space' && (this.sub === 'ground' || this.sub === 'manual')) { this.charging = true; this.charge = 0; }
+    if (c === 'Space' && this.sub === 'air' && this.tms - (this.offEdgeT ?? -1e9) < SK.LATE_JUMP && this.vz <= 0) { this.vz = SK.POP * (0.75 + 0.25 * (this.loadMul ?? 1)); this.addTrick('Ollie', 30); this.offEdgeT = -1e9; }   // late ollie off an edge
+    if (c === 'Space' && this.sub === 'grind') { this.leaveGrind(SK.POP * 0.8); this.addTrick('Ollie out', 0); }
+    if (c === 'KeyJ') this.pressT.flip = this.tms;
+    if (c === 'KeyK' || c === 'KeyQg') this.pressT.grab = this.tms;
+    if (c === 'KeyL') this.pressT.grind = this.tms;
+    if ((c === 'KeyQ' || c === 'Revert') && (this.sub === 'ground' || this.sub === 'manual') && this.v > 0.8 && !this.revT) { this.revT = 1e-4; this.revDir = c === 'KeyQ' ? 1 : -1; }
+    if (c === 'KeyC' && this.sub === 'ground' && this.v > 1) this.startManual('Manual');
     else if (c === 'KeyC' && this.sub === 'manual') { this.sub = 'ground'; this.landT = 0.4; }
   }
+  startManual(name) { this.sub = 'manual'; this.manualName = name; this.balance = 0; this.balV = SK.BAL_V; this.balA = SK.BAL_A; this.balDir = Math.random() < 0.5 ? 1 : -1; this.addTrick(name, 0); }
+  // direction bookkeeping (8-way, ms timestamps while held), board-relative; mirrored when switch
+  trackDirs(fwd, back, left, right) {
+    const u = fwd > 0.5, d = back > 0.5, l = left > 0.5, r = right > 0.5, T = this.dirT, t = this.tms;
+    if (u && !l && !r) T.U = t; if (d && !l && !r) T.D = t; if (l && !u && !d) T.L = t; if (r && !u && !d) T.R = t;
+    if (l && u) T.UL = t; if (l && d) T.DL = t; if (r && u) T.UR = t; if (r && d) T.DR = t;
+    if (u && !this._u) this.pressT.up = t; if (d && !this._d) this.pressT.down = t; this._u = u; this._d = d;
+  }
+  pickDir() { let best = null, bt = SK.WIN; for (const k of ['L', 'R', 'U', 'D', 'UL', 'UR', 'DL', 'DR']) { const dt = this.tms - (this.dirT[k] ?? -1e9); if (dt < bt) { bt = dt; best = k; } } return best && this.switch ? MIRROR[best] : best; }
+  startFlip(name) { const v = FLIPV[name] || FLIPV.Kickflip; this.trick = { name, roll: v[0], yaw: v[1], pts: v[2], dur: SK.TRICK_MS / 1000, t: 0 }; this.addTrick((this.switch ? 'Switch ' : '') + name, v[2]); }
+  startGrab(name) { this.grabbing = name; this.grabT = 0; this.trick = null; }
   keyDown(c) { if (this.paused) return; this.keys.add(c); this.onKey(c); }
-  keyUp(c) { this.keys.delete(c); if (c === 'Space') this.release(); if (c === 'KeyQ') this.grab(false); }
+  keyUp(c) { this.keys.delete(c); if (c === 'Space') this.release(); if (c === 'KeyK') this.grabHeld = false; }
   // Skate-style flick-it events: crouch / ollie / kickflip / heelflip / shoveit / 360flip
   flickEvent(ev) {
     if (this.mode !== 'skate' || this.paused) return;
     const ground = this.sub === 'ground' || this.sub === 'manual';
     if (ev === 'crouch') { if (ground) { this.charging = true; this.charge = 0; } return; }
     if (ev === 'uncrouch') { this.charging = false; return; }
-    const map = { kickflip: 'KeyJ', heelflip: 'KeyK', shoveit: 'KeyL', '360flip': 'KeyU' };
-    if (ground) { this.charging = true; this.charge = Math.max(this.charge, 0.25); this.release(); if (map[ev]) { this.trick = { ...TRICKS[map[ev]], t: 0 }; this.addTrick(this.trick.name, this.trick.pts); } }
-    else if (this.sub === 'grind' && ev === 'ollie') { this.leaveGrind(4.2); this.addTrick('Ollie out', 0); }
-    else if (this.sub === 'air' && map[ev] && !this.trick) { this.trick = { ...TRICKS[map[ev]], t: 0 }; this.addTrick(this.trick.name, this.trick.pts); }
+    const map = { kickflip: 'Kickflip', heelflip: 'Heelflip', shoveit: 'Pop Shove-it', '360flip': 'Tre Flip' };
+    if (ground) { this.charging = true; this.release(); if (map[ev]) this.startFlip(map[ev]); }
+    else if (this.sub === 'grind' && ev === 'ollie') { this.leaveGrind(SK.POP * 0.8); this.addTrick('Ollie out', 0); }
+    else if (this.sub === 'air' && map[ev] && !this.trick && !this.grabbing) this.startFlip(map[ev]);
   }
   // grabs (gamepad triggers / Q): held in the air, scored on release by hang time
-  grab(on, side = 'Indy') {
-    if (on && this.mode === 'skate' && this.sub === 'air' && !this.trick && !this.grabbing) { this.grabbing = side; this.grabT = 0; }
-    if (!on && this.grabbing) { const pts = Math.round(60 + this.grabT * 220); this.addTrick(`${this.grabbing} grab`, pts); this.grabbing = null; }
+  grab(on, side) {
+    if (on) { this.pressT.grab = this.tms; this.grabHeld = true; this.padGrab = side || null; } else this.grabHeld = false;
   }
   release() {
     if (this.mode === 'walk') { if (this.sub === 'air' && this.jumpHeld && this.vz > 1.5) this.vz *= 0.55; this.jumpHeld = false; return; }  // short hop on tap
     if (!this.charging) return; this.charging = false;
-    if (this.sub === 'ground' || this.sub === 'manual') { this.vz = (4.0 + Math.pow(Math.min(1, this.charge / 0.3), 0.7) * 2.6) * (0.75 + 0.25 * (this.loadMul ?? 1)); /* pop scales with crouch time, full at ~0.38 s */ this.sub = 'air'; this.charge = 0; this.addTrick('Ollie', 30); this.play('Jump_Loop', 0.08); }
+    if (this.sub === 'ground' || this.sub === 'manual') { const up = this.slopeUp || 0; this.vz = (SK.POP + 6 * up) * (0.75 + 0.25 * (this.loadMul ?? 1)); /* fixed pop on release (+ launch off an uphill/ramp lip) */ this.sub = 'air'; this.charge = 0; this.addTrick('Ollie', 30); this.play('Jump_Loop', 0.08); }
   }
   addTrick(name, pts) { this.combo.push(name); this.comboPts += pts; this.comboMult += 1; this.landT = 0; this.stats.tricks++; }
   endCombo(clean) {
@@ -361,86 +385,117 @@ export class Player {
     }
   }
   updateSkate(dt, fwd, back, left, right) {
-    const W = this.W, g = W.ground;
+    const W = this.W, k = this.keys; this.tms += dt * 1000;
     const paved = W.paved(this.p.x, this.p.y) || this.onPlatform();
+    this.trackDirs(fwd, back, left, right);
+    // steering input ramps in (2/s) like a thumbstick being leaned, resets on release
+    this.inL = left > 0.1 ? Math.min(1, this.inL + SK.IN_RAMP * dt) : 0; this.inR = right > 0.1 ? Math.min(1, this.inR + SK.IN_RAMP * dt) : 0;
+    const steer = (left > 0.1 ? Math.max(0.35, this.inL) * left : 0) - (right > 0.1 ? Math.max(0.35, this.inR) * right : 0);
+    const spinIn = (k.has('KeyQ') || k.has('SpinL') ? 1 : 0) - (k.has('KeyE') || k.has('SpinR') ? 1 : 0);
     if (this.sub === 'ground' || this.sub === 'manual') {
       if (this.charging) this.charge += dt;
       this.wasAir = false;
-      const vv = Math.max(0, this.v), steer = left - right;
-      // carve: turn radius grows with speed (R = 1.4 + 0.42 v), pivot-turn at a crawl; board inertia eases the yaw rate (~0.12 s)
-      const want = steer * (vv < 0.6 ? 2.2 : Math.min(3.3, vv / (1.15 + 0.34 * vv)))   /* SKATE-TIGHT tune (slice step 4): tighter radius, faster pivot */ * (this.sub === 'manual' ? 0.6 : 1) * (this.slide ? 0.3 : 1);
-      this.yawRate = (this.yawRate || 0) + (want - (this.yawRate || 0)) * Math.min(1, dt / 0.07); this.yaw += this.yawRate * dt;
-      // lean from lateral acceleration (v * yaw rate), clamped
+      const vv = Math.max(0, this.v);
+      // slope along the heading on the real surface (roads, decks, ramps, terrain)
+      let gr = 0; { const fx = Math.cos(this.yaw) * 0.7, fy = Math.sin(this.yaw) * 0.7, zq = this.z + 0.5; const za = W.surface(this.p.x + fx, this.p.y + fy, zq), zb = W.surface(this.p.x - fx, this.p.y - fy, zq); gr = (za - zb) / 1.4; if (Math.abs(gr) > 0.3) gr = 0; }
+      this.slopeUp = Math.max(0, gr);
+      // turning: rate shrinks with speed (min(4, 9.25 - 0.7 v) rad/s), board yaw follows instantly; manuals/powerslides steer less
+      const rate = Math.min(SK.TURN_MAX, SK.TURN_K - SK.TURN_V * vv) * (this.sub === 'manual' ? 0.6 : 1) * (this.slide ? 0.3 : 1);
+      this.yawRate = steer * rate; this.yaw += this.yawRate * dt;
       const lat = Math.max(-0.38, Math.min(0.38, -vv * this.yawRate / 9.8 * 0.6)); this.lean = (this.lean || 0) + (lat - (this.lean || 0)) * Math.min(1, dt * 13);
-      this.v -= Math.abs(this.yawRate) * vv * 0.03 * dt;                                     // carving scrubs a little speed
-      // push: gradual kick curve (0.6 s cycle, first kick from rest is stronger), fades out toward top push speed
+      // revert (Q / pad LT-RT): 180 pivot at 700°/s, keeps the combo alive, rides away switch
+      if (this.revT) { const st = Math.min(Math.PI - (this.revAcc || 0), SK.REVERT * dt); this.yaw += st * this.revDir; this.revAcc = (this.revAcc || 0) + st; this.v -= 1.0 * dt;
+        if (this.revAcc >= Math.PI - 1e-3) { this.revT = 0; this.revAcc = 0; this.switch = !this.switch; if (this.sub === 'manual') { this.manualName = this.manualName === 'Manual' ? 'Nose Manual' : 'Manual'; this.addTrick('Pivot', 40); } else this.addTrick('Revert', 50); this.landT = 0; } }
+      // push: discrete kicks, +2.5 m/s each the moment the foot goes down (full kick from a standstill), one per 425 ms, none above 7 m/s
       const cof = this.coffeeT > 0 ? 1.15 : 1;
-      if (fwd && this.sub === 'ground' && !this.slide) { this.pushC = (this.pushC || 0) + dt; const ph = (this.pushC % 0.5) / 0.5; if (ph < 0.42) this.v += (vv < 1.2 ? 11.5 : 8.2) * (this.loadMul ?? 1) * Math.sin(ph / 0.42 * Math.PI) * dt * Math.max(0, 1 - vv / (9.8 * cof)); }
-      else this.pushC = 0;
-      // brake: foot-drag below ~3 m/s, POWERSLIDE above (board kicks sideways, hard decel, scores)
-      if (back && this.sub === 'ground') { if (vv > 3.2 || this.slide) { if (!this.slide) { this.slide = true; this.addTrick('Powerslide', 40); } this.v -= 8.5 * dt; } else this.v -= 4.5 * dt; }
-      if (this.slide && (!back || this.v < 1.0)) this.slide = false;
-      // rolling resistance (urethane on asphalt; grass/dirt bogs down) + air drag
-      this.v -= ((paved ? 0.16 : 3.6) + 0.011 * vv * vv) * dt;
-      // slope gravity along the heading, sampled on the real surface (roads, decks, ramps, terrain): downhill speeds up
-      { const fx = Math.cos(this.yaw) * 0.7, fy = Math.sin(this.yaw) * 0.7, zq = this.z + 0.5; const za = W.surface(this.p.x + fx, this.p.y + fy, zq), zb = W.surface(this.p.x - fx, this.p.y - fy, zq), gr = (za - zb) / 1.4; if (Math.abs(gr) < 0.3) this.v -= 9.8 * gr * 0.92 * dt; }
+      if (fwd > 0.5 && this.sub === 'ground' && !this.slide && !this.revT && this.tms >= this.pushEnd) {
+        if (vv < SK.PUSH_CAP * cof - 0.5) { this.v = Math.min(SK.PUSH_CAP * cof, this.v + SK.PUSH * (this.loadMul ?? 1) * cof); this.pushEnd = this.tms + SK.PUSH_MS; this.pushAnim = SK.PUSH_MS / 1000; }
+      }
+      if (this.pushAnim > 0) this.pushAnim -= dt;
+      // brake: foot-drag (5 m/s²) below ~3.2 m/s, POWERSLIDE above (board kicks sideways, scores)
+      if (back > 0.5 && this.sub === 'ground' && !fwd) { if (vv > 3.2 || this.slide) { if (!this.slide) { this.slide = true; this.addTrick('Powerslide', 40); } this.v -= 8.5 * dt; } else this.v -= SK.BRAKE * dt; }
+      if (this.slide && (back < 0.5 || this.v < 1.0)) this.slide = false;
+      // rolling friction: 0.75 m/s² standing, 0.1 crouched above cruise, 0.25 in a manual; grass/dirt bogs down; none going downhill
+      if (gr >= -0.03) { const f = !paved ? 3.6 : this.sub === 'manual' ? SK.MANUAL_FRIC : (this.charging && vv > SK.CRUISE) ? SK.BOOST_FRIC : SK.FRICTION; this.v -= f * dt; }
+      // slopes: downhill adds speed (20 x grade, capped 7.5 m/s), uphill bleeds it (10 x grade)
+      if (gr < -0.03) { if (this.v < SK.DOWNHILL_MAX) this.v = Math.min(SK.DOWNHILL_MAX, this.v + (-gr) * 20 * dt); }
+      else if (gr > 0.03) this.v -= gr * 10 * (this.charging ? 0.8 : 1) * dt;
       this.v = Math.max(this.v, 0);
       if (this.sub === 'manual') {
-        this.balance += (this.balance * 1.8 + (Math.random() - 0.5) * 1.2) * dt + (back - fwd) * 2.2 * dt; this.comboPts += 40 * dt;
-        if (Math.abs(this.balance) > 1) return this.bail('Manual bail');
-        if (this.v < 0.8) { this.sub = 'ground'; this.landT = 0.3; }
+        // balance meter: drifts faster and faster, randomly swaps direction; W/S counter it at 2x. ±60 = out (nose/tail wrong way = bail)
+        const ud = (fwd > 0.2 ? 1 : 0) - (back > 0.2 ? 1 : 0); let inp = ud; if (this.balDir > 0 && inp > 0) inp = 0; if (this.balDir < 0 && inp < 0) inp = 0;
+        const prev = this.balance; this.balV += this.balA * (Math.random() * 0.8 + 0.2) * dt;
+        this.balance += this.balV * SK.BAL_K * inp * dt + this.balV * this.balDir * dt;
+        if ((this.balDir > 0 && this.balance < prev) || (this.balDir < 0 && this.balance > prev)) { this.balDir *= -1; this.balA += Math.random() * 2; this.balV -= this.balA * 2 * Math.random() * dt; }
+        this.comboPts += 40 * dt; const nose = this.manualName === 'Nose Manual', b = nose ? -this.balance : this.balance;
+        if (b < -60) return this.bail('Manual bail');
+        if (b > 60 || this.v < 0.8) { this.sub = 'ground'; this.landT = 0.3; }
+      } else if (this.sub === 'ground' && !this.charging) {
+        // manual input: quick up-then-down = manual, down-then-up = nose manual (150 ms)
+        const pu = this.tms - this.pressT.up, pd = this.tms - this.pressT.down;
+        if (pu < SK.WIN && pd < SK.WIN && this.v > 1 && this._mt !== this.pressT.up + this.pressT.down) { this._mt = this.pressT.up + this.pressT.down; this.startManual(this.pressT.down < this.pressT.up ? 'Nose Manual' : 'Manual'); }
       }
       this.p.x += Math.cos(this.yaw) * this.v * dt; this.p.y += Math.sin(this.yaw) * this.v * dt;
       const n = W.col.resolve(this.p, 0.35, this.z, 0.2);
       if (n) { const dot = Math.cos(this.yaw) * n.x + Math.sin(this.yaw) * n.y; if (dot < -0.65 && this.v > 4.5) return this.bail('Slammed!'); this.v *= 1 + Math.min(0, dot) * 0.8;
         if (dot > -0.65) { const tx = -n.y, ty = n.x, along = Math.cos(this.yaw) * tx + Math.sin(this.yaw) * ty, ta = Math.atan2(ty * Math.sign(along || 1), tx * Math.sign(along || 1)); let d = ta - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); this.yaw += d * Math.min(1, dt * 6); } }   // glance off walls instead of sticking
-      // surface follow: ease up kerbs/road edges instead of snapping (no jitter), small drops eased, real drops go airborne
+      // surface follow: ease up kerbs/road edges, small drops eased, real drops go airborne (200 ms late-ollie window)
       const s = W.surface(this.p.x, this.p.y, this.z + 0.25);
-      if (s < this.z - 0.35) { this.sub = 'air'; this.vz = 0; this.fallFrom = this.z; this.addTrick('Drop', 20); }   // rolled off a roof / ledge
+      if (s < this.z - 0.35) { this.sub = 'air'; this.vz = 0; this.fallFrom = this.z; this.offEdgeT = this.tms; if (this.charging) { this.charging = false; this.vz = SK.POP * (0.75 + 0.25 * (this.loadMul ?? 1)); this.addTrick('Ollie', 30); } else this.addTrick('Drop', 20); }
       else { const d = s - this.z; if (Math.abs(d) < 0.015) this.z = s; else this.z += d * Math.min(1, dt * (d > 0 ? 30 : 22)); }
-      if (this.sub === 'ground' && this.combo.length) { this.landT += dt; if (this.landT > 0.35) this.endCombo(true); }
+      if (this.sub === 'ground' && this.combo.length && !this.revT) { this.landT += dt; if (this.landT > 0.5) this.endCombo(true); }
       this.play(this.charging || this.sub === 'manual' || this.slide ? 'Crouch_Idle_Loop' : 'Idle_Loop');
     } else if (this.sub === 'air') {
-      // momentum keeps its takeoff heading (vh); A/D spins the board/body (in-air rotation) with a little air control
-      if (!this.wasAir) { this.wasAir = true; this.vh = this.yaw; this.spin = 0; this.slide = false; }
-      const st = left - right; this.yaw += st * 7.2 * dt; this.spin += st * 7.2 * dt; this.vh += st * 0.5 * dt; this.yawRate = 0;
+      // travel line (vh) strafes at 3 rad/s with A/D, the body follows at 0.3x; Q/E (pad LB/RB) spin 500°/s
+      if (!this.wasAir) { this.wasAir = true; this.vh = this.yaw; this.spin = 0; this.slide = false; this.revT = 0; this.revAcc = 0; }
+      this.vh += steer * SK.AIR_STRAFE * dt; this.yaw += steer * SK.AIR_STRAFE * SK.AIR_TURN * dt + spinIn * SK.SPIN * dt; this.spin += spinIn * SK.SPIN * dt; this.yawRate = 0;
       this.p.x += Math.cos(this.vh) * this.v * dt; this.p.y += Math.sin(this.vh) * this.v * dt;
       const n = W.col.resolve(this.p, 0.35, this.z, 0.1); if (n) this.v *= 0.6;
-      this.vz -= (this.vz > 0 ? 15 : 18) * dt; this.z += this.vz * dt; this.fallFrom = Math.max(this.fallFrom ?? this.z, this.z);   // snappier arc: quick pop, faster fall
+      this.vz -= SK.G * dt; this.z += this.vz * dt; this.fallFrom = Math.max(this.fallFrom ?? this.z, this.z);
+      // flips / grabs: one at a time; button + latest direction (150 ms), else repeat the last one
+      if (!this.trick && !this.grabbing) {
+        if (this.tms - this.pressT.flip < SK.WIN && !k.has('KeyL')) { const d = this.pickDir(); const nm = d ? FLIPS[d] : this.lastFlip; this.lastFlip = nm; this.pressT.flip = -1e9; this.startFlip(nm); }
+        else if ((this.tms - this.pressT.grab < SK.WIN || this.grabHeld || k.has('KeyK')) && !k.has('KeyL')) { const d = this.pickDir(); const nm = this.padGrab && !d ? this.padGrab : d ? GRABS[d] : this.lastGrab; this.lastGrab = nm; this.pressT.grab = -1e9; this.startGrab(nm); }
+      }
       if (this.trick) { this.trick.t += dt; if (this.trick.t >= this.trick.dur) this.trick = null; }
-      if (this.grabbing) this.grabT += dt;
-      if (this.vz < 1.5) { const gr = W.findGrind(this.p.x, this.p.y, this.z, this.yaw); if (gr && !(gr.line === this.lastLine && this.lastLineT > 0)) { this.wasAir = false; return this.startGrind(gr); } }
+      if (this.grabbing) { this.grabT += dt; if (this.grabT >= SK.TRICK_MS / 1000) { this.addTrick(this.grabbing, GRABP[this.grabbing] || 80); this.grabbing = null; } }
+      // manual queued in the air -> lands into it
+      { const pu = this.tms - this.pressT.up, pd = this.tms - this.pressT.down; if (pu < SK.WIN && pd < SK.WIN) this.queuedManual = this.pressT.down < this.pressT.up ? 'Nose Manual' : 'Manual'; }
+      // grinds: hold / tap the grind button (L, pad Y) near a line; snaps within ~0.9 m
+      const wantGrind = k.has('KeyL') || this.tms - this.pressT.grind < SK.WIN;
+      if (wantGrind && this.vz < 1.5) { const gr = W.findGrind(this.p.x, this.p.y, this.z, this.yaw); if (gr && !(gr.line === this.lastLine && this.lastLineT > 0)) { this.wasAir = false; return this.startGrind(gr); } }
       const s = W.surface(this.p.x, this.p.y, this.z + 0.05);
       if (this.z <= s) {
         const drop = (this.fallFrom ?? s) - s; this.z = s; this.wasAir = false;
-        if (this.trick) return this.bail('Over-rotated! BAIL');
-        if (this.grabbing) { if (this.grabT < 0.25) return this.bail('Still grabbing! BAIL'); this.grab(false); }
-        if (drop > 4.0) return this.bail('Too big! BAIL');
+        if (this.trick) { if (this.trick.t / this.trick.dur < SK.LAND_OK) return this.bail('Didn\u2019t catch it! BAIL'); this.trick = null; }
+        if (this.grabbing) { if (this.grabT / (SK.TRICK_MS / 1000) < SK.LAND_OK) return this.bail('Still grabbing! BAIL'); this.addTrick(this.grabbing, GRABP[this.grabbing] || 80); this.grabbing = null; }
+        if (drop > 5.0) return this.bail('Too big! BAIL');
+        // spins snap to the nearest half turn: 90–270° = 180, 270–450° = 360 ...; an odd half turn rides away switch
         const halves = Math.round(Math.abs(this.spin) / Math.PI); if (halves >= 1) this.addTrick(`${halves * 180}`, halves * 90);
-        // landing alignment: board vs travel direction (fakie counts as a revert), sketchy within ~50°, bail beyond
-        const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), dA = Math.abs(wrap(this.yaw - this.vh)), dF = Math.abs(wrap(this.yaw - this.vh - Math.PI)), off = Math.min(dA, dF);
-        if (off > 0.85 && this.v > 1.5) return this.bail('Landed sideways! BAIL');
-        if (dF < dA && halves >= 1) this.addTrick('Revert', 50);
-        this.yaw = this.vh; if (off > 0.5) { this.v *= 0.55; this.pop('Sketchy', 0.9); }
+        if (halves % 2 === 1) this.switch = !this.switch;
+        const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), off = Math.abs(wrap(this.spin - halves * Math.PI * Math.sign(this.spin || 1)));
+        this.yaw = this.vh; if (off > 1.0) { this.v *= 0.7; this.pop('Sketchy', 0.9); }
         this.vz = 0; this.sub = 'ground'; this.landT = 0; this.v *= drop > 1.5 ? 0.9 : 0.97; this.landSquash = Math.min(1, 0.4 + drop * 0.25); this.play('Idle_Loop', 0.12);
-        if (this.keys.has('KeyC')) { this.sub = 'manual'; this.balance = 0; this.addTrick('Manual', 0); }
+        if (this.keys.has('KeyC') || this.queuedManual) { this.startManual(this.queuedManual || 'Manual'); }
+        this.queuedManual = null;
       }
+      if (this.grabbing) this.play('Crouch_Idle_Loop', 0.08);
     } else if (this.sub === 'grind') {
       const G = this.grind; this.balance += (this.balance * 1.6 + (Math.random() - 0.5) * 1.4) * dt + (right - left) * 2.4 * dt;
       if (Math.abs(this.balance) > 1) return this.bail('Grind bail');
-      this.v = Math.max(2.5, this.v - 0.6 * dt); this.comboPts += 60 * dt;
+      this.v = Math.max(2.5, this.v - SK.MANUAL_FRIC * dt); this.comboPts += 60 * dt;
       G.s += G.dir * this.v * dt;
       const pos = W.grindPos(G); if (!pos) return this.leaveGrind(1.0);
       this.p.x = pos.x; this.p.y = pos.y; this.z = pos.z; this.yaw = pos.yaw + (G.dir < 0 ? Math.PI : 0); this.fallFrom = this.z;
-      if (this.snapFrom && this.snapT < 0.1) { this.snapT += dt; const e = Math.min(1, this.snapT / 0.1), k = e * e * (3 - 2 * e), F = this.snapFrom; this.p.x = F.x + (this.p.x - F.x) * k; this.p.y = F.y + (this.p.y - F.y) * k; this.z = F.z + (this.z - F.z) * k; }
+      if (this.snapFrom && this.snapT < 0.1) { this.snapT += dt; const e = Math.min(1, this.snapT / 0.1), kk = e * e * (3 - 2 * e), F = this.snapFrom; this.p.x = F.x + (this.p.x - F.x) * kk; this.p.y = F.y + (this.p.y - F.y) * kk; this.z = F.z + (this.z - F.z) * kk; }
       this.play('Crouch_Idle_Loop');
     }
   }
   onPlatform() { return this.z > this.W.ground.at(this.p.x, this.p.y) + 0.3; }
   startGrind(gr) {
     this.snapFrom = { x: this.p.x, y: this.p.y, z: this.z, yaw: this.yaw }; this.snapT = 0;   // ease onto the line instead of popping
-    this.grind = gr; this.sub = 'grind'; this.vz = 0; this.balance = 0; this.trick = null; this.v = Math.max(this.v, 3);
-    const nm = this.keys.has('KeyK') ? 'Boardslide' : this.keys.has('KeyJ') ? 'Nosegrind' : this.keys.has('KeyL') ? 'Crooked' : '50-50';
+    this.grind = gr; this.sub = 'grind'; this.vz = 0; this.balance = 0; this.trick = null; this.grabbing = null; this.v = Math.max(this.v, 3);
+    const d = this.pickDir(), spinA = Math.abs(Math.atan2(Math.sin(this.spin || 0), Math.cos(this.spin || 0))); const nm = spinA > Math.PI / 4 && spinA < Math.PI * 3 / 4 ? (gr.kind === 'rail' ? 'Boardslide' : 'Lipslide') : GRINDS[d || 'N'];
     const spot = gr.kind === 'curb' ? 'curb' : gr.kind === 'rail' ? 'rail' : gr.kind === 'bench' ? 'bench' : 'ledge';
     this.addTrick(`${nm} (${spot})`, 120);
   }
@@ -459,7 +514,7 @@ export class Player {
       else {
         const lift = this.sub === 'air' ? Math.min(0.25, Math.max(0, this.vz * 0.05)) + 0.05 : 0;
         this.board.position.copy(V(this.p.x, this.p.y, this.z + lift));
-        const manualTilt = this.sub === 'manual' ? 0.25 : 0;
+        const manualTilt = this.sub === 'manual' ? (this.manualName === 'Nose Manual' ? -1 : 1) * (0.26 + Math.max(-0.13, Math.min(0.13, (this.balance || 0) / 60 * 0.13))) : 0;
         this.slideVis = (this.slideVis || 0) + ((this.slide ? 1.3 : 0) - (this.slideVis || 0)) * Math.min(1, dt * 10); this.board.rotation.set(0, 0, 0); this.board.rotateY(-this.yaw + Math.PI / 2 + yawx + this.slideVis); this.board.rotateX(-manualTilt); this.board.rotateZ(roll);
       }
     }

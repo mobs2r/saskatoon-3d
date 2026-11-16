@@ -32,6 +32,13 @@ import { Interiors } from './interiors.js';
 import { buildMarquee } from './marquee.js';
 import { buildBuenaVista } from './bv.js';
 import { buildBwNorth, NORTH_SKIP } from './bwnorth.js';
+import { preTenth, buildTenth, TENTH_CARS } from './tenth.js';
+import { preRuins, ruinCars, buildRuins } from './ruins.js';
+import { buildLitter } from './litter.js';
+import { buildVlad } from './vlad.js';
+import { GAS_SITES } from './tomhortons.js';
+import { buildAnomalies, buildStorm } from './anomalies.js';
+import { makeNav } from './nav.js';
 import { buildRotary } from './rotary.js';
 import { buildClowns } from './clowns.js';
 import { buildRadio } from './radio.js';
@@ -69,7 +76,7 @@ function dataTex(url, nearest) {
 async function main() {
   try { await Promise.race([Promise.all([document.fonts.load("20px Questrial"), document.fonts.load("bold 20px Questrial")]), new Promise(r => setTimeout(r, 4000))]); } catch (e) {}   // canvas sign textures draw in Questrial
   const [S, Hbuf] = await Promise.all([fetch('data/scene.json').then(r => r.json()), fetch('data/height.bin').then(r => r.arrayBuffer())]);
-  S.buildings = S.buildings.filter(b => !TOM_REPLACES.has(b.id) && !TUNNEL_REPLACES.has(b.id));   // OSM footprints rebuilt as Tom Hortons stores
+  S.buildings = S.buildings.filter(b => !TOM_REPLACES.has(b.id) && !TUNNEL_REPLACES.has(b.id));   // OSM footprints rebuilt as Vlad Norton's stores
   const meta = S.meta; const ground = new Ground(meta, new Float32Array(Hbuf));
   const T = {};
   for (const n of ['asphalt', 'asphalt_old', 'concrete', 'grass_dormant', 'dirt', 'snow', 'rock', 'leaves', 'water', 'ice', 'facades', 'roofs', 'copper', 'steel', 'bridge_concrete',
@@ -132,7 +139,8 @@ async function main() {
   // (edges.js). The small inner rings are the freeway jersey runs, which are drawn.
   for (const r of S.play.walls.slice(1)) col.addRing(r, r.length > 2);
   try { broadwayPrep(S); } catch (e) { console.warn('broadwayPrep', e); }
-  const B = buildBuildings(S, ground, T, col, playBox, new Set([PENTHOUSE_ID, ...NORTH_SKIP])); scene.add(B.group);
+  let TENTH_SKIP = []; try { TENTH_SKIP = preTenth(S); } catch (e) { console.warn('preTenth', e); } try { TENTH_SKIP.push(...preRuins(S)); } catch (e) { console.warn('preRuins', e); }
+  const B = buildBuildings(S, ground, T, col, playBox, new Set([PENTHOUSE_ID, ...NORTH_SKIP, ...TENTH_SKIP])); scene.add(B.group);
   scene.add(buildRoads(S, ground, T));
   yardTextures(T); scene.add(buildYards(S, ground, T, col, playBox));
   scene.add(buildBridges(S, ground, T, col));
@@ -168,6 +176,8 @@ async function main() {
       try { const FD = new Set((await fetch('data/fence_drop.json').then(r => r.json())).drop); P.barriers = P.barriers.filter((b, i) => !FD.has(i)); } catch (e) { console.warn('fence_drop', e); }
       // satellite: the Penthouse rear lot and front lawn are open (no lot-line fences between the building and the lane / 10th St)
       P.barriers = P.barriers.filter(b => b.src?.startsWith('osm') || !b.pts.some(([x, y]) => x > -522 && x < -400 && y > 266.5 && y < 320));
+      // Vlad's Gas Bar forecourt (Broadway/8th): open lot, no fence across the pumps (fence pieces fully inside the lot are dropped)
+      for (const G of GAS_SITES) { const [x0, x1, y0, y1] = G.lot; P.barriers = P.barriers.filter(b => !b.pts.some(([x, y]) => x > x0 + 1 && x < x1 - 1 && y > y0 + 1 && y < y1 - 1)); }
       let r = cleanFences(P.barriers, inB); const r2 = cleanFences(r.barriers, inB); r = { ...r2, dropped: r.dropped + r2.dropped }; console.log('fences', P.barriers.length, '->', r.barriers.length, 'runs; dropped', r.dropped, 'of', r.pieces, 'pieces'); window.__FENCES = { before: P.barriers.length, after: r.barriers.length, dropped: r.dropped, pieces: r.pieces }; P.barriers = r.barriers; }
     scene.add(buildFences(P, ground, T, col)); } catch (e) { console.warn('fences', e); }
   const PH = await buildPenthouse(S, ground, T, col, scene);
@@ -179,7 +189,7 @@ async function main() {
   try { scene.add(buildChurches({ S, ground, col })); scene.add(buildBwSite({ S, ground, col })); } catch (e) { console.warn('bw2009 churches/site', e); }
   try { scene.add(buildUnderpass(ground, T, col, Geo)); } catch (e) { console.warn('underpass', e); }
   // 2007 parked cars (original models) — the old CC0 car set is removed
-  let CARS = null; try { CARS = await buildCars(ground, col, [...(PH?.cars || []), ...PELICAN_CARS, ...(BWY?.cars || []), ...militaryCars(S), { m: 'silverado', x: -189.2, y: 683.6, z: 13.52, a: 114, c: 'maroon', wreck: true } /* Ron's pickup at the Traffic Bridge break (LW2) */]); scene.add(CARS); } catch (e) { console.warn('cars', e); }
+  let CARS = null; try { CARS = await buildCars(ground, col, [...(PH?.cars || []), ...PELICAN_CARS, ...(BWY?.cars || []), ...(() => { try { return ruinCars(BWY?.cars, S); } catch (e) { console.warn('ruinCars', e); return []; } })(), ...militaryCars(S), ...TENTH_CARS, { m: 'silverado', x: -189.2, y: 683.6, z: 13.52, a: 114, c: 'maroon', wreck: true } /* Ron's pickup at the Traffic Bridge break (LW2) */]); scene.add(CARS); } catch (e) { console.warn('cars', e); }
   scene.add(buildProps(S, ground, T, col, null));
 
   // light drifting flurries (PS2-style soft round flakes, camera-relative box, wind drift) — hidden indoors and in the tunnel
@@ -191,7 +201,7 @@ async function main() {
 
   // ---------- grind lines (real curbs, OSM stairs handrails, OSM benches, jersey barriers, pier plinths) ----------
   const glines = [], gcell = 6, ggrid = new Map(), gk = (i, j) => i * 73856093 ^ j * 19349663;
-  for (const [kind, pts] of S.grind) {
+  const addGrindLine = (kind, pts) => {
     const P = pts.map(p => ({ x: p[0], y: p[1], z: kind === 'rail_abs' ? p[2] : ground.at(p[0], p[1]) + (kind === 'curb' ? 0.25 : p[2] + (kind === 'bench' ? 0.04 : 0)) }));
     const cum = [0]; for (let i = 1; i < P.length; i++) cum.push(cum[i - 1] + Math.hypot(P[i].x - P[i - 1].x, P[i].y - P[i - 1].y));
     const li = glines.push({ kind, P, cum, L: cum[cum.length - 1] }) - 1;
@@ -201,7 +211,9 @@ async function main() {
         const k = gk(x, y); let arr = ggrid.get(k); if (!arr) ggrid.set(k, arr = []); arr.push([li, i]);
       }
     }
-  }
+  };
+  for (const [kind, pts] of S.grind) addGrindLine(kind === 'rail_abs' ? 'rail_abs' : kind, pts);
+  window.__addGrind = (kind, pts) => addGrindLine(kind, pts);   // late modules (tenth.js, ruins.js): kind 'rail_abs' with [x,y,zAbs] points
   const world = {
     ground, col, surface: (x, y, zMax) => { const s = col.surfaceAt(x, y, zMax, ground), r = roadAt(x, y); return r !== null && r > s && r - s < 0.45 && (zMax === undefined || r <= zMax + 0.3) ? r : s; },   // stand on the drawn road strip, not the terrain under it
     paved(x, y) {
@@ -266,7 +278,7 @@ async function main() {
   function showPage(p) { ui.page = p; for (const el of document.querySelectorAll('#pause .page')) el.style.display = el.dataset.p === p ? 'block' : 'none'; }
   document.querySelectorAll('#pause [data-go]').forEach(b => b.addEventListener('click', () => { const g = b.dataset.go; if (g === 'resume') setPause(false); else if (g === 'respawn') { PH?.state.inside && PH.exit(player); spawnAt(); setPause(false); } else showPage(g); }));
   // gamepad buttons -> the same actions as keys
-  const PADMAP = { a: 'Space', y: 'KeyE', x: 'KeyC', b: 'KeyQ' };
+  const PADMAP = { a: 'Space', y: 'KeyE', x: 'KeyC', b: 'KeyQ' }, PAD_BOARD = { a: 'Space', x: 'KeyJ', b: 'KeyK', y: 'KeyL' };
   function padEdges() {
     for (const ev of input.edges.splice(0)) {
       const [kind, b] = ev.a.split('_');
@@ -276,8 +288,11 @@ async function main() {
       if (PH?.state.inside && ed.on && kind === 'pad') { if (b === 'a') PH.commit(); else if (b === 'b') PH.remove(player.p.x, player.p.y); else if (b === 'lb') cycle(-1); else if (b === 'rb') cycle(1); else if (b === 'x') PH.rotate(Math.PI / 4); else if (b === 'y') toggleEd(); continue; }
       if (kind === 'pad' && (b === 'dd' || (b === 'y' && VEH?.driving))) { VEH?.toggle(); continue; }   // D-pad down (or Y while driving): get in / out of a car   // D-pad down: get in / out of a car
       if (b === 'dl' || b === 'dr') { if (kind === 'pad' && !player.driving) player.selectSlot(b === 'dl' ? 'primary' : 'secondary'); continue; }
-      if (b === 'lb' || b === 'rb') { if (kind === 'pad') player.grab(true, b === 'lb' ? 'Melon' : 'Indy'); else player.grab(false); continue; }
-      const code = PADMAP[b]; if (!code) continue;
+      // on the board (cheapskate-style layout): A ollie · X flip · B grab · Y grind · LB/RB spin · LT/RT revert · D-pad up step off
+      const onBoard = player.mode === 'skate' && !player.driving;
+      if (b === 'lb' || b === 'rb') { const c = b === 'lb' ? 'SpinL' : 'SpinR'; if (kind === 'pad') player.keyDown(c); else player.keyUp(c); continue; }
+      if (onBoard && b === 'du') { if (kind === 'pad') player.keyDown('KeyE'); else player.keyUp('KeyE'); continue; }
+      const code = onBoard ? PAD_BOARD[b] : PADMAP[b]; if (!code) continue;
       if (kind === 'pad') player.keyDown(code); else player.keyUp(code);
     }
   }
@@ -319,11 +334,14 @@ async function main() {
     const L = input.takeLook(); const looked = L.x || L.y;
     if (looked) { cam.lastLook = clock.elapsedTime; }
     if (skate) {
+      // cheapskate-style chase: pivot 1.3 m over the deck, 2.95 m arm pitched ~18.6° down; yaw follows the heading at 2/s (4/s while steering),
+      // in the air it follows the travel line (not the spin); stick/mouse look overrides and the follow resumes as soon as you let go
       cam.off -= L.x * 0.0035; cam.pitch = Math.max(-0.15, Math.min(1.0, cam.pitch + L.y * 0.0025));
-      if (clock.elapsedTime - cam.lastLook > 0.8) { cam.off *= Math.max(0, 1 - dt * 3); cam.pitch += (0.12 - cam.pitch) * Math.min(1, dt * 2); }
-      const target = (player.sub === 'air' && player.vh != null ? player.vh : player.yaw) + cam.off; /* air: follow the travel line, not the spin */ let d = target - cam.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
-      cam.yaw += d * Math.min(1, dt * (player.sub === 'air' ? 3 : 7));
-      cam.want = 3.1;
+      const follow = (Math.abs(input.move().x) > 0.01 ? 4 : 2);
+      if (clock.elapsedTime - cam.lastLook > 0.35) { cam.off *= Math.max(0, 1 - dt * follow); cam.pitch += (0.325 - cam.pitch) * Math.min(1, dt * follow); }
+      const target = (player.sub === 'air' && player.vh != null ? player.vh : player.yaw) + cam.off; let d = target - cam.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
+      cam.yaw += d * Math.min(1, dt * follow);
+      cam.want = 2.95;
     } else {
       cam.yaw -= L.x * 0.0035; cam.pitch = Math.max(-0.35, Math.min(1.2, cam.pitch + L.y * 0.0025)); cam.off = 0;
       const moving = Math.hypot(player.hv.x, player.hv.y) > 0.6;
@@ -331,7 +349,8 @@ async function main() {
       cam.want = PH?.state.inside ? 3.6 : 4.2; if (PH?.state.inside && clock.elapsedTime - cam.lastLook > 1.6) cam.pitch += (0.32 - cam.pitch) * Math.min(1, dt);
     }
     const zoom = cam.want * cam.dist / 4.2;
-    const h = skate ? 1.15 : 1.55;
+    const h = skate ? 1.3 : 1.55;
+    { const fv = skate ? 72 + 8 * Math.max(0, Math.min(1, (player.v - 6) / 1.5)) : 70; if (Math.abs(camera.fov - fv) > 0.01) { camera.fov += Math.sign(fv - camera.fov) * Math.min(Math.abs(fv - camera.fov), 15 * dt); camera.updateProjectionMatrix(); } }   // FOV 72->80 with speed on board, 70 on foot (15°/s)
     const tgt = V(player.p.x, player.p.y, player.z + h);
     const dx = -Math.cos(cam.yaw) * Math.cos(cam.pitch), dy = -Math.sin(cam.yaw) * Math.cos(cam.pitch);
     // collision: pull in against walls/buildings/trees between player and camera
@@ -344,6 +363,7 @@ async function main() {
     { const ic = window.__INT?.ceilAt(); if (ic != null) { const c = ic - 0.35; if (p.y > c) p.y = c; } }
     if (!cam.cur || SHOT) cam.cur = p.clone(); else cam.cur.lerp(p, Math.min(1, dt * 14));
     camera.position.copy(cam.cur); camera.lookAt(tgt);
+    if (window.__QUEASY > 0) { const q = Math.min(1, window.__QUEASY), tt = clock.elapsedTime; camera.rotation.z += Math.sin(tt * 1.9) * 0.07 * q; camera.position.y += Math.sin(tt * 1.3) * 0.08 * q; }   // Rot Bloom sickness
   }
 
   let MS = null; try { MS = new Missions({ scene, camera, player, ground, col }); window.__MS = MS; } catch (e) { console.warn('missions', e); }
@@ -353,7 +373,7 @@ async function main() {
   let GH = null; try { GH = makeGtaHud({ S, player, life: LIFE, missions: MS, PH, DAY, ui, camera }); window.__GH = GH; } catch (e) { console.warn('gtahud', e); }
   let PEL = null; try { PEL = buildPelican({ scene, ground, DAY }); } catch (e) { console.warn('pelican', e); }
   try { buildTomHortons({ scene, ground, col, life: LIFE, makePerson }); } catch (e) { console.warn('tom', e); }
-  try {   // PS2-density OSM clutter; keep it out of buildings, the Penthouse lot, the tunnel pits and Tom Hortons lots
+  try {   // PS2-density OSM clutter; keep it out of buildings, the Penthouse lot, the tunnel pits and Vlad Norton's lots
     const cell = 12, bgrid = new Map(); for (const b of S.buildings) { const f = b.f; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const [x, y] of f) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
       for (let i = Math.floor((x0 - 1) / cell); i <= Math.floor((x1 + 1) / cell); i++) for (let j = Math.floor((y0 - 1) / cell); j <= Math.floor((y1 + 1) / cell); j++) { const k = i + ',' + j; (bgrid.get(k) || bgrid.set(k, []).get(k)).push(f); } }
     const inPoly = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, yi] = P[i], [xj, yj] = P[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
@@ -368,7 +388,14 @@ async function main() {
   let CLOWNS = null; try { if (LIFE) { CLOWNS = buildClowns({ life: LIFE, player, ground, MS }); window.__CLOWNS = CLOWNS; (window.__TICKS ||= []).push(dt => CLOWNS.update(dt)); } } catch (e) { console.warn('clowns', e); }
   let TITLE = null;
   let BVD = null; try { BVD = buildBuenaVista({ scene, S, ground, col, life: LIFE, makePerson }); window.__BV = BVD; (window.__TICKS ||= []).push(dt => BVD.update?.(dt)); } catch (e) { console.warn('buenavista', e); }
+  try { const TEN = buildTenth({ scene, S, ground, col }); window.__TENTH = TEN; } catch (e) { console.warn('tenth', e); }
+  (window.__TICKS ||= []).push(function litterOnce() { const j = window.__TICKS.indexOf(litterOnce); if (j >= 0) window.__TICKS.splice(j, 1); try { window.__LITTER = buildLitter({ scene, S, ground, player }); } catch (e) { console.warn('litter', e); } });   /* first frame: deck/curb surfaces exist by then */
+  try { const RU = buildRuins({ scene, S, ground, col, cx: S._bwcx }); window.__RUINS = RU; (window.__TICKS ||= []).push(dt => RU.update(dt)); } catch (e) { console.warn('ruins', e); }
   let ROT = null; try { ROT = buildRotary({ scene, S, ground, col, T }); window.__ROT = ROT; (window.__TICKS ||= []).push(dt => ROT.update(dt)); } catch (e) { console.warn('rotary', e); }
+  try { const NAV = makeNav({ col, ground, scene, player }); (window.__TICKS ||= []).push(dt => NAV.update(dt)); } catch (e) { console.warn('nav', e); }
+  try { const AN = buildAnomalies({ scene, ground, player, life: LIFE, missions: MS }); window.__ANOM = AN; (window.__TICKS ||= []).push(dt => AN.update(dt)); } catch (e) { console.warn('anomalies', e); }
+  try { const ST = buildStorm({ scene, camera }); window.__STORM = ST; (window.__TICKS ||= []).push(dt => ST.update(dt)); } catch (e) { console.warn('storm', e); }
+  try { const VL = buildVlad({ INT, life: LIFE, GAS: GAS_SITES[0] }); window.__VLAD = VL; if (VL) (window.__TICKS ||= []).push(dt => VL.update(dt)); } catch (e) { console.warn('vlad', e); }
   let MQ = null; try { MQ = buildMarquee({ scene, ground, col, life: LIFE, missions: MS, player, INT, VIC }); window.__MQ = MQ; (window.__TICKS ||= []).push(dt => MQ.update(dt)); } catch (e) { console.warn('marquee', e); }
   window.__SETPIECES = { INT, VIC, MQ };
   let EYES = null; try { EYES = new EyeFX({ camera, rt }); EYES.lists = [() => MS?.zombies || [], () => LIFE?.zombies || []]; EYES.hordes = () => LIFE?.hordes || []; EYES.hordeEye = LIFE?.hordeGeo?.userData?.eye; EYES.resize(IW, IH); window.__EYES = EYES; } catch (e) { console.warn('eyes', e); }
@@ -406,7 +433,7 @@ async function main() {
     if (!ui.paused) {
       const mv = MS?.blocking ? { x: 0, y: 0 } : (window.__AXIS || input.move()); player.axis.x = mv.x; player.axis.y = mv.y; player.sprint = input.sprint();
       if (player.mode === 'skate') for (const ev of flick.update(input.flick, dt)) player.flickEvent(ev);
-      if (input.pad) { if (input.pad.lt > 0.5 && player.mode === 'skate') { if (!player.grabbing) player.grab(true, 'Melon'); } }
+      if (input.pad && player.mode === 'skate') { const tr = Math.max(input.pad.lt || 0, input.pad.rt || 0) > 0.5; if (tr && !cam.trig) player.keyDown('Revert'); else if (!tr && cam.trig) player.keyUp('Revert'); cam.trig = tr; }
       if (holdT > 0) { holdT -= dt; player.v = 0; player.vz = 0; player.hv = { x: 0, y: 0 }; player.sync(dt); }
       else if (VEH?.driving) VEH.update(SHOT ? 1 / 30 : dt); else if ((!fixedCam || fixedCam.animate !== false) && !LIFE?.dead) player.update(SHOT ? 1 / 30 : dt, cam.yaw);
       guardPlayer(); EDGES?.update(SHOT ? 1 / 30 : dt); TRAF?.update(SHOT ? 1 / 30 : dt); tickSmoke(SHOT ? 1 / 30 : dt, scene);
@@ -430,6 +457,7 @@ async function main() {
         if (y < -FB * 0.6) y += FB * 1.2; if (x > FB) x -= 2 * FB; if (x < -FB) x += 2 * FB; if (z > FB) z -= 2 * FB; if (z < -FB) z += 2 * FB; fpos.setXYZ(i, x, y, z); } }
     fpos.needsUpdate = true; flur.position.copy(camera.position);
     flur.visible = !PH?.state.inside && !inTunnel(camera.position.x, -camera.position.z, camera.position.y) && camera.position.x < 3000;   // cutscene sets live off-map at x≈4000
+    skirt.visible = camera.position.x < 3000;   // the far prairie skirt's huge PSX-snapped tris bleed over interior pockets (x ≥ 4000)
     flur.material.color.setScalar(0.95 - 0.72 * (window.__DAY?.n || 0));
     PSX.uniforms.uSunDirV.value.copy(sunDir).transformDirection(camera.matrixWorldInverse);
     PSX.uniforms.uUpV.value.set(0, 1, 0).transformDirection(camera.matrixWorldInverse);
@@ -518,6 +546,20 @@ function setupShot(name, player, cam, S, ground, PH) {
     unitview: () => { PH.enter(player); return { pos: V(PH.unitSpawn.x + 1.5, PH.unitSpawn.y - 3.5, PH.uz + 1.6), look: V(PH.unitSpawn.x - 6, PH.unitSpawn.y + 3, PH.uz + 1.2), frames: 50, animate: false }; },
     slope: () => ({ pos: at(-380, 470, 2), look: at(-470, 300, 14), frames: 40 }),
     block: () => ({ pos: at(-590, -290, 30), look: at(-650, -370, 0), frames: 40 }),
+    vladDiner: () => lazyShot(() => { const d = window.__INT.list.find(d => d.id === 'vlads'); window.__INT.goIn(d); const O = d.O; return { pos: V(O.x + 4.2, O.y + 3.2, O.h + 1.75), look: V(O.x + 9.6, O.y + 8.6, O.h + 1.3), frames: 60 }; }, () => window.__INT?.list?.some(d => d.id === 'vlads')),
+    vladCounter: () => lazyShot(() => { const d = window.__INT.list.find(d => d.id === 'vlads'); window.__INT.goIn(d); const O = d.O; return { pos: V(O.x + 9.0, O.y + 5.6, O.h + 1.6), look: V(O.x + 9.4, O.y + 8.5, O.h + 1.45), frames: 60 }; }, () => window.__INT?.list?.some(d => d.id === 'vlads')),
+    clownBlood: () => lazyShot(() => { const Lf = window.__LIFE; import('./blood.js').then(B => { B.initBlood(window.__scene, ground); B.pool(224, 252, 'clown'); B.splat(225.4, 250.6, 'clown', 0.6, 1); B.splat(223, 253.5, 'clown', 0.5, 0); B.pool(219.5, 255, 'zombie'); B.splat(218.6, 256.2, 'human', 0.6); const k = setInterval(() => B.spray(224, 252, ground.at(224, 252) + 1.3, 'clown', 1, 0.3, 30), 400); setTimeout(() => clearInterval(k), 60000); }); return { pos: at(228.5, 247, 2.4), look: at(222.5, 254, 0.2), frames: 70 }; }, () => window.__LIFE),
+    peter: () => { window.__DAY?.set(15.0); return { pos: at(253.0, 450.6, 1.95), look: at(257.1, 451.7, 1.25), frames: 70 }; },   // Peter Frost close: rocking chair, rifle across the lap, small '!' overhead
+    darlene: () => lazyShot(() => { const m = window.__MS.markers.find(m => m.userData.def.giver?.startsWith('Darlene')); const n = m?.userData.npc; if (m) m.userData.def.roam = null; const x = n ? n.position.x : -460, y = n ? -n.position.z : 317; return { pos: at(x + 3.2, y - 2.6, 1.75), look: at(x, y, 1.3), frames: 70 }; }, () => window.__MS?.markers?.length),
+    navmesh: () => lazyShot(() => { player.spawn(-466, 384, Math.PI / 2); window.__NAV.update(0.5); window.__NAV.debug(true); return { pos: at(-452, 352, 26), look: at(-468, 390, 0), frames: 70 }; }, () => window.__NAV),
+    stJoseph: () => ({ pos: at(214, -24, 1.8), look: at(192, -7, 6), frames: 60 }),
+    augustana: () => ({ pos: at(230, -200, 1.8), look: at(253, -184, 6), frames: 60 }),
+    flags: () => ({ pos: at(229, -47, 2.4), look: at(241.5, -62.5, 9.0), frames: 60 }),   // Vlad's Gas Bar: Canada · Métis · Russia
+    anomaly: () => ({ pos: at(-288.5, 491.5, 2.4), look: at(-296, 484, 0.5), frames: 60 }),
+    anomalyRose: () => ({ pos: at(-198, 597, 1.8), look: at(-205, 590, 1.0), frames: 60 }),
+    anomalyBurn: () => ({ pos: at(-33, 634, 1.8), look: at(-40, 628, 1.2), frames: 60 }),
+    storm: () => ({ pos: at(-150, 600, 4), look: at(-1150, 640, 120), frames: 60 }),
+    vladGas: () => ({ pos: at(238, -56, 2.4), look: at(256, -92, 2.8), frames: 60 }),
     thAud: () => lazyShot(() => { const d = window.__INT.list.find(d => d.id === 'theatre'); window.__INT.goIn(d); const O = d.O; return { pos: V(O.x + 24, O.y + 8, O.h + 3.2), look: V(O.x + 38, O.y + 8, O.h + 1.8), frames: 60 }; }),
     thLobby: () => lazyShot(() => { const d = window.__INT.list.find(d => d.id === 'theatre'); window.__INT.goIn(d); const O = d.O; return { pos: V(O.x + 0.8, O.y + 1.2, O.h + 2.2), look: V(O.x + 6, O.y + 13, O.h + 1.0), frames: 60 }; }),
     thBooth: () => lazyShot(() => { const d = window.__INT.list.find(d => d.id === 'theatre'); window.__INT.goIn(d); const O = d.O; return { pos: V(O.x + 11.6, O.y + 4.2, O.h + 4.6), look: V(O.x + 9.4, O.y + 0.9, O.h + 3.6), frames: 60 }; }),
@@ -536,12 +578,22 @@ function setupShot(name, player, cam, S, ground, PH) {
     n_school: () => ({ pos: at(236, 496, 1.7), look: at(258, 504, 3.5), frames: 60 }),        // bw39/40 shelter, red benches, school
     n_corner: () => ({ pos: at(233, 512, 1.7), look: at(207, 521, 4), frames: 60 }),          // bw42 corner office, planter, mural box
     n_south: () => ({ pos: at(231, 548, 2.0), look: at(232, 480, 4), frames: 60 }),           // bw43 panorama south
-    n_tower: () => ({ pos: at(193, 556, 1.7), look: at(240, 578, 16), frames: 60 }),          // bw44/47 The Broadway tower
+    n_tower: () => ({ pos: at(207, 548, 1.7), look: at(240, 578, 16), frames: 60 }),   // camera was inside the Five Corners Cafe footprint (its roof read as a 'stray grey plane')          // bw44/47 The Broadway tower
     n_614: () => ({ pos: at(191.9, 582.1, 1.7), look: at(206.7, 595.5, 3), frames: 60 }),     // bw46 614 Broadway / Roastery
     n_lot: () => ({ pos: at(176.5, 600.5, 1.7), look: at(202, 622, 4), frames: 60 }),         // bw48 610 (Odd Fellows 2009) + lot + condo
     n_bridge: () => ({ pos: at(172, 608, 1.7), look: at(128, 676, 4), frames: 60 }),          // bw49/50 bridge south end
     n_deck: () => ({ pos: V(118, 688, 31.4), look: V(150, 645, 31), frames: 60 }),            // on the deck looking back south
     bvStreet: () => ({ pos: at(-372, -336, 1.7), look: at(-440, -344, 3), frames: 60 }),
+    alley715: () => ({ pos: at(-464.2, 326.5, 1.7), look: at(-465.5, 350, 1.4), frames: 60 }),        // bw67: 715 garage left, enclosure right
+    alleyNorth: () => ({ pos: at(-465, 386, 1.7), look: at(-465.5, 430, 1.6), frames: 60 }),          // bw69/70: thickets, cedar fence, pickup
+    construct: () => ({ pos: at(-462.5, 396, 2.4), look: at(-474, 409, 1.4), frames: 60 }),           // the house going up, garage OPEN to the alley
+    constructFront: () => ({ pos: at(-478, 428.5, 2.2), look: at(-479, 412, 2.2), frames: 60 }),
+    tenthE: () => ({ pos: at(-420, 321, 1.7), look: at(-560, 318, 4), frames: 60 }),                  // 10th St lamps, elms, apartments
+    tenthApt: () => ({ pos: at(-520, 330, 1.7), look: at(-556, 296, 9), frames: 60 }),
+    collapse: () => lazyShot(() => { const c = window.__RUINS.info.collapsed; return { pos: at(c.x + 5, c.y + 16, 3.6), look: at(c.x, c.y, 1.6), frames: 60 }; }, () => window.__RUINS?.info?.collapsed),
+    bwDecay: () => ({ pos: at(222, 90, 1.7), look: at(228, 190, 4), frames: 60 }),
+    bwDecay2: () => ({ pos: at(226, 300, 1.7), look: at(220, 420, 4), frames: 60 }),
+    barrel: () => ({ pos: at(212, 112, 1.7), look: at(208.5, 120, 1.2), frames: 60 }),
     bvLane: () => ({ pos: at(-232, -390, 1.7), look: at(-320, -391, 3), frames: 60 }),
     bvCheckpoint: () => ({ pos: at(-136, -339, 2.2), look: at(-168, -346, 1.4), frames: 60 }),
     bvAerial: () => ({ pos: at(-300, -250, 60), look: at(-420, -420, 0), frames: 60 }),
