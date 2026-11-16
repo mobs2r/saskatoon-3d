@@ -1,0 +1,396 @@
+// Outbreak world state for the demo slice: density zones, ambient zombies, the Lane Watch survivor camp in the riverside park by the
+// Senator Sid Buckwold Bridge (stalls, tents, barrel fires, vendors, civilians with babble lines), roaming patrols that clean up the
+// sparse streets, horde "soft walls" on the Broadway and University bridges, player health, and Fallout-style provocation:
+// survivors are friendly until you hit them (or until your Lane Watch rep drops to Hostile), then guards shoot and civilians run.
+import * as THREE from 'three';
+import { npcReady, makeRigged, bakeZombie } from './npc.js';
+import { V } from './world.js';
+import { psxMaterial, tex } from './psx.js';
+import { makeZombie, Save, repTier, ragdollStart, ragdollStep } from './missions.js';
+import { sfx, VOICES } from './dialogue.js';
+import { tomAt, TOM_MENU, TOM_VOICES, TOM_RADIUS, tomLine } from './tomhortons.js';
+
+// ---------- zones ----------
+// camp:   riverside park north of Sask Cres E by the Buckwold + the Penthouse block   -> no zombies
+// sparse: the rest of Buena Vista (west of Victoria Ave, north of 8th St)              -> a few stragglers, patrolled
+// heavy:  east of Victoria Ave (toward the Traffic Bridge / Broadway) and south of 8th St
+export const CAMP = { x0: -540, x1: -468, y0: 590, y1: 630 };
+const ZONE_CAMP = { x0: -575, x1: -440, y0: 584, y1: 640 };
+export function zoneAt(x, y) {
+  if (x > ZONE_CAMP.x0 && x < ZONE_CAMP.x1 && y > ZONE_CAMP.y0 - 8 && y < ZONE_CAMP.y1) return 'camp';
+  if (Math.hypot(x + 452, y - 300) < 70) return 'camp';
+  if (x > -165 || y < -38) return 'heavy';
+  return 'sparse';
+}
+const CAP = { camp: 0, sparse: 4, heavy: 26 };
+
+// ---------- shared low-poly people ----------
+let _fab = null; const FABRIC = () => _fab || (_fab = tex('tex/fabric.png'));
+const MATS = new Map(); const M = (c) => { let m = MATS.get(c); if (!m) MATS.set(c, m = psxMaterial({ tint: c })); return m; };   // lit + fogged like the world
+const COATS = [0x6a2a24, 0x2a3a5a, 0x3a4a2a, 0x7a6a4a, 0x1e1e22, 0x8a5a2a, 0x4a3a5a, 0x2a5a5a, 0xa08a6a];
+const SKIN = [0xe0bfa0, 0xc89a78, 0x9a6a4a, 0xf0d0b8, 0x6a4a34];
+export function makePerson(o = {}) {
+  if (npcReady()) return makeRigged('civ', o);
+  const g = new THREE.Group(), r = (a) => a[Math.floor(Math.random() * a.length)];
+  const skin = M(o.skin ?? r(SKIN)), coat = M(o.coat ?? r(COATS)), pants = M(o.pants ?? r([0x2a2c34, 0x3a3a3a, 0x4a4030, 0x2a3048])), dark = M(0x1a1612);
+  const box = (w, h, d, m, x, y, z) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); g.add(b); return b; };
+  const legL = box(0.17, 0.85, 0.2, pants, 0, 0.43, 0.11), legR = box(0.17, 0.85, 0.2, pants, 0, 0.43, -0.11);
+  box(0.26, 0.08, 0.2, dark, 0.04, 0.04, 0.11); box(0.26, 0.08, 0.2, dark, 0.04, 0.04, -0.11);
+  const torso = box(0.3, 0.64, 0.48, coat, 0, 1.17, 0), head = box(0.22, 0.26, 0.21, skin, 0.01, 1.63, 0);
+  if (o.hat !== false) box(0.25, 0.12, 0.24, M(o.hatc ?? r([0xb02020, 0x202020, 0xd0c040, 0x2a4a8a, 0xe0e0e0])), 0, 1.8, 0);
+  if (o.vest) box(0.32, 0.4, 0.5, M(0xf07818), 0.005, 1.22, 0);
+  const armL = box(0.13, 0.6, 0.13, coat, 0, 1.15, 0.31), armR = box(0.13, 0.6, 0.13, coat, 0, 1.15, -0.31);
+  let gun = null; if (o.gun) { gun = box(0.9, 0.07, 0.07, dark, 0.45, 1.2, -0.2); armR.rotation.z = -1.2; armR.position.set(0.2, 1.25, -0.25); }
+  g.userData = { legL, legR, armL, armR, head, torso, gun, ph: Math.random() * 6 };
+  g.traverse(m => { if (m.isMesh) m.userData.npc = g; });
+  return g;
+}
+function canvasSign(text, bg = '#d8c8a0', fg = '#2a1a10') {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 96; const g = c.getContext('2d');
+  g.fillStyle = bg; g.fillRect(0, 0, 256, 96); g.fillStyle = 'rgba(0,0,0,.12)'; for (let i = 0; i < 9; i++) g.fillRect(0, i * 11 + 3, 256, 1);
+  g.fillStyle = fg; g.font = 'bold 40px Questrial'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  let s = 40; while (g.measureText(text).width > 236 && s > 14) { s -= 2; g.font = `bold ${s}px Questrial`; } g.fillText(text, 128, 50);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+let _glow = null;
+function glowTex() { if (_glow) return _glow; const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.25, 'rgba(255,220,160,0.6)'); gr.addColorStop(1, 'rgba(255,160,60,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return (_glow = new THREE.CanvasTexture(c)); }
+// flashlight beam: open cone from the hand, pointing along the NPC's local +x (their facing), tilted down, fading toward the end
+function makeBeam() {
+  const L = 6.5, geo = new THREE.ConeGeometry(1.1, L, 12, 1, true).translate(0, -L / 2, 0).rotateZ(Math.PI / 2).rotateZ(-0.2);
+  const pos = geo.attributes.position, colr = new Float32Array(pos.count * 3); for (let i = 0; i < pos.count; i++) { const k = Math.max(0, 1 - Math.hypot(pos.getX(i), pos.getY(i)) / L); colr.set([k, k, k * 0.85], i * 3); }
+  geo.setAttribute('color', new THREE.BufferAttribute(colr, 3));
+  const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, fog: false, depthWrite: false, side: THREE.DoubleSide }));
+  m.position.set(0.25, 1.15, -0.2); m.frustumCulled = false; return m;
+}
+function fireTex() {
+  const c = document.createElement('canvas'); c.width = 64; c.height = 128; const g = c.getContext('2d'), gr = g.createRadialGradient(32, 96, 2, 32, 80, 60);
+  gr.addColorStop(0, 'rgba(255,240,180,1)'); gr.addColorStop(0.35, 'rgba(255,150,40,0.9)'); gr.addColorStop(0.7, 'rgba(200,50,10,0.4)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.beginPath(); g.moveTo(8, 120); g.quadraticCurveTo(0, 50, 32, 4); g.quadraticCurveTo(64, 50, 56, 120); g.fill(); return new THREE.CanvasTexture(c);
+}
+
+// ---------- camp content ----------
+const VENDORS = [
+  { sign: 'HOT SOUP', item: 'Soup', price: 20, heal: 35, color: 0x8a2a1a, who: 'marge', lines: [["marge", "Soup's on. Barley and whatever Gord dragged in. Twenty bucks a bowl — warms you right through."]] },
+  { sign: 'BANDAGES', item: 'Bandage', price: 60, heal: 60, color: 0xe8e8e0, who: 'nurse', lines: [["nurse", "Clean dressings, sixty bucks. Don't ask where they came from. Let me see that arm — no? Okay, tough guy."]] },
+  { sign: 'BOARD SHOP', item: 'Griptape', price: 40, heal: 0, color: 0x2a2a2a, who: 'gary', lines: [["gary", "Bearings, bushings, griptape. A board doesn't need gas, bud. Best ride in the apocalypse."]] },
+  { sign: 'RADIO FIX', item: 'Batteries', price: 40, heal: 0, color: 0x2a4a6a, who: 'ike', lines: [["ike", "CKUK's been playing the same tape loop for four days. Somebody's in that station. I'd bet my last D-cell on it."]] },
+  { sign: 'BEANS $15', item: 'Beans', price: 15, heal: 20, color: 0x6a5a2a, who: 'marge', lines: [["marge", "Beans! Pork and beans, beans and pork. Prices are what they are, hon."]] },
+  { sign: 'FIREWOOD', item: 'Firewood', price: 15, heal: 0, color: 0x5a3a1a, who: 'walt', lines: [["walt", "Split it myself. Fences don't need to be fences anymore, if you follow me."]] },
+  { sign: 'KEVLAR', item: 'Vest', price: 150, heal: 0, armor: 50, color: 0x2a3a2a, who: 'ike', lines: [["ike", "Police-surplus vests. Hundred fifty. Stops teeth better than it stops bullets, honestly."]] },
+];
+const CIV_LINES = [
+  ["Heard the Marquee Guild's got generators running on Broadway. Lucky them.", "civ"],
+  ["Don't go past Victoria. My brother went past Victoria.", "civ"],
+  ["They say the Grey Flu came in on the cannery boats. Out at the coast. Long way to walk for a cold.", "civ"],
+  ["Lane Watch keeps us fed. Darlene keeps the Lane Watch. Simple as that.", "civ"],
+  ["You skate? Bold. Fast is good. Fast is alive.", "civ"],
+  ["Cops left the cruisers on the Buckwold with the lights running. Nobody's touched 'em. It's evidence, Darlene says.", "civ"],
+  ["The Broadway Bridge? Packed solid with them. Shoulder to shoulder, like a hockey crowd that won't go home.", "civ"],
+  ["I traded my car stereo for a bag of oranges. Best deal I ever made.", "civ"],
+  ["Night's the worst. They follow the barrel fires, I think. Or the music.", "civ"],
+  ["The old truss bridge just... folded. Middle went first. Took the whole night to stop groaning.", "civ"],
+];
+const GUARD_LINES = ["Lane Watch. Keep your head on a swivel, eh.", "Stragglers by the lanes — we've got 'em.", "Camp's quiet. Keep it that way.", "Past Victoria's not our problem. Don't make it ours."];
+export const CAMP_VOICES = {
+  marge: { name: 'Marge (soup)', pitch: 300, speed: 30, wave: 'triangle', vary: 0.16, formant: 1300, gain: 0.15 },
+  nurse: { name: 'Pat (first aid)', pitch: 360, speed: 36, wave: 'sine', vary: 0.12, formant: 1600, gain: 0.18 },
+  gary: { name: 'Griptape Gary', pitch: 190, speed: 38, wave: 'square', vary: 0.22, formant: 1100, gain: 0.07 },
+  ike: { name: 'Ike (radio)', pitch: 170, speed: 26, wave: 'sawtooth', vary: 0.1, formant: 900, gain: 0.09 },
+  civ: { name: 'Camper', pitch: 260, speed: 32, wave: 'triangle', vary: 0.2, formant: 1200, gain: 0.13 },
+  guard: { name: 'Lane Watch patrol', pitch: 160, speed: 28, wave: 'sawtooth', vary: 0.1, formant: 800, gain: 0.1 },
+};
+
+export class Life {
+  constructor({ scene, S, ground, col, player, missions, camera }) {
+    Object.assign(this, { scene, S, ground, col, player, MS: missions, camera });
+    this.zombies = []; this.npcs = []; this.hordes = []; this.fires = []; this.lanterns = []; this.armor = 0; this.hp = 100; this.lastHurt = -99; this.t = 0; this.spawnT = 0; this.dead = false; this.warnT = 0;
+    this.grp = new THREE.Group(); scene.add(this.grp);
+    this.SV = missions.S; this.SV.scrap ??= 0; this.SV.inv ??= {}; if (this.SV.cash == null) { this.SV.cash = (this.SV.scrap || 0) * 20; this.SV.scrap = 0; } this.armor = this.SV.armor || 0;   // scrap → cash ($20 per scrap, once)
+    Object.assign(VOICES, CAMP_VOICES, TOM_VOICES);
+    this.ui = document.createElement('div'); this.ui.id = 'life'; document.body.appendChild(this.ui);
+    this.prompt = document.createElement('div'); this.prompt.id = 'prompt'; document.body.appendChild(this.prompt);
+    this.wasted = document.createElement('div'); this.wasted.id = 'wasted'; document.body.appendChild(this.wasted);
+    this.buildCamp(); this.buildPatrols(); this.buildHordes();
+    this.roadPts = []; for (const r of S.roads) { if (r.br || r.tu || !['residential', 'tertiary', 'secondary', 'primary', 'service', 'unclassified', 'alley'].includes(r.k)) continue;
+      for (let i = 0; i < r.pts.length - 1; i++) { const a = r.pts[i], b = r.pts[i + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]); for (let s = 0; s < L; s += 10) { const x = a[0] + (b[0] - a[0]) * s / L, y = a[1] + (b[1] - a[1]) * s / L; if (this.inPlay(x, y)) this.roadPts.push([x, y]); } } }
+    addEventListener('keydown', (e) => this.key(e), true);
+  }
+  inPlay(x, y) { const B = this.S.play.bounds; return x > B[0] + 5 && x < B[2] - 5 && y > B[1] + 5 && y < B[3] - 5; }
+  // ---------------- camp ----------------
+  buildCamp() {
+    const g = this.ground, C = CAMP, trees = this.S.trees.filter(t => t[0] > C.x0 - 5 && t[0] < C.x1 + 5 && t[1] > C.y0 - 5 && t[1] < C.y1 + 5);
+    const free = (x, y, r) => !trees.some(t => Math.hypot(t[0] - x, t[1] - y) < r) && !this.placed.some(p => Math.hypot(p[0] - x, p[1] - y) < p[2] + r);
+    this.placed = [];
+    let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const pick = (r, tries = 60) => { for (let i = 0; i < tries; i++) { const x = C.x0 + 6 + rnd() * (C.x1 - C.x0 - 12), y = C.y0 + 4 + rnd() * (C.y1 - C.y0 - 8); if (free(x, y, r) && Math.abs(g.at(x + 2, y) - g.at(x - 2, y)) < 1.2) { this.placed.push([x, y, r]); return [x, y]; } } return null; };
+    const add = (geo, mat, x, y, z, ry = 0) => { const m = new THREE.Mesh(geo, mat); m.position.copy(V(x, y, z)); m.rotation.y = ry; this.grp.add(m); return m; };
+    const wood = psxMaterial({ tint: 0x7a5a3a }), doorM = psxMaterial({ tint: 0x14120e }), tarp = [0x3a5aa0, 0xc0782c, 0x4a6a4a, 0xa04a36, 0xb89a50].map(c => { const m = psxMaterial({ tint: c, map: FABRIC() }); m.side = THREE.DoubleSide; return m; });
+    // stalls along a "main street" through the middle of the park, facing the trail
+    const rowY = (C.y0 + C.y1) / 2;
+    VENDORS.forEach((v, i) => {
+      const x = C.x0 + 14 + i * ((C.x1 - C.x0 - 28) / (VENDORS.length - 1)), y = rowY + (i % 2 ? 7 : -7), face = i % 2 ? -Math.PI / 2 : Math.PI / 2;
+      this.placed.push([x, y, 3.5]); const z = g.at(x, y);
+      add(new THREE.BoxGeometry(2.6, 0.08, 1.0), wood, x, y, z + 0.9);                                              // table top
+      for (const [dx, dy] of [[-1.2, -0.42], [1.2, -0.42], [-1.2, 0.42], [1.2, 0.42]]) add(new THREE.BoxGeometry(0.07, 0.9, 0.07), wood, x + dx, y + dy, z + 0.45);
+      for (const dx of [-1.5, 1.5]) for (const dy of [-1.2, 1.2]) add(new THREE.BoxGeometry(0.06, 2.4, 0.06), wood, x + dx, y + dy * 0.9 + (i % 2 ? 0.4 : -0.4), z + 1.2);   // canopy poles
+      const canopy = add(new THREE.BoxGeometry(3.2, 0.06, 2.6), tarp[i % tarp.length], x, y + (i % 2 ? 0.4 : -0.4), z + 2.35, 0); canopy.rotation.x = (i % 2 ? 1 : -1) * 0.12;
+      for (let k = 0; k < 5; k++) add(new THREE.BoxGeometry(0.3, 0.25, 0.3), M([0xb8a070, 0xa04030, 0x40703a, 0xd0d0c0][k % 4]), x - 1 + k * 0.5, y, z + 1.03, k);  // goods
+      const sign = add(new THREE.PlaneGeometry(1.8, 0.66), new THREE.MeshBasicMaterial({ map: canvasSign(v.sign), side: THREE.DoubleSide }), x, y + (i % 2 ? -0.55 : 0.55), z + 1.75, 0);
+      this.col.addBox(x, y, 2.6, 1.0, 0, { zTop: z + 0.9, kind: 'bench' });
+      this.lanterns.push(this.makeLantern(x + (i % 2 ? 1.3 : -1.3), y + (i % 2 ? 0.4 : -0.4), z + 2.15));
+      const vend = this.addNpc(makePerson({ coat: v.color === 0xe8e8e0 ? 0xd8d8d0 : undefined }), x, y + (i % 2 ? 1.3 : -1.3), { role: 'vendor', vendor: v, yaw: i % 2 ? -Math.PI / 2 : Math.PI / 2 });
+    });
+    // tents (ridge tents in faded nylon) and tarp lean-tos
+    for (let i = 0; i < 12; i++) { const p = pick(2.4); if (!p) continue; const [x, y] = p, z = g.at(x, y), ry = rnd() * 3;
+      add(new THREE.CylinderGeometry(1.15, 1.15, 2.4, 3).rotateZ(Math.PI / 2).rotateX(-Math.PI / 2), tarp[i % tarp.length], x, y, z + 0.56, ry);
+      add(new THREE.CylinderGeometry(0.55, 0.55, 2.44, 3).rotateZ(Math.PI / 2).rotateX(-Math.PI / 2), doorM, x, y, z + 0.27, ry);   // dark door openings at both ends
+      this.col.addCircle(x, y, 1.2, { zTop: z + 1.4, kind: 'tent' }); }
+    // barrel fires with people warming their hands
+    const ft = fireTex(), barrelM = psxMaterial({ tint: 0x5a3a2a });
+    for (let i = 0; i < 4; i++) { const p = pick(3.2); if (!p) continue; const [x, y] = p, z = g.at(x, y);
+      add(new THREE.CylinderGeometry(0.3, 0.3, 0.9, 10), barrelM, x, y, z + 0.45); this.col.addCircle(x, y, 0.35, { zTop: z + 0.9, kind: 'barrel' });
+      const fl = new THREE.Sprite(new THREE.SpriteMaterial({ map: ft, blending: THREE.AdditiveBlending, fog: false, depthWrite: false, transparent: true })); fl.position.copy(V(x, y, z + 1.35)); fl.scale.set(0.9, 1.3, 1); this.grp.add(fl);
+      const glow = new THREE.Mesh(new THREE.CircleGeometry(3.2, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff8a30, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, fog: false, depthWrite: false }));
+      glow.position.copy(V(x, y, z + 0.06)); this.grp.add(glow); this.fires.push({ fl, glow, x, y, z, ph: rnd() * 6 });
+      for (let k = 0; k < 2 + (i % 2); k++) { const a = rnd() * 6.28; this.addNpc(makePerson(), x + Math.cos(a) * 1.1, y + Math.sin(a) * 1.1, { role: 'civ', yaw: a + Math.PI, idle: true }); } }
+    // crates, a shopping cart or two, a jerry-can pile
+    for (let i = 0; i < 10; i++) { const p = pick(0.8); if (!p) continue; const [x, y] = p, z = g.at(x, y); add(new THREE.BoxGeometry(0.7, 0.55, 0.7), wood, x, y, z + 0.27, rnd() * 3); }
+    // wandering campers
+    for (let i = 0; i < 14; i++) { const p = pick(0.6); if (!p) continue; this.addNpc(makePerson(), p[0], p[1], { role: 'civ', wander: true, range: 18 }); }
+    // gate guards at the Sask Cres E entrance + a few campers out front of the Penthouse
+    for (const [x, y] of [[C.x0 + 4, C.y0 - 3], [C.x1 - 4, C.y0 - 3]]) this.addNpc(makePerson({ vest: true, gun: true, hatc: 0x1e1e1e }), x, y, { role: 'guard', yaw: -Math.PI / 2 });
+    for (const [x, y] of [[-446, 318], [-458, 320], [-440, 296]]) this.addNpc(makePerson(), x, y, { role: 'civ', wander: true, home: [x, y], range: 9 });
+  }
+  addNpc(g, x, y, o = {}) {
+    const z = this.ground.at(x, y); g.position.copy(V(x, y, z)); g.rotation.y = o.yaw ?? Math.random() * 6; this.scene.add(g);
+    const n = Object.assign(g.userData, { x, y, home: o.home || [x, y], range: o.range || 14, role: o.role, vendor: o.vendor, wander: o.wander, idle: o.idle, hp: o.role === 'guard' || o.role === 'patrol' ? 4 : 2,
+      hostile: false, fleeT: 0, tgt: null, wait: Math.random() * 4, shotT: 1, dead: false, path: o.path, pi: 0, dir: 1, line: o.line, faction: 'lanewatch' });
+    this.npcs.push(g); return g;
+  }
+  buildPatrols() {
+    const routes = [[[-334, -20], [-332, 120], [-330, 260], [-329, 425]], [[-570, 432], [-470, 431], [-360, 429], [-185, 428]], [[-560, 200], [-440, 198], [-300, 196]]];
+    for (const r of routes) for (let k = 0; k < 2; k++) { const [x, y] = r[0]; this.addNpc(makePerson({ vest: true, gun: true }), x + k * 1.5, y + k, { role: 'patrol', path: r }); }
+  }
+  // ---------------- hordes (instanced soft walls) ----------------
+  buildHordes() {
+    const geos = []; const tmp = npcReady() ? null : makePerson({ hat: false }); tmp?.updateMatrixWorld(true);
+    tmp?.traverse(o => { if (o.isMesh) { const gg = o.geometry.clone().applyMatrix4(o.matrixWorld); const c = new THREE.Color(o.material.color); if (o === tmp.userData.head) c.set(0x7d8a72); const n = gg.attributes.position.count, cc = new Float32Array(n * 3); for (let i = 0; i < n; i++) c.toArray(cc, i * 3); gg.setAttribute('color', new THREE.BufferAttribute(cc, 3)); geos.push(gg.toNonIndexed()); } });
+    // arms forward (shamblers)
+    const base = tmp ? mergeGeos(geos) : bakeZombie(); this.hordeGeo = base;   // rigged build: one posed player-model zombie, instanced
+    const mk = (name, pts, w, count, spill) => {
+      const L = []; let tot = 0; for (let i = 0; i < pts.length - 1; i++) { const d = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]); L.push(d); tot += d; }
+      const im = new THREE.InstancedMesh(base, new THREE.MeshBasicMaterial({ vertexColors: true }), count); im.frustumCulled = false; this.grp.add(im);
+      const ag = []; const col = new THREE.Color();
+      for (let k = 0; k < count; k++) {
+        let d = Math.random() * tot, i = 0; while (i < L.length - 1 && d > L[i]) { d -= L[i]; i++; } const a = pts[i], b = pts[i + 1], t = d / L[i];
+        const ux = (b[0] - a[0]) / L[i], uy = (b[1] - a[1]) / L[i], off = (Math.random() - 0.5) * w;
+        const x = a[0] + (b[0] - a[0]) * t - uy * off, y = a[1] + (b[1] - a[1]) * t + ux * off, z = a[2] != null ? a[2] + (b[2] - a[2]) * t : this.ground.at(x, y);
+        ag.push({ x, y, z, yaw: Math.random() * 6.28, ph: Math.random() * 6, s: 0.92 + Math.random() * 0.16 });
+        im.setColorAt(k, tmp ? col.setHSL(0.15 + Math.random() * 0.1, 0.15, 0.35 + Math.random() * 0.4) : col.setHSL(Math.random(), 0.18, 0.62 + Math.random() * 0.38));
+      }
+      this.hordes.push({ name, pts, w, im, ag, spill }); this.setHorde(this.hordes[this.hordes.length - 1], 0);
+    };
+    for (const nm of ['Broadway Bridge', 'University Bridge']) {
+      const decks = this.S.bridges.filter(b => b.n === nm); if (!decks.length) continue;
+      const d0 = decks[0].pts.map(p => [p[0], p[1], p[2]]); mk(nm, d0, (decks[0].w || 12) + 10, nm === 'Broadway Bridge' ? 420 : 300);
+    }
+    // the horde spills off the Broadway Bridge onto the north end of Broadway Ave (a soft wall across the approach)
+    const bw = this.S.roads.filter(r => r.n === 'Broadway Avenue' && !r.br).flatMap(r => r.pts).filter(p => p[1] > 575 && p[1] < 652).sort((a, b) => a[1] - b[1]).map(p => [p[0], p[1]]);
+    if (bw.length >= 2) mk('Broadway approach', bw, 24, 140, true);
+  }
+  setHorde(h, t) {
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), s = new THREE.Vector3(), P = this.player;
+    h.ag.forEach((a, k) => { const sway = Math.sin(t * 1.3 + a.ph) * 0.12, near = Math.hypot(P.p.x - a.x, P.p.y - a.y) < 40;
+      const yaw = near ? Math.atan2(P.p.y - a.y, P.p.x - a.x) : a.yaw; e.set(sway * 0.4, yaw, sway); q.setFromEuler(e); s.set(a.s, a.s, a.s);
+      m4.compose(V(a.x, a.y, a.z + Math.abs(Math.sin(t * 2 + a.ph)) * 0.04), q, s); h.im.setMatrixAt(k, m4); });
+    h.im.instanceMatrix.needsUpdate = true;
+  }
+  hordeDist(h, x, y) { let best = 1e9, bz = 0; for (let i = 0; i < h.pts.length - 1; i++) { const a = h.pts[i], b = h.pts[i + 1], dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / L2)), d = Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t); if (d < best) { best = d; bz = a[2] != null ? a[2] + (b[2] - a[2]) * t : null; } } return { d: best, z: bz }; }
+  // ---------------- ambient zombies ----------------
+  // ---- night: lanterns, fire barrels (lit only after dark), embers, survivor flashlights ----
+  night() { return window.__DAY?.n || 0; }
+  makeLantern(x, y, z) {
+    const g = new THREE.Group(), body = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.24, 0.16), new THREE.MeshBasicMaterial({ color: 0x3a3226 })), glass = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.15, 0.11), new THREE.MeshBasicMaterial({ color: 0xffd890 }));
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: 0xffb860, blending: THREE.AdditiveBlending, fog: false, depthWrite: false, transparent: true, opacity: 0 })); glow.scale.set(1.4, 1.4, 1);
+    g.add(body, glass, glow); g.position.copy(V(x, y, z)); this.grp.add(g);
+    const L = { g, glass, glow, pos: g.position.clone(), col: new THREE.Color(1.0, 0.68, 0.32), r: 7, k: () => this.night() * 0.9 };
+    window.__DAY?.addLight(L); return L;
+  }
+  nightStep(t, dt) {
+    const n = this.night(), lit = n > 0.15;
+    for (const f of this.fires) {
+      if (!f.light) { f.light = { pos: V(f.x, f.y, f.z + 1.3), col: new THREE.Color(1.0, 0.5, 0.16), r: 11, k: () => this.night() * f.k }; window.__DAY?.addLight(f.light); }
+      f.k = 0.8 + Math.sin(t * 11 + f.ph) * 0.12 + Math.sin(t * 27 + f.ph * 2) * 0.08; f.fl.visible = lit; f.glow.visible = lit; f.glow.material.opacity = (0.18 + 0.08 * f.k) * Math.min(1, n * 1.5);
+    }
+    for (const L of this.lanterns) { L.glow.material.opacity = 0.55 * n; L.glass.material.color.setHex(n > 0.2 ? 0xffd890 : 0x8a8478); }
+    // embers: one pooled Points cloud over every lit barrel
+    if (!this.embers && this.fires.length) { const N = this.fires.length * 10, geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3));
+      this.embers = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xffa040, size: 0.07, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, fog: false, depthWrite: false })); this.embers.frustumCulled = false; this.grp.add(this.embers);
+      this.emb = Array.from({ length: N }, (_, i) => ({ f: this.fires[i % this.fires.length], a: Math.random() * 6.28, life: Math.random() * 2 })); }
+    if (this.embers) { this.embers.visible = lit; if (lit) { const a = this.embers.geometry.attributes.position.array;
+      this.emb.forEach((e, i) => { e.life += dt; if (e.life > 2) { e.life = 0; e.a = Math.random() * 6.28; } const r = 0.15 + e.life * 0.12, p = V(e.f.x + Math.cos(e.a + e.life) * r, e.f.y + Math.sin(e.a + e.life) * r, e.f.z + 1.1 + e.life * 1.1); a[i * 3] = p.x; a[i * 3 + 1] = p.y; a[i * 3 + 2] = p.z; });
+      this.embers.geometry.attributes.position.needsUpdate = true; } }
+    // survivor flashlights: cone beam + a light pool on the ground ahead
+    const on = n > 0.45;
+    for (const g of this.npcs) { const u = g.userData; if (u.dead || u.role === 'vendor' || u.idle) continue;
+      if (!u.beam && on) { u.beam = makeBeam(); g.add(u.beam); u.fl = { col: new THREE.Color(0.75, 0.75, 0.62), r: 6, k: () => (u.beam.visible && !u.dead && g.parent ? 0.8 : 0), pos: () => { const f = g.rotation.y; return V(u.x + Math.cos(f) * 3.5, u.y + Math.sin(f) * 3.5, this.ground.at(u.x, u.y) + 0.4); } }; window.__DAY?.addLight(u.fl); }
+      if (u.beam) u.beam.visible = on; }
+  }
+  spawnAmbient() {
+    const P = this.player, n = this.roadPts.length; if (!n) return;
+    for (let tries = 0; tries < 12; tries++) {
+      const [x, y] = this.roadPts[Math.floor(Math.random() * n)], d = Math.hypot(x - P.p.x, y - P.p.y); if (d < 32 || d > 75) continue;
+      if (tomAt(x, y, TOM_RADIUS * 2)) continue; const z = zoneAt(x, y), cnt = this.zombies.filter(q => !q.userData.dead && q.userData.zone === z).length; if (cnt >= CAP[z]) continue;
+      const g = makeZombie(), ox = (Math.random() - 0.5) * 6, oy = (Math.random() - 0.5) * 6; g.position.copy(V(x + ox, y + oy, this.ground.at(x + ox, y + oy)));
+      Object.assign(g.userData, { x: x + ox, y: y + oy, zone: z, speed: z === 'heavy' ? 1.0 + Math.random() * 0.5 : 0.8, aggro: z === 'heavy' ? 18 : 13, biteT: 0, dead: false, wx: 0, wy: 0, wt: 0, ambient: true });
+      this.scene.add(g); this.zombies.push(g); return;
+    }
+  }
+  killZombie(z, by, from, power = 1.2) { const u = z.userData; if (u.dead) return; u.dead = true; const f = from || this.player.p; ragdollStart(z, f.x, f.y, power); if (by === 'player') this.loot(u); }
+  // zombie loot: cash every kill, sometimes rounds for your gun, rarely a vest
+  loot(u) { const S = this.SV, c = 8 + Math.floor(Math.random() * 28); S.cash += c; let t = `+$${c}`;
+    const W = window.__weaponInfo?.(this.player); if (W?.clip && W.key !== '22' && Math.random() < 0.35) { const n = 2 + Math.floor(Math.random() * W.clip * 0.4); W.ammo.res += n; t += ` · +${n} rounds`; }
+    if (Math.random() < 0.05) { this.armor = Math.min(100, this.armor + 25); S.armor = this.armor; t += ' · vest scrap +25 armor'; }
+    Save.save(S); this.MS.pop(t, '#7dff7a'); }
+  // ---------------- damage / death ----------------
+  hurt(n, why) {
+    if (this.dead || this.godT > this.t) return; const ab = Math.min(this.armor, n); this.armor -= ab; n -= ab; this.hp -= n; this.SV.armor = this.armor; this.lastHurt = this.t; this.MS.pop(`-${n} ${why || ''}`.trim(), '#ff5040');
+    document.body.classList.add('hurt'); setTimeout(() => document.body.classList.remove('hurt'), 160);
+    if (this.hp <= 0) this.die(why);
+  }
+  die(why) {
+    this.dead = true; this.hp = 0; const lost = Math.floor(this.SV.cash * 0.25); this.SV.cash -= lost; Save.save(this.SV);
+    this.wasted.innerHTML = `<h1>OVERRUN</h1><p>${why || ''}</p><p class="k">You come to on Darlene's couch at the Penthouse.${lost ? ` Lost $${lost}.` : ''}</p>`; this.wasted.style.display = 'block';
+    if (this.MS.active) this.MS.fail('You went down. ' + (why || ''));
+    this.onDeath?.();
+    setTimeout(() => { this.wasted.style.display = 'none'; this.dead = false; this.hp = 100; this.godT = this.t + 3; this.respawn?.();
+      for (const z of this.zombies) this.scene.remove(z); this.zombies = []; for (const n of this.npcs) if (!n.userData.dead) { n.userData.hostile = false; n.userData.fleeT = 0; } }, 3500);
+  }
+  // ---------------- provocation ----------------
+  attackNpc(n, melee) {
+    const u = n.userData; if (u.dead) return; u.hp -= melee ? 1 : 2; sfx(melee ? 'thud' : 'shot');
+    const killed = u.hp <= 0; this.repHit(killed ? -25 : -10);
+    if (killed) { u.dead = true; ragdollStart(n, this.player.p.x, this.player.p.y, melee ? 0.6 : 1); this.MS.pop(u.role === 'civ' || u.role === 'vendor' ? 'YOU KILLED A SURVIVOR' : 'YOU KILLED A LANE WATCH GUARD', '#ff5040'); }
+    for (const m of this.npcs) { const w = m.userData; if (w.dead) continue; if (Math.hypot(w.x - u.x, w.y - u.y) < 28) { if (w.role === 'guard' || w.role === 'patrol') w.hostile = true; else w.fleeT = 18; } }
+    if (!killed) { if (u.role === 'guard' || u.role === 'patrol') u.hostile = true; else u.fleeT = 18; }
+  }
+  repHit(v) { const S = this.SV; S.rep.lanewatch = Math.max(-100, Math.min(100, (S.rep.lanewatch || 0) + v)); Save.save(S); this.MS.pop(`Lane Watch ${v} → ${S.rep.lanewatch} (${repTier(S.rep.lanewatch)})`, '#e8c040'); }
+  hostileOnSight() { return (this.SV.rep.lanewatch || 0) <= -25; }
+  // ---------------- talk / trade ----------------
+  nearestNpc(r = 2.6) { const P = this.player; let best = null, bd = r; for (const n of this.npcs) { const u = n.userData; if (u.dead || u.hostile || u.fleeT > 0) continue; const d = Math.hypot(u.x - P.p.x, u.y - P.p.y); if (d < bd) { bd = d; best = n; } } return best; }
+  key(e) {
+    if (this.MS.blocking || this.dead || this.player.driving) return;
+    if (e.code === 'KeyT') { const n = this.nearestNpc(); if (!n) return; e.stopImmediatePropagation(); this.talk(n); }
+    else if (this.offer?.menu && /^Digit[123]$/.test(e.code)) { e.stopImmediatePropagation(); this.buyTom(this.offer.menu[+e.code.slice(5) - 1]); }
+    else if (e.code === 'KeyB' && this.offer?.menu) { e.stopImmediatePropagation(); this.buyTom(this.offer.menu[0]); }
+    else if (e.code === 'KeyB' && this.offer) { e.stopImmediatePropagation(); this.buy(this.offer); }
+    else if (e.code === 'KeyH') { this.useHeal(); }
+  }
+  talk(n) {
+    const u = n.userData, P = this.player; n.rotation.y = Math.atan2(P.p.y - u.y, P.p.x - u.x);
+    if (this.hostileOnSight()) { this.MS.dlg.play([['guard', "We know what you did. Walk away while you still can."]]); return; }
+    if (u.vendor?.tom) { this.MS.dlg.play([['tom', tomLine()]], () => { this.offer = u.vendor; this.offerT = this.t; }); return; }
+    if (u.role === 'vendor') { this.MS.dlg.play(u.vendor.lines, () => { this.offer = u.vendor; this.offerT = this.t; }); return; }
+    if (u.role === 'guard' || u.role === 'patrol') { this.MS.dlg.play([['guard', GUARD_LINES[Math.floor(Math.random() * GUARD_LINES.length)]]]); return; }
+    const L = CIV_LINES[Math.floor(Math.random() * CIV_LINES.length)]; this.MS.dlg.play([[L[1], L[0]]]);
+  }
+  buy(v) {
+    const S = this.SV; if (S.cash < v.price) { this.MS.pop(`Need $${v.price} (have $${S.cash})`, '#ff9040'); return; }
+    S.cash -= v.price; sfx('buy');
+    if (v.armor) { this.armor = Math.min(100, this.armor + v.armor); S.armor = this.armor; Save.save(S); this.MS.pop(`Vest on: +${v.armor} armor (−$${v.price})`, '#80c0ff'); return; }
+    S.inv[v.item] = (S.inv[v.item] || 0) + 1; Save.save(S); this.MS.pop(`Bought ${v.item} (−$${v.price})`);
+  }
+  buyTom(m) {
+    const S = this.SV; if (S.cash < m.price) { this.MS.pop(`Need $${m.price} (have $${S.cash})`, '#ff9040'); return; }
+    S.cash -= m.price; sfx('buy');
+    if (m.coffee) { this.hp = Math.min(100, this.hp + m.heal); this.player.coffeeT = 45; this.MS.pop(`${m.item} +${m.heal} HP · push boost 45s`, '#ffd040'); }
+    else { S.inv[m.item] = (S.inv[m.item] || 0) + 1; this.MS.pop(`Bought ${m.item} (−$${m.price}) · H to eat`); }
+    Save.save(S);
+  }
+  useHeal() {
+    const S = this.SV, order = [...VENDORS, ...TOM_MENU.filter(m => !m.coffee)].filter(v => v.heal > 0).sort((a, b) => b.heal - a.heal);
+    const it = order.find(v => S.inv[v.item] > 0); if (!it || this.hp >= 100) return;
+    S.inv[it.item]--; this.hp = Math.min(100, this.hp + it.heal); Save.save(S); this.MS.pop(`${it.item} +${it.heal} HP`, '#80e080');
+  }
+  // ---------------- per frame ----------------
+  update(dt) {
+    this.t += dt; const P = this.player, t = this.t; if (P.coffeeT > 0) P.coffeeT -= dt;
+    if (!this.dead && t - this.lastHurt > 6 && this.hp < 100) this.hp = Math.min(100, this.hp + dt * 4);
+    this.nightStep(t, dt);
+    for (const f of this.fires) { const k = 0.85 + Math.sin(t * 9 + f.ph) * 0.08 + Math.sin(t * 23 + f.ph) * 0.06; f.fl.scale.set(0.9 * k, 1.3 * (2 - k), 1); f.glow.material.opacity = 0.12 + 0.06 * k; }
+    // ambient director
+    this.spawnT -= dt; if (this.spawnT <= 0) { this.spawnT = 0.6; this.spawnAmbient(); }
+    const blocking = this.MS.blocking;
+    for (let i = this.zombies.length - 1; i >= 0; i--) {
+      const z = this.zombies[i], u = z.userData;
+      if (u.dead) { ragdollStep(z, dt, this.ground, this.col); if (u.deadT > 8) { this.scene.remove(z); this.zombies.splice(i, 1); } continue; }
+      const dx = P.p.x - u.x, dy = P.p.y - u.y, d = Math.hypot(dx, dy);
+      if (d > 110) { this.scene.remove(z); this.zombies.splice(i, 1); continue; }
+      const nb = this.night(); let mx = 0, my = 0, sp = u.speed * (1 + 0.4 * nb); const aggro = u.aggro * (1 + 0.25 * nb);   // night: 1.4x speed, 1.25x aggro range
+      const safe = tomAt(P.p.x, P.p.y);   // Tom Hortons sanctuary: the dead don't aggro on anyone inside it
+      if (d < aggro && !blocking && !this.dead && !safe) { mx = dx / d; my = dy / d; if (Math.random() < dt * 0.15) sfx('moan', Math.max(0.2, 1 - d / 20)); }
+      else { u.wt -= dt; if (u.wt <= 0) { u.wt = 3 + Math.random() * 5; const a = Math.random() * 6.28; u.wx = Math.cos(a); u.wy = Math.sin(a); } mx = u.wx; my = u.wy; sp *= 0.3; }
+      const p = { x: u.x + mx * sp * dt, y: u.y + my * sp * dt }; this.col.resolve(p, 0.3, this.ground.at(p.x, p.y), 0.4);
+      const th = tomAt(u.x, u.y);
+      if (th) { u.x += (u.x - th.s.x) / (th.d || 1) * u.speed * dt; u.y += (u.y - th.s.y) / (th.d || 1) * u.speed * dt; mx = (u.x - th.s.x); my = (u.y - th.s.y); }   // shuffle back out
+      else if (tomAt(p.x, p.y)) { u.wt = 0; }
+      else if (zoneAt(p.x, p.y) === 'camp' && zoneAt(u.x, u.y) !== 'camp') { u.wt = 0; } else { u.x = p.x; u.y = p.y; }
+      if (mx || my) z.rotation.y = Math.atan2(my, mx);
+      u.ph += dt * (d < u.aggro ? 5 : 1.5); u.legL.rotation.z = Math.sin(u.ph) * 0.4; u.legR.rotation.z = -Math.sin(u.ph) * 0.4;
+      z.position.copy(V(u.x, u.y, this.ground.at(u.x, u.y)));
+      u.biteT -= dt;
+      if (P.driving) { if (d < 2.2 && Math.abs(P.carV || 0) > 3) { this.killZombie(z, 'player', { x: u.x - Math.cos(P.yaw) * 2, y: u.y - Math.sin(P.yaw) * 2 }, 2.6); this.MS.pop('ROADKILL'); } }
+      else if (P.mode === 'skate' && d < 1.3 && (P.v > 5.5 || (P.sub === 'air' && (P.vz || 0) < -1.5))) { this.killZombie(z, 'player', { x: P.p.x - Math.cos(P.yaw), y: P.p.y - Math.sin(P.yaw) }, 2.0); this.MS.pop(P.sub === 'air' ? 'BOARD STOMP' : 'BOARD SLAM'); }
+      else if (d < 0.95 && u.biteT <= 0 && P.sub !== 'air' && !blocking) { u.biteT = 1.3; this.hurt(Math.round(20 * (1 + 0.5 * nb)), 'Bitten!'); if (P.mode === 'skate' && P.bail) P.bail('Grabbed!'); }
+    }
+    // hordes
+    for (const h of this.hordes) {
+      const near = h.ag.length && Math.hypot(h.ag[0].x - P.p.x, h.ag[0].y - P.p.y) < 600; if (near) this.setHorde(h, t);
+      const { d, z } = this.hordeDist(h, P.p.x, P.p.y), onIt = d < h.w / 2 + 0.5 && (z == null || Math.abs(P.z - z) < 4);
+      if (onIt && !this.dead) { this.hurt(Math.ceil(70 * dt), ''); if (this.hp <= 0) {} if (Math.random() < dt * 3) sfx('moan', 1); }
+      else if (d < h.w / 2 + 25 && t > this.warnT) { this.warnT = t + 6; this.MS.pop('TURN BACK — the bridge is a wall of the dead', '#ff7040'); sfx('moan', 0.8); }
+    }
+    // survivors
+    const hostileAll = this.hostileOnSight();
+    let talkable = null;
+    for (const n of this.npcs) {
+      const u = n.userData; if (u.dead) { if (u.deadT < 6) ragdollStep(n, dt, this.ground, this.col); continue; }
+      const dx = P.p.x - u.x, dy = P.p.y - u.y, dp = Math.hypot(dx, dy); let mx = 0, my = 0, sp = 1.3, face = null;
+      const armed = u.role === 'guard' || u.role === 'patrol';
+      if (armed && (u.hostile || (hostileAll && dp < 22)) && !this.dead) {
+        face = Math.atan2(dy, dx); if (dp > 12) { mx = dx / dp; my = dy / dp; sp = 2.6; }
+        u.shotT -= dt; if (u.shotT <= 0 && dp < 18) { u.shotT = 1.3 + Math.random() * 0.4; sfx('shot', 0.8); this.flash(n); if (Math.random() < (P.driving ? 0.2 : 0.4)) this.hurt(15, u.role === 'guard' ? 'Shot by a camp guard' : 'Shot by a patrol'); }
+      } else if (u.fleeT > 0) { u.fleeT -= dt; if (dp < 30) { mx = -dx / dp; my = -dy / dp; sp = 3.2; } }
+      else if (armed) {
+        // patrols: walk the route; stop and shoot any ambient zombie within 20 m
+        let tz = null, td = 20; for (const z of this.zombies) { const w = z.userData; if (w.dead) continue; const dz = Math.hypot(w.x - u.x, w.y - u.y); if (dz < td) { td = dz; tz = z; } }
+        if (tz) { face = Math.atan2(tz.userData.y - u.y, tz.userData.x - u.x); u.shotT -= dt; if (u.shotT <= 0) { u.shotT = 1.0 + Math.random() * 0.6; sfx('shot', Math.max(0.15, 1 - Math.hypot(u.x - P.p.x, u.y - P.p.y) / 90)); this.flash(n); if (Math.random() < 0.7) this.killZombie(tz, 'patrol', u, 1); } }
+        else if (u.path) { const w = u.path[u.pi], ex = w[0] - u.x, ey = w[1] - u.y, de = Math.hypot(ex, ey); if (de < 1.5) { u.pi += u.dir; if (u.pi >= u.path.length || u.pi < 0) { u.dir *= -1; u.pi += 2 * u.dir; } } else { mx = ex / de; my = ey / de; sp = 1.25; } }
+        else if (dp < 6) face = Math.atan2(dy, dx);
+      } else if (u.wander) {
+        u.wait -= dt; if (!u.tgt && u.wait <= 0) { const a = Math.random() * 6.28, r = Math.random() * u.range; u.tgt = [u.home[0] + Math.cos(a) * r, u.home[1] + Math.sin(a) * r]; }
+        if (u.tgt) { const ex = u.tgt[0] - u.x, ey = u.tgt[1] - u.y, de = Math.hypot(ex, ey); if (de < 0.6) { u.tgt = null; u.wait = 2 + Math.random() * 6; } else { mx = ex / de; my = ey / de; sp = 1.1; } }
+      }
+      if (!mx && !my && dp < 4 && !face) face = Math.atan2(dy, dx);
+      if (mx || my) { const p = { x: u.x + mx * sp * dt, y: u.y + my * sp * dt }; this.col.resolve(p, 0.3, this.ground.at(p.x, p.y), 0.4); u.x = p.x; u.y = p.y; face = Math.atan2(my, mx); u.ph += dt * sp * 4; u.legL.rotation.z = Math.sin(u.ph) * 0.5; u.legR.rotation.z = -Math.sin(u.ph) * 0.5; }
+      else { u.legL.rotation.z *= 0.8; u.legR.rotation.z *= 0.8; if (u.idle) { u.armL.rotation.z = -0.9 + Math.sin(t * 2 + u.ph) * 0.1; } }
+      if (face != null) { let d = face - n.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); n.rotation.y += d * Math.min(1, dt * 6); }
+      n.position.copy(V(u.x, u.y, u.zAbs ?? this.ground.at(u.x, u.y))); u.head.rotation.y = Math.sin(t * 0.6 + u.ph) * 0.3;
+      if (dp < 2.6 && !u.hostile && !u.fleeT && !hostileAll) talkable = n;
+    }
+    if (this.offer && (t - this.offerT > 12 || !talkable || talkable.userData.vendor !== this.offer)) this.offer = null;
+    const S = this.SV;
+    this.prompt.style.display = (talkable || this.offer) && !blocking && !P.driving ? 'block' : 'none';
+    this.prompt.innerHTML = this.offer?.menu ? `TOM HORTONS — ${this.offer.menu.map((m, i) => `${i + 1} ${m.item} ($${m.price})`).join(' · ')}` : this.offer ? `B — buy ${this.offer.item} ($${this.offer.price})` : talkable ? `T — talk${talkable.userData.role === 'vendor' ? ' / trade' : ''}` : '';
+    const heals = VENDORS.filter(v => v.heal > 0).reduce((a, v) => a + (S.inv[v.item] || 0), 0);
+    this.ui.innerHTML = heals ? `<div class="lz">H heal (${heals})</div>` : '';   // health/armor/money live in the GTA HUD (gtahud.js)
+  }
+  flash(n) { const g = n.userData.gun; if (!g) return; g.material = M(0xffe080); setTimeout(() => g.material = M(0x1a1612), 70); }
+}
+const zoneLabel = (z) => z === 'camp' ? 'LANE WATCH CAMP' : z === 'sparse' ? 'BUENA VISTA · patrolled' : 'DEAD ZONE';
+function mergeGeos(list) {
+  let n = 0; for (const g of list) n += g.attributes.position.count;
+  const pos = new Float32Array(n * 3), col = new Float32Array(n * 3); let o = 0;
+  for (const g of list) { pos.set(g.attributes.position.array, o * 3); col.set(g.attributes.color.array, o * 3); o += g.attributes.position.count; }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); return g;
+}

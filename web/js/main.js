@@ -1,14 +1,36 @@
+import './seed.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { EyeFX } from './eyefx.js';
+import { buildCutSets } from './cutsets.js';
+import { makeDay } from './daynight.js';
+import { makeGtaHud } from './gtahud.js';
+import { carveTunnel, buildTunnel, tunnelRails, TUNNEL_REPLACES } from './tunnel.js';
+import { buildTomHortons, TOM_REPLACES } from './tomhortons.js';
+import { buildMilitary, militaryRails } from './military.js';
+import { buildClutter } from './clutter.js';
+import { cleanFences } from './fencefix.js';
+import { tomAt } from './tomhortons.js';
+import { buildPelican, PELICAN_CARS, PELICAN_LOT } from './pelican.js';
+import { initNpc, updateRigs } from './npc.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { PSX, psxMaterial, terrainMaterial, tex } from './psx.js';
-import { V, Ground, Colliders, buildFences, buildYards, buildBuildings, buildRoads, buildBridges, buildTrees, buildProps, buildRiver, buildSky } from './world.js';
+import { PSX, psxMaterial, terrainMaterial, tex, foliageTex } from './psx.js';
+import { V, Geo, Ground, Colliders, buildFences, buildYards, yardTextures, buildBuildings, buildRoads, buildBridges, buildTrees, buildProps, buildRiver, buildSky } from './world.js';
 import { loadPlayer, makeBoard, Player } from './player.js';
 import { Input, Flick } from './input.js';
+import { buildCars } from './cars.js';
+import { Missions } from './missions.js';
+import { buildUnderpass } from './underpass.js';
+import { buildBroadway, broadwayPrep } from './broadway.js';
+import { Life, makePerson } from './life.js';
+import { Vehicle } from './vehicle.js';
+import { Easter } from './easter.js';
+import { makeCapture } from './replay.js';
 import { buildPenthouse, penthousePad, PENTHOUSE_ID } from './penthouse.js';
 
 const Q = new URLSearchParams(location.search);
-const SHOT = Q.get('shot');
+const SHOT = Q.get('shot'), FIXED = Q.has('fixed');
+if (Q.has('clean')) document.body.classList.add('clean');   // ?clean: trailer/footage mode, gameplay HUD hidden (dialogue still shows)
 const $ = id => document.getElementById(id);
 
 async function imageData(url) {
@@ -22,11 +44,14 @@ function dataTex(url, nearest) {
 }
 
 async function main() {
+  try { await Promise.race([Promise.all([document.fonts.load("20px Questrial"), document.fonts.load("bold 20px Questrial")]), new Promise(r => setTimeout(r, 4000))]); } catch (e) {}   // canvas sign textures draw in Questrial
   const [S, Hbuf] = await Promise.all([fetch('data/scene.json').then(r => r.json()), fetch('data/height.bin').then(r => r.arrayBuffer())]);
+  S.buildings = S.buildings.filter(b => !TOM_REPLACES.has(b.id) && !TUNNEL_REPLACES.has(b.id));   // OSM footprints rebuilt as Tom Hortons stores
   const meta = S.meta; const ground = new Ground(meta, new Float32Array(Hbuf));
   const T = {};
   for (const n of ['asphalt', 'asphalt_old', 'concrete', 'grass_dormant', 'dirt', 'snow', 'rock', 'leaves', 'water', 'ice', 'facades', 'roofs', 'copper', 'steel', 'bridge_concrete',
     'tree_elm', 'tree_ash', 'tree_poplar', 'tree_shrub', 'tree_spruce', 'bark', 'sawhorse', 'sign_closed', 'caution', 'jersey', 'fabric', 'board', 'planks', 'fence_wood', 'chainlink']) T[n] = tex('tex/' + n + '.png');
+  for (const n of ['tree_elm', 'tree_ash', 'tree_poplar', 'tree_shrub', 'tree_spruce']) T[n] = foliageTex('tex/' + n + '.png');
   T.grass = T.grass_dormant; T.sky = tex('tex/sky.png'); T.sky.wrapT = THREE.ClampToEdgeWrapping;
   ['tree_elm', 'tree_ash', 'tree_poplar', 'tree_shrub', 'tree_spruce'].forEach(n => { T[n].wrapS = T[n].wrapT = THREE.ClampToEdgeWrapping; T[n].minFilter = THREE.NearestFilter; T[n].generateMipmaps = false; });
   T.groundmap = dataTex('data/groundmap.png', false); T.rivermask = dataTex('data/rivermask.png', false);
@@ -37,14 +62,14 @@ async function main() {
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace; document.body.appendChild(renderer.domElement);
   const res = (Q.get('res') || '').split('x').map(Number);
   let IW, IH;
-  function resize() { IW = res[0] || Math.round(innerWidth / 2); IH = res[1] || Math.round(innerHeight / 2); renderer.setPixelRatio(1); renderer.setSize(IW, IH, false); camera.aspect = IW / IH; camera.updateProjectionMatrix(); rt.setSize(IW, IH); post.material.uniforms.px.value.set(1 / IW, 1 / IH); PSX.uniforms.uSnap.value.set(IW / 2, IH / 2); }
+  function resize() { IW = res[0] || Math.round(innerWidth / 2); IH = res[1] || Math.round(innerHeight / 2); renderer.setPixelRatio(1); renderer.setSize(IW, IH, false); camera.aspect = IW / IH; camera.updateProjectionMatrix(); rt.setSize(IW, IH); window.__EYES?.resize(IW, IH); post.material.uniforms.px.value.set(1 / IW, 1 / IH); PSX.uniforms.uSnap.value.set(IW / 2, IH / 2); }
   const camera = new THREE.PerspectiveCamera(62, 4 / 3, 0.25, 6000);
   const rt = new THREE.WebGLRenderTarget(16, 16, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true });
   // post: early-2000s compact digicam look — warm/yellow cast, lifted blacks, soft bloom, mild vignette, slight chromatic softness. No dithering.
   const post = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
-    uniforms: { t: { value: rt.texture }, px: { value: new THREE.Vector2(1 / 320, 1 / 240) }, uGrade: { value: Q.get('grade') === '0' ? 0 : 1 } }, depthTest: false, depthWrite: false,
+    uniforms: { t: { value: rt.texture }, px: { value: new THREE.Vector2(1 / 320, 1 / 240) }, uGrade: { value: Q.get('grade') === '0' ? 0 : 1 }, uNight: { value: 0 } }, depthTest: false, depthWrite: false,
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-    fragmentShader: `uniform sampler2D t; uniform vec2 px; uniform float uGrade; varying vec2 vUv;
+    fragmentShader: `uniform sampler2D t; uniform vec2 px; uniform float uGrade; uniform float uNight; varying vec2 vUv;
       void main(){
         vec3 c = texture2D(t, vUv).rgb;
         if (uGrade < 0.5) { gl_FragColor = vec4(c, 1.0); return; }
@@ -59,8 +84,8 @@ async function main() {
         // warm digicam grade: yellow cast, lifted blacks, gentle contrast roll-off on highlights
         float l = dot(c, vec3(0.299, 0.587, 0.114));
         c = mix(vec3(l), c, 0.88);                         // slightly desaturated
-        c *= vec3(1.06, 1.02, 0.86);                       // yellow/warm
-        c = c * 0.9 + vec3(0.055, 0.05, 0.03);             // lifted, warm blacks
+        c *= mix(vec3(1.06, 1.02, 0.86), vec3(1.02, 1.0, 0.95), uNight);   // yellow/warm (eased at night so the aurora keeps its colour)
+        c = c * 0.9 + vec3(0.055, 0.05, 0.03) * (1.0 - 0.75 * uNight);   // lifted, warm blacks (deep at night)
         c = c / (1.0 + max(c - 0.85, 0.0) * 1.5);          // soft highlight shoulder
         c *= 1.0 - smoothstep(0.12, 0.62, r2) * 0.32;      // vignette
         gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
@@ -69,8 +94,10 @@ async function main() {
   resize(); addEventListener('resize', resize);
 
   const scene = new THREE.Scene();
-  scene.add(buildSky(T));
-  penthousePad(S, ground); const [fb0, fb1, fb2, fb3] = S.play.bounds; const terrain = ground.mesh(terrainMaterial(T, meta), [fb0 - 120, fb1 - 120, fb2 + 120, fb3 + 120]); scene.add(terrain);
+  const SKY = buildSky(T); scene.add(SKY); window.__scene = scene; window.__cam = camera; window.__camera = camera;
+  scene.fog = new THREE.Fog(0xb4b8bc, 10, 125);   // built-in fog for the few unlit (MeshBasic) props/signs, synced to the PSX fog every frame
+  penthousePad(S, ground); const TUNH = carveTunnel(ground); const [fb0, fb1, fb2, fb3] = S.play.bounds; const terrain = ground.mesh(terrainMaterial(T, meta), [fb0 - 120, fb1 - 120, fb2 + 120, fb3 + 120]); scene.add(terrain);
+  TUNH.restore(); S.grind.push(...tunnelRails((x, y) => ground.at(x, y)), ...militaryRails(S));   // roads/props drape at grade; re-carved for physics after the world is built
   // far prairie skirt beyond the data region (fogged)
   const skirt = new THREE.Mesh(new THREE.RingGeometry(2600, 9000, 32, 1).rotateX(-Math.PI / 2).translate(-170, 26, 0), psxMaterial({ map: T.grass_dormant, tint: 0xb0a890 }));
   skirt.material.uniforms.uUvScale.value.set(400, 400); scene.add(skirt);
@@ -79,39 +106,66 @@ async function main() {
   const playBox = (x, y) => x > xb0 - 30 && x < xb1 + 30 && y > yb0 - 30 && y < yb1 + 30;
   const col = new Colliders(8);
   for (const r of S.play.walls) col.addRing(r, r.length > 2);
+  try { broadwayPrep(S); } catch (e) { console.warn('broadwayPrep', e); }
   const B = buildBuildings(S, ground, T, col, playBox, new Set([PENTHOUSE_ID])); scene.add(B.group);
   scene.add(buildRoads(S, ground, T));
-  scene.add(buildYards(S, ground, T, col, playBox));
+  yardTextures(T); scene.add(buildYards(S, ground, T, col, playBox));
   scene.add(buildBridges(S, ground, T, col));
-  scene.add(buildTrees(S, T, col, playBox));
+  // bare late-November trees: near-LOD meshes + card sizes (tools/make_bare_trees.py)
+  T.bark_dead = tex('tex/bark_dead.jpg');
+  let treeProtos = null, treeCards = {};
+  try {
+    treeCards = await fetch('models/trees/cards.json').then(r => r.json()); treeProtos = {};
+    const gl = new GLTFLoader();
+    await Promise.all(['elm', 'ash', 'poplar', 'shrub'].map(async sp => { treeProtos[sp] = await Promise.all([0, 1, 2].map(async k => { const g = await gl.loadAsync(`models/trees/bare_${sp}_${k}.glb`); const gs = []; g.scene.updateMatrixWorld(true); g.scene.traverse(o => { if (o.isMesh) { const x = o.geometry.clone().applyMatrix4(o.matrixWorld); for (const a of Object.keys(x.attributes)) if (!['position', 'normal', 'uv'].includes(a)) x.deleteAttribute(a); gs.push(x); } }); return mergeGeometries(gs); })); }));
+  } catch (e) { console.warn('trees', e); treeProtos = null; }
+  // 11th St E tunnel: keep trees out of the ramp pits; the west (115 11th St E) end gets the huge old spruce + a big bare elm (2013/14 refs)
+  S.trees = S.trees.filter(t => !(t[0] > -638 && t[0] < -574 && t[1] > 440 && t[1] < 451));
+  { // no tree may poke through any bridge deck: drop trees within half-width + 5 m of a deck line whose deck is above the tree base
+    const segs = []; for (const b of S.bridges || []) for (let i = 0; i < b.pts.length - 1; i++) segs.push([b.pts[i], b.pts[i + 1], (b.w || 10) / 2 + 5]);
+    S.trees = S.trees.filter(t => { for (const [a, c, hw] of segs) { const dx = c[0] - a[0], dy = c[1] - a[1], L = dx * dx + dy * dy || 1; let u = ((t[0] - a[0]) * dx + (t[1] - a[1]) * dy) / L; if (u < 0 || u > 1) continue;
+      if (Math.hypot(t[0] - a[0] - dx * u, t[1] - a[1] - dy * u) < hw && a[2] + (c[2] - a[2]) * u > (t[2] ?? ground.at(t[0], t[1])) + 1.5) return false; } return true; });
+  }
+  S.trees = S.trees.filter(t => !PELICAN_LOT.some(([xa, xb, ya, yb]) => t[0] > xa - 1 && t[0] < xb + 1 && t[1] > ya - 1 && t[1] < yb + 1));   // Pelican Market lot is paved (satellite)
+  // Penthouse frontage (user layout photos): one big bare boulevard elm at the Y-split, a tall spruce in the lawn left of the entrance
+  S.trees = S.trees.filter(t => !(t[0] > -478 && t[0] < -438 && t[1] > 296 && t[1] < 313) && !(Math.abs(t[0] + 445.9) < 0.5 && Math.abs(t[1] - 315.2) < 0.5));
+  S.trees.push([-445.9, 315.6, ground.at(-445.9, 315.6), 'elm', 1.45, 250], [-446.0, 304.5, ground.at(-446.0, 304.5), 'spruce', 1.3, 90]);
+  S.trees.push([-640.0, 452.0, ground.at(-640, 452), 'spruce', 1.75, 20], [-642.5, 448.5, ground.at(-642.5, 448.5), 'spruce', 1.35, 140], [-641.5, 438.5, ground.at(-641.5, 438.5), 'elm', 1.3, 75]);
+  // satellite canopy infill (tools/sat_trees.py): cul-de-sac / tunnel back yards and the wooded slope at the Sask Cres underpass
+  try { for (const [x, y, sp, sc, rot] of await fetch('data/sat_trees.json').then(r => r.json())) S.trees.push([x, y, ground.at(x, y), sp, sc, rot]); } catch (e) { console.warn('sat_trees', e); }
+  const trees = buildTrees(S, T, col, playBox, treeProtos, treeCards); scene.add(trees);
   scene.add(buildRiver(S, T));
-  try { const P = await fetch('data/parkour.json').then(r => r.json()); scene.add(buildFences(P, ground, T, col)); } catch (e) { console.warn('fences', e); }
+  try { const P = await fetch('data/parkour.json').then(r => r.json());
+    { const cell = 12, bg = new Map(); for (const b of S.buildings) { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const [x, y] of b.f) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); } for (let i = Math.floor(x0 / cell); i <= Math.floor(x1 / cell); i++) for (let j = Math.floor(y0 / cell); j <= Math.floor(y1 / cell); j++) { const k = i + ',' + j; (bg.get(k) || bg.set(k, []).get(k)).push(b.f); } }
+      const inP = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, yi] = P[i], [xj, yj] = P[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
+      const inB = (x, y) => (bg.get(Math.floor(x / cell) + ',' + Math.floor(y / cell)) || []).some(f => inP(x, y, f));
+      // satellite + street-grid check (tools/fence_drop.py): drop inferred fences that run skewed across yards or show no line in the imagery
+      try { const FD = new Set((await fetch('data/fence_drop.json').then(r => r.json())).drop); P.barriers = P.barriers.filter((b, i) => !FD.has(i)); } catch (e) { console.warn('fence_drop', e); }
+      // satellite: the Penthouse rear lot and front lawn are open (no lot-line fences between the building and the lane / 10th St)
+      P.barriers = P.barriers.filter(b => b.src?.startsWith('osm') || !b.pts.some(([x, y]) => x > -522 && x < -400 && y > 266.5 && y < 320));
+      let r = cleanFences(P.barriers, inB); const r2 = cleanFences(r.barriers, inB); r = { ...r2, dropped: r.dropped + r2.dropped }; console.log('fences', P.barriers.length, '->', r.barriers.length, 'runs; dropped', r.dropped, 'of', r.pieces, 'pieces'); window.__FENCES = { before: P.barriers.length, after: r.barriers.length, dropped: r.dropped, pieces: r.pieces }; P.barriers = r.barriers; }
+    scene.add(buildFences(P, ground, T, col)); } catch (e) { console.warn('fences', e); }
   const PH = await buildPenthouse(S, ground, T, col, scene);
   // pier plinths under the Buckwold (skateable ledges)
   { const g = []; for (const [x, y, a, sx, sy] of S.plinths) { const z = ground.at(x, y); g.push(new THREE.BoxGeometry(sx, 0.55, sy).rotateY(a * Math.PI / 180).translate(x, z + 0.22, -y)); }
     if (g.length) { const m = new THREE.Mesh(mergeGeometries(g), psxMaterial({ map: T.bridge_concrete })); m.frustumCulled = false; scene.add(m); } }
-  // car prototype (poly.pizza CC0)
-  let carProto = null;
-  try {
-    const gl = await new GLTFLoader().loadAsync('models/car.glb'); const gs = []; let map = null;
-    gl.scene.updateMatrixWorld(true);
-    gl.scene.traverse(o => { if (o.isMesh && !/BlueLights|WhiteLights/.test(o.material.name)) { const g = o.geometry.clone().applyMatrix4(o.matrixWorld); for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k); const isBody = /Black|White/.test(o.material.name) && !/Wheel/.test((o.parent?.name || '') + o.name); const mc = isBody ? new THREE.Color(0.8, 0.8, 0.8) : (o.material.name === 'Black' ? new THREE.Color(0.012, 0.012, 0.012) : o.material.color), cc = new Float32Array(g.attributes.position.count * 3); for (let i = 0; i < cc.length; i += 3) { cc[i] = Math.pow(mc.r, 0.4545); cc[i + 1] = Math.pow(mc.g, 0.4545); cc[i + 2] = Math.pow(mc.b, 0.4545); } g.setAttribute('color', new THREE.BufferAttribute(cc, 3)); if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2)); gs.push(g.index ? g.toNonIndexed() : g); map ||= o.material.map; } });
-    const geo = mergeGeometries(gs); geo.computeBoundingBox(); const bb = geo.boundingBox, sz = bb.getSize(new THREE.Vector3());
-    geo.translate(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
-    if (map) { map.magFilter = THREE.NearestFilter; map.colorSpace = THREE.NoColorSpace; }
-    carProto = { geometry: geo, map, scale: 4.5 / Math.max(sz.x, sz.z), yaw: sz.x >= sz.z ? 0 : Math.PI / 2 };
-  } catch (e) { console.warn('car', e); }
-  scene.add(buildProps(S, ground, T, col, carProto));
+  let BWY = null; try { BWY = buildBroadway({ S, ground, T, col }); scene.add(BWY.group); } catch (e) { console.warn('broadway', e); }
+  try { scene.add(buildUnderpass(ground, T, col, Geo)); } catch (e) { console.warn('underpass', e); }
+  // 2007 parked cars (original models) — the old CC0 car set is removed
+  let CARS = null; try { CARS = await buildCars(ground, col, [...(PH?.cars || []), ...PELICAN_CARS, ...(BWY?.cars || [])]); scene.add(CARS); } catch (e) { console.warn('cars', e); }
+  scene.add(buildProps(S, ground, T, col, null));
 
-  // light flurries (sparse)
-  const NF = 160, fp = new Float32Array(NF * 3); for (let i = 0; i < NF * 3; i++) fp[i] = (Math.random() - 0.5) * 40;
-  const flur = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(fp, 3)), new THREE.PointsMaterial({ color: 0xeef2f6, size: 1.5, sizeAttenuation: false }));
-  flur.frustumCulled = false; scene.add(flur);
+  // light drifting flurries (PS2-style soft round flakes, camera-relative box, wind drift) — hidden indoors and in the tunnel
+  const NF = 520, FB = 26, fp = new Float32Array(NF * 3), fph = new Float32Array(NF); for (let i = 0; i < NF; i++) { fp[i * 3] = (Math.random() - 0.5) * 2 * FB; fp[i * 3 + 1] = (Math.random() - 0.5) * 2 * FB * 0.6; fp[i * 3 + 2] = (Math.random() - 0.5) * 2 * FB; fph[i] = Math.random() * 6.28; }
+  const flakeTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 16; const x = c.getContext('2d'), gr = x.createRadialGradient(8, 8, 0, 8, 8, 8); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.45, 'rgba(245,248,252,0.8)'); gr.addColorStop(1, 'rgba(240,244,250,0)'); x.fillStyle = gr; x.fillRect(0, 0, 16, 16); const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter; return t; })();
+  const flur = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(fp, 3)), new THREE.PointsMaterial({ color: 0xf2f4f8, map: flakeTex, size: 0.09, sizeAttenuation: true, transparent: true, depthWrite: false, opacity: 0.85, fog: false }));
+  flur.frustumCulled = false; flur.renderOrder = 5; scene.add(flur);
+  const inTunnel = (x, y, h) => x > -622 && x < -590 && y > 444.6 && y < 449 && h < 14.2;
 
   // ---------- grind lines (real curbs, OSM stairs handrails, OSM benches, jersey barriers, pier plinths) ----------
   const glines = [], gcell = 6, ggrid = new Map(), gk = (i, j) => i * 73856093 ^ j * 19349663;
   for (const [kind, pts] of S.grind) {
-    const P = pts.map(p => ({ x: p[0], y: p[1], z: ground.at(p[0], p[1]) + (kind === 'curb' ? 0.25 : p[2] + (kind === 'bench' ? 0.04 : 0)) }));
+    const P = pts.map(p => ({ x: p[0], y: p[1], z: kind === 'rail_abs' ? p[2] : ground.at(p[0], p[1]) + (kind === 'curb' ? 0.25 : p[2] + (kind === 'bench' ? 0.04 : 0)) }));
     const cum = [0]; for (let i = 1; i < P.length; i++) cum.push(cum[i - 1] + Math.hypot(P[i].x - P[i - 1].x, P[i].y - P[i - 1].y));
     const li = glines.push({ kind, P, cum, L: cum[cum.length - 1] }) - 1;
     for (let i = 0; i < P.length - 1; i++) {
@@ -153,6 +207,7 @@ async function main() {
 
   // ---------- player (spawns ON the board, outside the Penthouse Apartments, facing the river) ----------
   const model = await loadPlayer(T);
+  try { initNpc(model); } catch (e) { console.warn('npc', e); }
   const player = new Player(scene, model, makeBoard(T), world);
   const spawnAt = () => { if (PH) { player.spawn(PH.entrance.x, PH.entrance.y + 4.5, Math.PI / 2); } else { const sp = S.play.spawn; player.spawn(sp[0], sp[1], 0); } player.mode = 'skate'; player.sub = 'ground'; };
   spawnAt();
@@ -163,10 +218,13 @@ async function main() {
   const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyE', 'KeyC', 'KeyQ', 'KeyJ', 'KeyK', 'KeyL', 'KeyU', 'KeyI', 'ShiftLeft', 'ShiftRight']);
   addEventListener('keydown', e => {
     if (e.repeat) return;
+    if (window.__GH?.open && (e.code === 'Escape' || e.code === 'KeyM')) { window.__GH.toggle(false); if (!SHOT) renderer.domElement.requestPointerLock?.(); return; }
+    if (e.code === 'KeyM' && !ui.paused) { window.__GH?.toggle(true); return; }
     if (e.code === 'Escape' || e.code === 'KeyP') { if (e.code === 'KeyP' || !input.locked) setPause(!ui.paused); return; }
     if (e.code === 'Tab') { e.preventDefault(); ui.tab = true; return; }
     if (ui.paused) return;
     if (PH?.state.inside && editorKey(e)) return;
+    if (player.driving) return;
     if (GAME_KEYS.has(e.code)) player.keyDown(e.code);
   });
   addEventListener('keyup', e => { if (e.code === 'Tab') { ui.tab = false; return; } if (GAME_KEYS.has(e.code)) player.keyUp(e.code); });
@@ -230,7 +288,7 @@ async function main() {
       cam.yaw -= L.x * 0.0035; cam.pitch = Math.max(-0.35, Math.min(1.2, cam.pitch + L.y * 0.0025)); cam.off = 0;
       const moving = Math.hypot(player.hv.x, player.hv.y) > 0.6;
       if (moving && clock.elapsedTime - cam.lastLook > 1.6 && player.sub !== 'hang') { let d = player.yaw - cam.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); cam.yaw += d * Math.min(1, dt * 1.3); cam.pitch += (0.2 - cam.pitch) * Math.min(1, dt); }
-      cam.want = PH?.state.inside ? 2.6 : 4.2;
+      cam.want = PH?.state.inside ? 3.6 : 4.2; if (PH?.state.inside && clock.elapsedTime - cam.lastLook > 1.6) cam.pitch += (0.32 - cam.pitch) * Math.min(1, dt);
     }
     const zoom = cam.want * cam.dist / 4.2;
     const h = skate ? 1.15 : 1.55;
@@ -247,26 +305,58 @@ async function main() {
     camera.position.copy(cam.cur); camera.lookAt(tgt);
   }
 
+  let MS = null; try { MS = new Missions({ scene, camera, player, ground, col }); window.__MS = MS; } catch (e) { console.warn('missions', e); }
+  const DAY = makeDay({ PSX, sky: SKY, post, Q, sunDir, save: MS?.S }); window.__DAY = DAY; if (window.__pinFog) { DAY.fogPinned = true; PSX.uniforms.uFog.value.set(...window.__pinFog); } for (const L of (PH?.litLights || [])) DAY.addLight({ ...L, k: () => DAY.n || 0 }); for (const L of (BWY?.lights || [])) DAY.addLight({ ...L, k: () => DAY.n || 0 });
+  TUNH.recarve(); try { buildTunnel({ scene, ground, col, saved: TUNH.saved, T, DAY }); } catch (e) { console.warn('tunnel', e); }
+  let LIFE = null; try { LIFE = new Life({ scene, S, ground, col, player, missions: MS, camera }); MS.life = LIFE; LIFE.respawn = () => { VEH?.driving && VEH.exit(); PH?.state.inside && PH.exit(player); spawnAt(); }; window.__LIFE = LIFE; } catch (e) { console.warn('life', e); }
+  let GH = null; try { GH = makeGtaHud({ S, player, life: LIFE, missions: MS, PH, DAY, ui, camera }); window.__GH = GH; } catch (e) { console.warn('gtahud', e); }
+  let PEL = null; try { PEL = buildPelican({ scene, ground, DAY }); } catch (e) { console.warn('pelican', e); }
+  try { buildTomHortons({ scene, ground, col, life: LIFE, makePerson }); } catch (e) { console.warn('tom', e); }
+  try {   // PS2-density OSM clutter; keep it out of buildings, the Penthouse lot, the tunnel pits and Tom Hortons lots
+    const cell = 12, bgrid = new Map(); for (const b of S.buildings) { const f = b.f; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const [x, y] of f) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+      for (let i = Math.floor((x0 - 1) / cell); i <= Math.floor((x1 + 1) / cell); i++) for (let j = Math.floor((y0 - 1) / cell); j <= Math.floor((y1 + 1) / cell); j++) { const k = i + ',' + j; (bgrid.get(k) || bgrid.set(k, []).get(k)).push(f); } }
+    const inPoly = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, yi] = P[i], [xj, yj] = P[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
+    const skip = (x, y) => { for (const [dx, dy] of [[0, 0], [0.8, 0], [-0.8, 0], [0, 0.8], [0, -0.8]]) for (const f of bgrid.get(Math.floor((x + dx) / cell) + ',' + Math.floor((y + dy) / cell)) || []) if (inPoly(x + dx, y + dy, f)) return true;
+      return (x > -500 && x < -420 && y > 270 && y < 330) || (x > -660 && x < -570 && y > 425 && y < 470) || !!tomAt(x, y, 30) || (x > -615 && x < -570 && y > 560 && y < 840); };
+    const CL = buildClutter({ scene, S, ground, col, T, skip }); window.__CLUTTER = CL.counts; console.log('clutter', JSON.stringify(CL.counts));
+  } catch (e) { console.warn('clutter', e); }
+  try { window.__MIL = buildMilitary({ scene, S, col, life: LIFE, makePerson, DAY, T }); } catch (e) { console.warn('military', e); }
+  let EYES = null; try { EYES = new EyeFX({ camera, rt }); EYES.lists = [() => MS?.zombies || [], () => LIFE?.zombies || []]; EYES.hordes = () => LIFE?.hordes || []; EYES.hordeEye = LIFE?.hordeGeo?.userData?.eye; EYES.resize(IW, IH); window.__EYES = EYES; } catch (e) { console.warn('eyes', e); }
+  let EGG = null; try { EGG = new Easter({ scene, ground, player, missions: MS }); window.__EGG = EGG; } catch (e) { console.warn('easter', e); }
+  let VEH = null; try { const dc = CARS?.userData.drivable?.[0]; if (dc) { VEH = new Vehicle({ scene, ground, col, player, car: dc, input }); window.__VEH = VEH; } } catch (e) { console.warn('vehicle', e); }
+  const CAP = makeCapture({ input, ground }); window.__REC = CAP.REC; window.__REPLAY = CAP.REPLAY; window.__CINE = CAP.CINE;
+  const SETS = buildCutSets(scene); window.__SETS = SETS;   // cutscene-only interiors (5th-floor hall, rec room); __SETS.play('hall'|'rec', __CINE)
   function frame() {
-    const dt = Math.min(clock.getDelta(), 0.05); frames++;
+    let dt = Math.min(clock.getDelta(), 0.05); if (FIXED) dt = 1 / 30; frames++; CAP.tick(dt);
     input.flickMode = player.mode === 'skate'; input.poll(dt); padEdges();
     if (!ui.paused) {
-      const mv = input.move(); player.axis.x = mv.x; player.axis.y = mv.y; player.sprint = input.sprint();
+      const mv = MS?.blocking ? { x: 0, y: 0 } : input.move(); player.axis.x = mv.x; player.axis.y = mv.y; player.sprint = input.sprint();
       if (player.mode === 'skate') for (const ev of flick.update(input.flick, dt)) player.flickEvent(ev);
       if (input.pad) { if (input.pad.lt > 0.5 && player.mode === 'skate') { if (!player.grabbing) player.grab(true, 'Melon'); } }
-      if (!fixedCam || fixedCam.animate !== false) player.update(SHOT ? 1 / 30 : dt, cam.yaw);
-      if (PH) { PH.update(player, dt, clock.elapsedTime); if (PH.state.inside && ed.on) PH.ghostAt(player.p.x, player.p.y, player.yaw); }
+      if (VEH?.driving) VEH.update(SHOT ? 1 / 30 : dt); else if ((!fixedCam || fixedCam.animate !== false) && !LIFE?.dead) player.update(SHOT ? 1 / 30 : dt, cam.yaw);
+      MS?.update(SHOT ? 1 / 30 : dt); LIFE?.update(SHOT ? 1 / 30 : dt); EGG?.update(SHOT ? 1 / 30 : dt);
+      PEL?.update(post.material.uniforms.uNight.value); BWY?.update(post.material.uniforms.uNight.value);
+      if (PH && PH.lit) PH.lit.visible = post.material.uniforms.uNight.value > 0.35;
+      if (PH) { if (PH.update(player, dt, clock.elapsedTime) === 'enter' && !CAP.CINE.active) SETS.play('hall', CAP.CINE); if (PH.state.inside && ed.on) PH.ghostAt(player.p.x, player.p.y, player.yaw); }
     }
-    if (!fixedCam || fixedCam.follow) updateCamera(SHOT ? 1 / 30 : dt);
-    else { camera.position.copy(fixedCam.pos); camera.lookAt(fixedCam.look); }
+    if (VEH?.driving && (!fixedCam || fixedCam.follow)) VEH.updateCamera(camera, SHOT ? 1 / 30 : dt, input.takeLook());
+    else if (!fixedCam || fixedCam.follow) updateCamera(SHOT ? 1 / 30 : dt);
+    else { if (fixedCam.fov && camera.fov !== fixedCam.fov) { camera.fov = fixedCam.fov; camera.updateProjectionMatrix(); } camera.position.copy(fixedCam.pos); camera.lookAt(fixedCam.look); }
+    if (CAP.CINE.active) CAP.CINE.apply(camera, dt);
+    trees.userData.update(camera.position.x, -camera.position.z);
     // flurries around camera
     const fpos = flur.geometry.attributes.position;
-    for (let i = 0; i < NF; i++) { let y = fpos.getY(i) - dt * 1.2; if (y < -20) y = 20; fpos.setY(i, y); fpos.setX(i, fpos.getX(i) + Math.sin(clock.elapsedTime + i) * dt * 0.3); }
-    fpos.needsUpdate = true; flur.position.copy(camera.position); flur.visible = !PH?.state.inside;
+    { const wt = clock.elapsedTime, wx = Math.sin(wt * 0.11) * 0.6 + 0.35, wz = Math.cos(wt * 0.07) * 0.3;
+      for (let i = 0; i < NF; i++) { let x = fpos.getX(i) + (wx + Math.sin(wt * 1.3 + fph[i]) * 0.35) * dt, y = fpos.getY(i) - dt * (0.7 + (i % 5) * 0.08), z = fpos.getZ(i) + (wz + Math.cos(wt * 1.1 + fph[i]) * 0.3) * dt;
+        if (y < -FB * 0.6) y += FB * 1.2; if (x > FB) x -= 2 * FB; if (x < -FB) x += 2 * FB; if (z > FB) z -= 2 * FB; if (z < -FB) z += 2 * FB; fpos.setXYZ(i, x, y, z); } }
+    fpos.needsUpdate = true; flur.position.copy(camera.position);
+    flur.visible = !PH?.state.inside && !inTunnel(camera.position.x, -camera.position.z, camera.position.y) && camera.position.x < 3000;   // cutscene sets live off-map at x≈4000
+    flur.material.color.setScalar(0.95 - 0.72 * (window.__DAY?.n || 0));
     PSX.uniforms.uSunDirV.value.copy(sunDir).transformDirection(camera.matrixWorldInverse);
     PSX.uniforms.uUpV.value.set(0, 1, 0).transformDirection(camera.matrixWorldInverse);
-    PSX.uniforms.uTime.value = clock.elapsedTime;
-    renderer.setRenderTarget(rt); renderer.render(scene, camera); renderer.setRenderTarget(null); renderer.render(postScene, postCam);
+    DAY.update(ui.paused ? 0 : dt, clock.elapsedTime, camera); scene.fog.color.copy(PSX.uniforms.uFogCol.value); scene.fog.near = PSX.uniforms.uFog.value.x; scene.fog.far = PSX.uniforms.uFog.value.y * 1.1; GH?.update(dt, cam.yaw); PSX.uniforms.uTime.value = clock.elapsedTime; CARS?.userData.update(clock.elapsedTime);
+    updateRigs(SHOT ? 1 / 30 : dt, camera); camera.updateMatrixWorld(); EYES?.update(SHOT ? 1 / 30 : dt, player);
+    renderer.setRenderTarget(rt); renderer.render(scene, camera); renderer.setRenderTarget(null); renderer.render(postScene, postCam); EYES?.render(renderer);   // eyes after the grade: never yellowed or fogged
     hud(player, ui, PH, input);
     if (SHOT && frames === (fixedCam?.frames || 40)) window.__shotReady = true;
     requestAnimationFrame(frame);
@@ -278,8 +368,9 @@ async function main() {
 
 // ---------- HUD: speedometer + trick HUD only. Tab = scoreboard/inventory. Credits & controls live in the pause menu ----------
 function hud(p, ui, PH, input) {
-  const kmh = Math.round((p.mode === 'skate' ? p.v : p.speed) * 3.6);
-  $('spd').textContent = String(Math.min(kmh, 199)).padStart(2, '0');
+  // HUD speed in Source-style u/s: 1 m = 39.37 u (inches), so a ~6.3 m/s run reads ~250 u/s like CS. Horizontal speed only.
+  const ups = Math.round(Math.abs(p.driving ? (p.carV || 0) : p.mode === 'skate' ? p.v : p.speed) * 39.37);
+  $('spd').textContent = String(Math.min(ups, 9999)).padStart(3, '0');
   $('combo').textContent = p.combo.length ? `${p.combo.slice(-5).join(' + ')}` : '';
   $('mult').textContent = p.combo.length ? `${Math.round(p.comboPts)} x ${p.comboMult}` : '';
   $('msg').textContent = p.msgT > 0 ? p.msg : '';
@@ -288,8 +379,11 @@ function hud(p, ui, PH, input) {
   if (show) bal.firstChild.style.left = (97 + Math.max(-1, Math.min(1, p.balance)) * 97) + 'px';
   const tab = $('tab'); tab.style.display = ui.tab && !ui.paused ? 'flex' : 'none';
   if (ui.tab) {
-    $('sb').innerHTML = `<tr><th>PLAYER</th><th>SCORE</th><th>BEST COMBO</th><th>LAMESHOTS</th></tr><tr><td>${p.name}</td><td>${p.score}</td><td>${p.stats.best}${p.stats.bestName ? ' — ' + p.stats.bestName : ''}</td><td>${p.stats.lameshots}</td></tr>`;
-    $('inv').innerHTML = `<div class="slot"><b>PRIMARY</b>${p.loadout.primary || '—'}</div><div class="slot"><b>SECONDARY</b>${p.loadout.secondary || 'empty'}</div><div class="slot dim"><b>BAG</b>empty</div>`;
+    const MSv = window.__MS, SV = MSv?.S;
+    $('sb').innerHTML = `<tr><th>STAT</th><th>VALUE</th></tr><tr><td>Skate score</td><td>${p.score}</td></tr><tr><td>Best combo</td><td>${p.stats.best}${p.stats.bestName ? ' — ' + p.stats.bestName : ''}</td></tr><tr><td>Tricks</td><td>${p.stats.tricks}</td></tr>`
+      + (SV ? `<tr><th>FACTION</th><th>REPUTATION</th></tr>` + Object.entries(MSv.FACTIONS).filter(([k]) => k === 'lanewatch' || SV.rep[k]).map(([k, f]) => `<tr><td style="color:${f.color}">${f.name} <small>(${f.turf})</small></td><td>${SV.rep[k] || 0} · ${MSv.repTier(SV.rep[k] || 0)}</td></tr>`).join('')
+      + `<tr><th>MISSION</th><th>BEST</th></tr>` + MSv.defs.map(d => `<tr><td>${d.title}${SV.done[d.id] ? ' ✓' : ''}</td><td>${SV.boards[d.id]?.[0]?.score ?? '—'}</td></tr>`).join('') : '');
+    $('inv').innerHTML = ['primary', 'secondary'].map(k => `<div class="slot${p.activeSlot === k ? ' act' : ''}"><b>${k.toUpperCase()}${p.activeSlot === k ? ' ◂' : ''}</b>${p.loadout[k] || 'empty'}</div>`).join('') + `<div class="slot dim"><b>RULES</b>any item fits either slot · R swaps · ride if either slot holds a board</div><div class="slot dim"><b>BAG</b>${Object.entries(SV?.inv || {}).filter(([, n]) => n > 0).map(([k, n]) => `${k} ×${n}`).join(', ') || 'empty'}</div><div class="slot${SV?.cos?.fedora ? '' : ' dim'}"><b>HAT</b>${SV?.cos?.fedora ? `Treason Fedora — ${SV.cos.fedoraOn ? 'worn' : 'off'} (O)` : '???'}</div>`;
   }
   const edp = $('ed');
   if (PH?.state.inside) { edp.style.display = 'block'; edp.innerHTML = PH.ed.on ? `EDIT ROOM · <b>${PH.CATALOG[PH.ed.cat].replace(/_/g, ' ')}</b><br>[ ] / wheel item · R rotate · click/Enter place · G pick up · X remove · F done` : 'F — edit room · walk to the yellow marker to leave'; }
@@ -301,11 +395,14 @@ function setupShot(name, player, cam, S, ground, PH) {
   if (!name) return null;
   const at = (x, y, dz = 0) => V(x, y, Math.max(0.05, ground.at(x, y)) + dz);
   const shots = {
-    aerial: () => { PSX.uniforms.uFog.value.set(500, 2600); return { pos: at(-1250, -1100, 230), look: at(-450, -150, 0) }; },
+    aerial: () => { DAY.fogPinned = true; PSX.uniforms.uFog.value.set(500, 2600); return { pos: at(-1250, -1100, 230), look: at(-450, -150, 0) }; },
     street: () => ({ pos: at(-700, -334, 1.7), look: at(-560, -337, 3) }),
-    river: () => { PSX.uniforms.uFog.value.set(200, 1700); return { pos: at(-335, 662, 3.2), look: at(60, 1180, 30) }; },
+    river: () => { DAY.fogPinned = true; PSX.uniforms.uFog.value.set(200, 1700); return { pos: at(-335, 662, 3.2), look: at(60, 1180, 30) }; },
     buckwold: () => ({ pos: at(-540, 680, 1.8), look: at(-600, 745, 9) }),
     underbridge: () => { player.spawn(-575, 600, Math.PI); return { pos: at(-562, 596, 2.2), look: at(-600, 610, 3.5), frames: 50 }; },
+    military: () => ({ pos: V(-597, 588, 20.2), look: V(-589, 700, 18.5), frames: 30 }),
+    militarymid: () => ({ pos: V(-602, 640, 21), look: V(-586, 700, 18.5), frames: 30 }),
+    militarypad: () => ({ pos: V(-603, 742, 24), look: V(-585, 772, 19), frames: 30 }),
     traffic: () => ({ pos: at(-262, 688, 2.4), look: at(-200, 750, 9) }),
     char: () => { player.spawn(-480, -470, 0); return { pos: at(-480 + 2.3, -470 - 0.8, 1.4), look: at(-480, -470, 1.0), frames: 60, animate: true }; },
     third: () => { player.spawn(-600, -335.5, 0); player.mode = 'skate'; player.v = 0; Object.assign(cam, { yaw: 0.35, pitch: 0.22, dist: 4.6 }); return { follow: true, frames: 40 }; },
@@ -318,11 +415,76 @@ function setupShot(name, player, cam, S, ground, PH) {
     spawn: () => { PH && player.spawn(PH.entrance.x, PH.entrance.y + 4.5, Math.PI / 2); player.mode = 'skate'; Object.assign(cam, { yaw: Math.PI / 2, pitch: 0.12 }); return { follow: true, frames: 40 }; },
     spawnback: () => { PH && player.spawn(PH.entrance.x, PH.entrance.y + 4.5, Math.PI / 2); player.mode = 'skate'; return { pos: at(PH.entrance.x + 6, PH.entrance.y + 24, 2.0), look: at(PH.entrance.x - 4, PH.entrance.y - 4, 8), frames: 40, animate: false }; },
     entrance: () => ({ pos: at(PH.entrance.x + 2.5, PH.entrance.y + 9, 1.7), look: at(PH.entrance.x - 0.5, PH.entrance.y - 2, 1.8), frames: 40 }),
+    phvest: () => { const gz = PH.floorZ ?? ground.at(-460.9, 298.5); return { pos: V(-457.7, 295.7, gz + 1.6), look: V(-459.8, 291.0, gz + 1.15), frames: 40 }; },
+    phrear: () => ({ pos: at(-447, 266.5, 1.7), look: at(-460, 280, 3.0), frames: 50 }),
+    phrear2: () => ({ pos: at(-419, 266, 1.7), look: at(-440, 277, 3.5), frames: 50 }),
+    bwtop: () => { window.__pinFog = [700, 1500]; PSX.uniforms.uFog.value.set(700, 1500); return { pos: V(227, 252, ground.at(227, 252) + 270), look: V(226.98, 252, ground.at(227, 252)), frames: 40 }; },
+    phortho: () => { window.__pinFog = [3000, 5000]; PSX.uniforms.uFog.value.set(3000, 5000); return { pos: V(-455, 289, ground.at(-455, 289) + 900), look: V(-455, 289.02, ground.at(-455, 289)), fov: 6.6, frames: 40 }; },   // near-orthographic (no roof parallax) for the satellite compare
+    phtop: () => { window.__pinFog = [400, 900]; PSX.uniforms.uFog.value.set(400, 900); return { pos: V(-455, 289, ground.at(-455, 289) + 95), look: V(-455, 289.02, ground.at(-455, 289)), frames: 40 }; },
+    lobbyin: () => { const gz = PH.floorZ ?? ground.at(-460.9, 298.5); return { pos: V(-460.2, 295.6, gz + 1.6), look: V(-461.6, 284.0, gz + 1.2), frames: 40 }; },
     lobby: () => ({ pos: V(PH.entrance.x + 0.8, PH.entrance.y + 0.2, ground.at(PH.entrance.x, PH.entrance.y) + 1.7), look: V(PH.entrance.x - 1.5, PH.entrance.y - 9, ground.at(PH.entrance.x, PH.entrance.y) + 1.3), frames: 40 }),
-    unit: () => { PH.enter(player); Object.assign(cam, { yaw: Math.PI / 2 + 0.5, pitch: 0.15 }); return { follow: true, frames: 50 }; },
+    unit: () => { PH.enter(player); Object.assign(cam, { yaw: Math.PI - 0.45, pitch: 0.3 }); return { follow: true, frames: 50 }; },
     unitview: () => { PH.enter(player); return { pos: V(PH.unitSpawn.x + 1.5, PH.unitSpawn.y - 3.5, PH.uz + 1.6), look: V(PH.unitSpawn.x - 6, PH.unitSpawn.y + 3, PH.uz + 1.2), frames: 50, animate: false }; },
     slope: () => ({ pos: at(-380, 470, 2), look: at(-470, 300, 14), frames: 40 }),
     block: () => ({ pos: at(-590, -290, 30), look: at(-650, -370, 0), frames: 40 }),
+    lineup: () => ({ pos: at(-448, 191, 2.0), look: at(-461, 201, 0.7), frames: 40 }),
+    carclose: () => ({ pos: at(-405, 394, 1.7), look: at(-401.7, 387.3, 0.8), frames: 40 }),
+    blockade: () => ({ pos: at(-600, 530, 2.2), look: at(-600, 552, 1.0), frames: 40 }),
+    blockade2: () => { player.spawn(-603, 540, Math.PI / 2); player.mode = 'walk'; return { pos: at(-606, 535, 1.6), look: at(-600, 547, 1.0), frames: 44 }; },
+    underslope: () => ({ pos: at(-612, 583, 1.9), look: at(-662, 606, 4.0), frames: 40 }),
+    sasksv: () => ({ pos: at(-545, 578.5, 1.7), look: at(-640, 579, 4.0), frames: 40 }),
+    sasksv2: () => ({ pos: at(-660, 579, 1.7), look: at(-560, 580, 4.0), frames: 40 }),
+    hat: () => { const iv = setInterval(() => { const e = window.__EGG; if (e) { e.S.cos.fedora = true; e.S.cos.fedoraOn = true; e.apply(); clearInterval(iv); } }, 30); player.spawn(-480, -470, 0); return { pos: at(-480 + 1.6, -470 - 0.6, 1.75), look: at(-480, -470, 1.55), frames: 60, animate: true }; },
+    hatspot: () => ({ pos: at(-572, 590, 1.8), look: at(-566.2, 583.6, 0.3), frames: 40 }),
+    camp: () => ({ pos: at(-498, 589, 4.5), look: at(-505, 614, 0.5), frames: 70 }),
+    lobbyrear: () => ({ pos: V(PH.entrance.x, 278.0, ground.at(PH.entrance.x, 278) + 1.7), look: V(PH.entrance.x, 292, ground.at(PH.entrance.x, 284) + 1.0), frames: 40 }),
+    hall: () => { const k = window.__SETS.keys.hallWalk[1]; window.__SETS.show('hall'); return { pos: V(k.pos[0], k.pos[1], k.pos[2]), look: V(k.look[0], k.look[1], k.look[2]), frames: 20 }; },
+    rec: () => { const k = window.__SETS.keys.recPan[0]; window.__SETS.show('rec'); return { pos: V(k.pos[0], k.pos[1], k.pos[2]), look: V(k.look[0], k.look[1], k.look[2]), frames: 20 }; },
+    rec2: () => { const k = window.__SETS.keys.recPan[1]; window.__SETS.show('rec'); return { pos: V(k.pos[0], k.pos[1], k.pos[2]), look: V(k.look[0], k.look[1], k.look[2]), frames: 20 }; },
+    nightsky: () => ({ pos: at(-466.5, 302.5, 17.5), look: at(-760, 640, 95), frames: 40 }),
+    hud: () => ({ pos: at(-495, 596, 2.6), look: at(-505, 608, 1.4), frames: 30, hud: true }),
+    tunnelE: () => ({ pos: at(-575.6, 448.4, 1.8), look: V(-596, 446.8, 12.4), frames: 40 }),
+    tunnelW: () => ({ pos: at(-636.8, 448.4, 1.8), look: V(-616, 446.8, 12.4), frames: 40 }),
+    tunnelIn: () => ({ pos: V(-584.5, 446.8, 12.7), look: V(-615, 446.8, 12.4), frames: 40 }),
+    culdesac: () => ({ pos: at(-627.5, 437.5, 1.7), look: at(-650, 419, 2.2), frames: 40 }),
+    culdesac2: () => ({ pos: at(-640.0, 437.0, 1.7), look: at(-622, 432, 1.6), frames: 40 }),
+    tomh: () => ({ pos: at(221, -88, 2.2), look: at(247, -106, 2.8), frames: 50 }),
+    tomh2: () => ({ pos: at(246.5, -94.5, 1.75), look: at(249.6, -101, 1.9), frames: 50 }),
+    pelican: () => ({ pos: at(-738, -872, 1.7), look: at(-712, -860, 2.4), frames: 40 }),
+    phlawn: () => ({ pos: at(-494, 322, 1.8), look: at(-509, 304, 0.6), frames: 40 }),
+    phsite: () => ({ pos: at(-449, 319, 10), look: at(-461, 302, 0.5), frames: 50 }),
+    phwide: () => ({ pos: at(-428, 325, 1.7), look: at(-456, 300, 4.0), frames: 50 }),
+    phwalk: () => ({ pos: at(-445.2, 321.5, 1.6), look: at(-447, 300, 1.2), frames: 50 }),
+    phfront: () => ({ pos: at(-452, 323, 1.7), look: at(-462, 300, 5.5), frames: 50 }),
+    phfront2: () => ({ pos: at(-484, 323, 1.7), look: at(-466, 301, 4.5), frames: 50 }),
+    briefing: () => ({ follow: true, frames: 40 }),
+    camp2: () => ({ pos: at(-472, 606, 2.0), look: at(-515, 612, 1.0), frames: 70 }),
+    trafficbr: () => ({ pos: at(-150, 600, 6.0), look: at(-205, 742, 2.0), frames: 40 }),
+    trafficbr2: () => ({ pos: at(-150, 700, 9.0), look: at(-205, 742, 3.0), frames: 40 }),
+    horde: () => ({ pos: at(128, 600, 2.2), look: at(140, 650, 1.5), frames: 50 }),
+    eyes: () => { player.spawn(-428, 378.5, Math.PI); const zs = [];
+      const iv = setInterval(() => { const M = window.__MS, Lf = window.__LIFE; if (!M || !Lf) return; clearInterval(iv);
+        for (const [x, y] of [[-434.5, 380.2], [-436.5, 377.0], [-439.5, 379.4], [-443, 376.5]]) { const z = M.spawnZombie(x, y); M.zombies.splice(M.zombies.indexOf(z), 1); Object.assign(z.userData, { x, y, zone: 'heavy', speed: 1.5, aggro: 30, biteT: 0, dead: false, wx: 0, wy: 0, wt: 0, ambient: true }); Lf.zombies.push(z); zs.push(z); }
+        Lf.godT = 1e9; const k = setInterval(() => { if ((window.__EYES?.t || 0) > 1.05) { Lf.killZombie(zs[0], 'player', { x: -433.5, y: 384.5 }, 1.6); clearInterval(k); } }, 10); }, 30);
+      return { pos: at(-431.0, 376.6, 1.62), look: at(-436.5, 378.8, 1.55), frames: 44, animate: true }; },
+    horde2: () => ({ pos: at(30, 650, 14.0), look: at(90, 735, 26.0), frames: 50 }),
+    taped: () => ({ pos: at(-588, 532, 2.4), look: at(-600, 546, 0.8), frames: 40 }),
+    drive: () => { const iv = setInterval(() => { if (window.__VEH) { window.__VEH.enter(); window.__VEH.yaw += 0; clearInterval(iv); } }, 30); return { follow: true, frames: 60 }; },
+    drivefp: () => { const iv = setInterval(() => { const v = window.__VEH; if (v) { v.enter(); v.setFp(true); clearInterval(iv); } }, 30); return { follow: true, frames: 60 }; },
+    theatre: () => ({ pos: at(214, 352, 1.7), look: at(244, 372, 5.0), frames: 40 }),
+    broadway: () => ({ pos: at(227.5, 205, 1.8), look: at(229.5, 300, 3.0), frames: 40 }),
+    bwramp: () => ({ pos: at(235.0, 307.5, 1.6), look: at(240.8, 313.0, 0.1), frames: 40 }),
+    bwnews: () => ({ pos: at(243.6, 318.2, 1.6), look: at(240.6, 315.6, 0.7), frames: 40 }),
+    bwwin: () => ({ pos: at(240.6, 345, 1.7), look: at(244.5, 351, 1.4), frames: 40 }),
+    broadway2: () => ({ pos: at(242.0, 321, 1.75), look: at(239.6, 372, 2.4), frames: 40 }),
+    broadway3: () => ({ pos: at(233, 240, 1.7), look: at(212.5, 262, 3.0), frames: 40 }),
+    broadway4: () => ({ pos: at(222, 92, 2.2), look: at(240, 125, 2.6), frames: 40 }),
+    police8th: () => ({ pos: at(212, -62, 1.8), look: at(220, -46, 1.0), frames: 40 }),
+    street: () => ({ pos: at(-300, 60, 1.7), look: at(-294, 82, 1.0), frames: 40 }),
+    bank: () => ({ pos: at(-470, 420, 2.0), look: at(-470, 560, -2), frames: 40 }),
+    lane: () => ({ pos: at(-60, -594, 1.7), look: at(30, -597, 1.2), frames: 40 }),
+    lane2: () => ({ pos: at(-116, -720, 1.7), look: at(-113, -630, 1.2), frames: 40 }),
+    yards: () => ({ pos: at(-100, -560, 14), look: at(-40, -610, 0), frames: 40 }),
     houses2: () => ({ pos: at(-700, -200, 1.7), look: at(-700, -150, 3), frames: 40 }),
     houses: () => ({ pos: at(-640, -320, 1.7), look: at(-600, -336, 3), frames: 40 }),
     tape: () => { const t = S.tapes[0]; return { pos: at(t.x + 4, t.y - 9, 2.0), look: at(t.x, t.y, 1.0) }; },
@@ -331,4 +493,4 @@ function setupShot(name, player, cam, S, ground, PH) {
   const r = (shots[name] || shots.aerial)(); player.sync(0); return r;
 }
 
-main().catch(e => { document.getElementById('load').textContent = 'ERROR: ' + e.message; console.error(e); });
+main().catch(e => { console.error('MAINERR ' + (e && e.stack || e)); const l = document.getElementById('load'); if (l) l.textContent = 'ERROR: ' + e.message; });

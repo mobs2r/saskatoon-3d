@@ -1,0 +1,181 @@
+// GTA-inspired HUD (early-2000s vibe, original layout/art): top-right clock, weapon icon (both slots, active highlighted) with
+// clip-reserve ammo, health + armor bars and a green $00000000 money counter in a clean display font (Questrial, SIL OFL).
+// Bottom-left radar (rotating minimap with waypoint blip), area-name pop-ups on entering a neighbourhood, and the M pause map.
+// Weapon icons: game-icons.net (CC BY 3.0: Lorc, Delapouite, John Colburn, Skoll, Sbed), recoloured white with an outline + drop shadow.
+import { zoneAt, CAMP } from './life.js';
+import { TOM_SITES, tomAt } from './tomhortons.js';
+
+// ---------- weapons + ammo ----------
+const WT = [
+  [/skate/i, 'board', 'skateboard'], [/hockey/i, 'melee', 'hockey'], [/bat\b/i, 'melee', 'baseball-bat'], [/crowbar/i, 'melee', 'crowbar'], [/machete/i, 'melee', 'machete'],
+  [/revolver|magnum/i, 'revolver', 'revolver', 6, 36], [/uzi|smg|mac-?10/i, 'smg', 'uzi', 32, 128], [/lmg|machine/i, 'lmg', 'machine-gun', 100, 200],
+  [/\bAR\b|ak|assault|carbine/i, 'ar', 'ak47', 30, 120], [/rifle|\.30|hunting/i, 'rifle', 'rifle', 5, 30], [/shotgun|sawed/i, 'shotgun', 'sawed-off-shotgun', 2, 24],
+  [/pistol|9mm|glock|\.22/i, 'pistol', 'pistol-gun', 12, 96],
+];
+export function weaponOf(name) { if (!name) return null; for (const [re, key, icon, clip, res] of WT) if (re.test(name)) return { name, key, icon, clip, res }; return { name, key: 'misc', icon: 'pistol-gun', clip: 12, res: 60 }; }
+// the gun you shoot with; with no gun in either slot you fall back on Walt's .22 (bottomless reserve so missions never soft-lock)
+export function weaponInfo(P) {
+  const W = weaponOf(P.weapon()) || { name: "Walt's .22", key: '22', icon: 'pistol-gun', clip: 10, res: Infinity };
+  P.ammo ??= {}; const a = P.ammo[W.key] ??= { clip: W.clip || 0, res: W.res ?? 0 }; return { ...W, ammo: a };
+}
+// called by missions.fire for ranged shots: returns false when it can't fire (reloading / empty)
+export function useRound(P, pop) {
+  const W = weaponInfo(P); if (!W.clip) return true; const a = W.ammo, t = performance.now();
+  if (P.reloadUntil > t) return false;
+  if (a.clip <= 0) { if (a.res > 0) { const n = Math.min(W.clip, a.res); a.res -= n; a.clip = n; P.reloadUntil = t + 1100; pop('Reloading…', '#ffd040'); } else pop('Out of ammo — loot zombies for rounds', '#ff9040'); return false; }
+  a.clip--; return true;
+}
+window.__weaponInfo = weaponInfo;
+
+const AREAS = (S) => {
+  // named segments for nearest-street lookup (bridges first so the deck wins over streets below)
+  const segs = [], add = (n, pts, pri) => { for (let i = 0; i < pts.length - 1; i++) segs.push([n, pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], pri]); };
+  for (const b of S.bridges || []) if (b.n && !/Freeway|Trail|Landing/.test(b.n)) add(b.n.replace(' (1907)', ''), b.pts, 1);
+  for (const r of S.roads || []) if (r.n && r.k !== 'footway' && r.k !== 'path') add(r.n, r.pts, 0);
+  const near = (x, y) => { let best = null, bd = 1e9; for (const [n, ax, ay, bx, by, pri] of segs) { if (Math.abs(ax - x) > 80 && Math.abs(bx - x) > 80) continue; const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy || 1; let t = ((x - ax) * dx + (y - ay) * dy) / L; t = Math.max(0, Math.min(1, t)); const d = Math.hypot(x - ax - dx * t, y - ay - dy * t) - (pri ? 8 : 0); if (d < bd) { bd = d; best = n; } } return bd < 45 ? best : null; };
+  const hood = (x, y) => { for (const [n, polys] of Object.entries(S.hoods || {})) for (const poly of polys) if (inPoly(x, y, poly)) return n; return null; };
+  return (x, y, z = 0) => {
+    if (tomAt(x, y, 25)) return 'Tom Hortons';
+    if (Math.hypot(x + 458, y - 300) < 28) return 'The Penthouse';
+    if (Math.hypot(x + 712, y + 862) < 22) return 'Pelican Market';
+    if (x > -615 && x < -570 && y > 595 && y < 820 && z > 15.2) return 'Kestrel Base — Buckwold Bridge';
+    if (x > -660 && x < -560 && y > 425 && y < 470) return '11th St E Pedestrian Tunnel';
+    if (zoneAt(x, y) === 'camp' && Math.hypot(x + 452, y - 300) > 70) return 'Lane Watch Camp';
+    if (S._bwcx && y > -36 && y < 540 && Math.abs(x - S._bwcx(y)) < 15.5) return 'Broadway';   // on Broadway (not the cross street it happens to be nearest)
+    const n = near(x, y); if (n) return n;
+    return hood(x, y);
+  };
+};
+function inPoly(x, y, P) { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, yi] = P[i], [xj, yj] = P[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; }
+
+const CSS = `
+@font-face{font-family:'Questrial';src:url(fonts/Questrial-Regular.ttf) format('truetype');font-display:block}
+#gta{position:fixed;top:14px;right:18px;z-index:21;display:flex;gap:12px;align-items:flex-start;pointer-events:none;font-family:Questrial,sans-serif;letter-spacing:1px}
+#gta .wep{width:92px;height:92px;border-radius:50%;background:radial-gradient(#3a4048,#14171b 72%);border:3px solid #0a0a0a;box-shadow:0 0 0 2px #8a929c inset;position:relative}
+#gta .wep img.a{position:absolute;left:14px;top:10px;width:64px;height:64px;filter:drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000) drop-shadow(2px 2px 0 rgba(0,0,0,.7))}
+#gta .wep img.b{position:absolute;right:-14px;bottom:-6px;width:34px;height:34px;opacity:.55;background:#14171b;border-radius:50%;border:2px solid #0a0a0a;padding:3px;filter:drop-shadow(0 0 1px #000)}
+#gta .ammo{position:absolute;left:0;right:0;bottom:4px;text-align:center;font-size:15px;color:#fff;-webkit-text-stroke:1px #000;text-shadow:1px 1px 0 #000}
+#gta .col{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+#gta .clock{font-size:34px;line-height:1;color:#f2f2f2;-webkit-text-stroke:1.5px #000;text-shadow:2px 2px 0 #000}
+#gta .bar{width:150px;height:13px;border:2px solid #000;background:#000;position:relative}
+#gta .bar i{position:absolute;inset:0;right:auto}#gta .bar.hp{background:#4a1010}#gta .bar.hp i{background:linear-gradient(#e8383a,#a81c1e)}
+#gta .bar.ar{background:#2a3036}#gta .bar.ar i{background:linear-gradient(#e8eef4,#9aa6b0)}
+#gta .money{font-size:32px;line-height:1;color:#3ec43e;-webkit-text-stroke:1.5px #062006;text-shadow:2px 2px 0 #000}
+#gta .sub{font:bold 12px Questrial,sans-serif;color:#e8e0c8;text-shadow:1px 1px 0 #000}
+#garea{position:fixed;right:30px;bottom:96px;z-index:21;font:48px Questrial,sans-serif;color:#e8e6de;-webkit-text-stroke:2px #000;text-shadow:3px 3px 0 #000;letter-spacing:2px;opacity:0;transition:opacity .6s;pointer-events:none}
+#speedo #spd{font-family:Questrial,sans-serif!important;letter-spacing:2px;-webkit-text-stroke:1.5px #000}#speedo small{font-family:Questrial,sans-serif;font-size:16px!important;-webkit-text-stroke:.6px #000}
+#combo,#mult{font-family:Questrial,sans-serif!important;letter-spacing:2px;-webkit-text-stroke:1px #000}#combo{font-size:26px!important}
+#radar{position:fixed;left:22px;bottom:22px;width:150px;height:150px;border-radius:50%;z-index:20;border:3px solid #0a0a0a;box-shadow:0 0 0 2px #8a929c;pointer-events:none;overflow:hidden}
+#life{left:190px!important;bottom:26px!important}
+#gmap{display:none;position:fixed;inset:0;z-index:60;background:#0b0f14;cursor:grab}#gmap canvas{position:absolute;inset:0}
+#gmap .leg{position:absolute;right:20px;bottom:20px;background:rgba(10,12,14,.85);border:2px solid #000;box-shadow:0 0 0 2px #8a929c;padding:10px 14px;font:14px Questrial,sans-serif;color:#e8e0c8;line-height:1.7}
+#gmap .leg b{display:inline-block;width:14px;height:14px;border:1px solid #000;vertical-align:middle;margin-right:6px}
+#gmap .ttl{position:absolute;left:24px;top:16px;font:44px Questrial,sans-serif;color:#e8e6de;-webkit-text-stroke:2px #000;text-shadow:3px 3px 0 #000;letter-spacing:2px}
+#gmap .hint{position:absolute;left:24px;bottom:18px;font:13px Questrial,sans-serif;color:#c8c0a8}
+body.clean #gta,body.clean #garea,body.clean #radar{display:none!important}
+`;
+
+export function makeGtaHud({ S, player, life, missions, PH, DAY, ui, camera }) {
+  const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
+  const el = document.createElement('div'); el.id = 'gta';
+  el.innerHTML = `<div class="wep"><img class="a"><img class="b"><div class="ammo"></div></div><div class="col"><div class="clock">00:00</div><div class="bar hp"><i></i></div><div class="bar ar"><i></i></div><div class="money">$00000000</div><div class="sub"></div></div>`;
+  document.body.appendChild(el);
+  const area = document.createElement('div'); area.id = 'garea'; document.body.appendChild(area);
+  const $ = (q) => el.querySelector(q), imgA = $('.wep img.a'), imgB = $('.wep img.b');
+  const areaOf = AREAS(S); let lastArea = null, areaT = 0;
+
+  // ---------- pre-rendered map (1 px = 1.5 m) ----------
+  const [rx0, ry0, rx1, ry1] = S.meta.region, MPP = 1.5, MW = Math.ceil((rx1 - rx0) / MPP), MH = Math.ceil((ry1 - ry0) / MPP);
+  const map = document.createElement('canvas'); map.width = MW; map.height = MH; const g = map.getContext('2d');
+  const mx = (x) => (x - rx0) / MPP, my = (y) => (ry1 - y) / MPP;
+  const path = (pts, close) => { g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(mx(p[0]), my(p[1])) : g.moveTo(mx(p[0]), my(p[1]))); if (close) g.closePath(); };
+  g.fillStyle = '#7d8a72'; g.fillRect(0, 0, MW, MH);                                       // land (dormant grass)
+  for (const w of S.water || []) { g.fillStyle = '#2c4a66'; path(w.o, true); g.fill(); for (const h of w.i || []) { g.fillStyle = '#7d8a72'; path(h, true); g.fill(); } }
+  g.lineCap = g.lineJoin = 'round';
+  const rc = { motorway: '#e8c860', trunk: '#e8c860', primary: '#f0e0a0', secondary: '#f0e8c0', footway: '#b8b0a0', path: '#b8b0a0', cycleway: '#b8b0a0', service: '#d8d4cc' };
+  for (const r of S.roads || []) { const foot = /foot|path|cycle|steps/.test(r.k); g.strokeStyle = '#2a2a2a'; g.lineWidth = Math.max(1, (r.w || 6) / MPP + 1.5); if (!foot) { path(r.pts); g.stroke(); } g.strokeStyle = rc[r.k] || '#e8e6e0'; g.lineWidth = Math.max(foot ? 0.8 : 1, (foot ? 2 : r.w || 6) / MPP); path(r.pts); g.stroke(); }
+  for (const b of S.bridges || []) { g.strokeStyle = '#1a1a1a'; g.lineWidth = (b.w || 10) / MPP + 2; path(b.pts); g.stroke(); g.strokeStyle = '#c8c4bc'; g.lineWidth = (b.w || 10) / MPP; path(b.pts); g.stroke(); }
+  g.fillStyle = '#5a5650'; for (const b of S.buildings || []) { if (!b.f) continue; path(b.f, true); g.fill(); }
+  // zombie-density tint inside the playable area, grey hatch outside it (un-mapped)
+  const pw = S.play?.walls?.[0];
+  if (pw) { g.save(); path(pw, true); g.clip(); const ZC = { camp: 'rgba(80,220,90,0.22)', sparse: 'rgba(240,200,60,0.16)', heavy: 'rgba(230,50,40,0.20)' };
+    for (let x = rx0; x < rx1; x += 24) for (let y = ry0; y < ry1; y += 24) { g.fillStyle = ZC[zoneAt(x + 12, y + 12)]; g.fillRect(mx(x), my(y + 24), 24 / MPP + 0.5, 24 / MPP + 0.5); }
+    g.restore(); g.save(); g.beginPath(); g.rect(0, 0, MW, MH); pw.forEach((p, i) => i ? g.lineTo(mx(p[0]), my(p[1])) : g.moveTo(mx(p[0]), my(p[1]))); g.closePath(); g.fillStyle = 'rgba(40,42,46,0.72)'; g.fill('evenodd');
+    g.strokeStyle = 'rgba(255,255,255,0.05)'; g.lineWidth = 6; for (let k = -MH; k < MW; k += 26) { g.beginPath(); g.moveTo(k, 0); g.lineTo(k + MH, MH); g.stroke(); } g.restore(); }
+  g.font = 'bold 22px Questrial,sans-serif'; g.textAlign = 'center'; g.fillStyle = 'rgba(255,255,255,0.75)'; g.strokeStyle = '#000'; g.lineWidth = 3;
+  for (const [n, polys] of Object.entries(S.hoods || {})) { const P = polys[0]; let cx = 0, cy = 0; P.forEach(p => { cx += p[0]; cy += p[1]; }); cx /= P.length; cy /= P.length; g.strokeText(n.toUpperCase(), mx(cx), my(cy)); g.fillText(n.toUpperCase(), mx(cx), my(cy)); }
+
+  // ---------- points of interest ----------
+  const pois = () => {
+    const L = [];
+    for (const m of missions?.markers || []) { const d = m.userData.def; if (d && m.visible !== false) L.push({ x: d.start[0], y: d.start[1], c: '#f0c020', t: 'M', n: d.title }); }
+    for (const n of life?.npcs || []) if (n.userData.role === 'vendor') L.push({ x: n.userData.x, y: n.userData.y, c: '#4aa0ff', t: '$', n: n.userData.vendor?.sign });
+    for (const s of TOM_SITES) L.push({ x: s.x, y: s.y, c: '#c8102e', t: 'T', n: 'Tom Hortons' });
+    L.push({ x: -713, y: -862, c: '#8cc4ec', t: 'M', n: 'Pelican Market' });
+    if (PH?.entrance) L.push({ x: PH.entrance.x, y: PH.entrance.y, c: '#e8e6de', t: 'P', n: 'The Penthouse' });
+    L.push({ x: (CAMP.x0 + CAMP.x1) / 2, y: (CAMP.y0 + CAMP.y1) / 2, c: '#50dc5a', t: 'C', n: 'Lane Watch Camp' });
+    return L;
+  };
+  const api = { waypoint: null, open: false };
+  const blip = (c2, x, y, col, t, r = 9) => { c2.fillStyle = '#000'; c2.beginPath(); c2.arc(x, y, r + 2, 0, 7); c2.fill(); c2.fillStyle = col; c2.beginPath(); c2.arc(x, y, r, 0, 7); c2.fill(); c2.fillStyle = '#000'; c2.font = `bold ${r * 1.4}px Questrial,sans-serif`; c2.textAlign = 'center'; c2.textBaseline = 'middle'; c2.fillText(t, x, y + 1); };
+  const arrow = (c2, x, y, ang, s = 10, col = '#fff') => { c2.save(); c2.translate(x, y); c2.rotate(ang); c2.fillStyle = col; c2.strokeStyle = '#000'; c2.lineWidth = 2; c2.beginPath(); c2.moveTo(s, 0); c2.lineTo(-s * 0.7, s * 0.65); c2.lineTo(-s * 0.35, 0); c2.lineTo(-s * 0.7, -s * 0.65); c2.closePath(); c2.fill(); c2.stroke(); c2.restore(); };
+
+  // ---------- radar (bottom-left) ----------
+  const radar = document.createElement('canvas'); radar.id = 'radar'; radar.width = radar.height = 150; document.body.appendChild(radar); const rg = radar.getContext('2d');
+  function drawRadar(camYaw) {
+    const P = player.p, R = 75, sc = 1 / MPP * 0.75; rg.save(); rg.clearRect(0, 0, 150, 150); rg.beginPath(); rg.arc(R, R, R, 0, 7); rg.clip();
+    rg.fillStyle = '#2a2e30'; rg.fillRect(0, 0, 150, 150);
+    rg.translate(R, R); rg.rotate(camYaw - Math.PI / 2); rg.scale(sc, sc); rg.drawImage(map, -mx(P.x), -my(P.y)); rg.restore();
+    const toR = (x, y) => { const dx = (x - P.x) / MPP * 0.75, dy = -(y - P.y) / MPP * 0.75, a = camYaw - Math.PI / 2, c = Math.cos(a), s = Math.sin(a); return [R + dx * c - dy * s, R + dx * s + dy * c]; };
+    const edge = (q) => { const dx = q[0] - R, dy = q[1] - R, d = Math.hypot(dx, dy); return d > R - 10 ? [R + dx / d * (R - 10), R + dy / d * (R - 10)] : q; };
+    for (const p of pois()) { const q = toR(p.x, p.y), dd = Math.hypot(q[0] - R, q[1] - R); if (dd < R - 6 || p.t === 'M' || p.t === 'T') { const e = edge(q); blip(rg, e[0], e[1], p.c, p.t, 6); } }
+    if (api.waypoint) { const e = edge(toR(api.waypoint.x, api.waypoint.y)); rg.fillStyle = '#ff40c0'; rg.strokeStyle = '#000'; rg.lineWidth = 2; rg.beginPath(); rg.moveTo(e[0], e[1] - 8); rg.lineTo(e[0] + 7, e[1]); rg.lineTo(e[0], e[1] + 8); rg.lineTo(e[0] - 7, e[1]); rg.closePath(); rg.fill(); rg.stroke();
+      if (Math.hypot(api.waypoint.x - P.x, api.waypoint.y - P.y) < 8) { api.waypoint = null; } }
+    arrow(rg, R, R, -(player.yaw - camYaw) - Math.PI / 2, 8);
+    rg.fillStyle = '#fff'; rg.font = 'bold 14px Questrial,sans-serif'; rg.textAlign = 'center'; const n = toR(P.x, P.y + 1e4), ne = edge(n); rg.strokeStyle = '#000'; rg.lineWidth = 3; rg.strokeText('N', ne[0], ne[1] + 5); rg.fillText('N', ne[0], ne[1] + 5);
+  }
+
+  // ---------- full-screen map (M) ----------
+  const gm = document.createElement('div'); gm.id = 'gmap'; gm.innerHTML = `<canvas></canvas><div class="ttl">SPOOFATOON</div><div class="leg">
+    <div><b style="background:#fff;border-radius:50%"></b>You</div><div><b style="background:#f0c020;border-radius:50%"></b>Mission</div><div><b style="background:#4aa0ff;border-radius:50%"></b>Vendor</div>
+    <div><b style="background:#c8102e;border-radius:50%"></b>Tom Hortons</div><div><b style="background:#e8e6de;border-radius:50%"></b>The Penthouse</div><div><b style="background:#50dc5a;border-radius:50%"></b>Survivor camp</div>
+    <div><b style="background:#ff40c0"></b>Waypoint</div><div><b style="background:rgba(80,220,90,.5)"></b>Safe zone</div><div><b style="background:rgba(240,200,60,.5)"></b>Sparse dead</div><div><b style="background:rgba(230,50,40,.55)"></b>Heavy dead</div><div><b style="background:#3a3c40"></b>Not mapped yet</div></div>
+    <div class="hint">wheel zoom · drag pan · click set/clear waypoint · M / Esc close</div>`;
+  document.body.appendChild(gm); const mc = gm.querySelector('canvas'), mg = mc.getContext('2d');
+  const view = { cx: 0, cy: 0, z: 1 };
+  const toS = (x, y) => [mc.width / 2 + (mx(x) - view.cx) * view.z, mc.height / 2 + (my(y) - view.cy) * view.z];
+  const toW = (sx, sy) => { const px = (sx - mc.width / 2) / view.z + view.cx, py = (sy - mc.height / 2) / view.z + view.cy; return [px * MPP + rx0, ry1 - py * MPP]; };
+  function drawMap() {
+    mc.width = innerWidth; mc.height = innerHeight; mg.imageSmoothingEnabled = view.z < 2; mg.fillStyle = '#0b0f14'; mg.fillRect(0, 0, mc.width, mc.height);
+    mg.save(); mg.translate(mc.width / 2, mc.height / 2); mg.scale(view.z, view.z); mg.translate(-view.cx, -view.cy); mg.drawImage(map, 0, 0); mg.restore();
+    for (const p of pois()) { const [sx, sy] = toS(p.x, p.y); blip(mg, sx, sy, p.c, p.t, 10); }
+    if (api.waypoint) { const [sx, sy] = toS(api.waypoint.x, api.waypoint.y); mg.fillStyle = '#ff40c0'; mg.strokeStyle = '#000'; mg.lineWidth = 2; mg.beginPath(); mg.moveTo(sx, sy - 12); mg.lineTo(sx + 10, sy); mg.lineTo(sx, sy + 12); mg.lineTo(sx - 10, sy); mg.closePath(); mg.fill(); mg.stroke(); }
+    const [px, py] = toS(player.p.x, player.p.y); arrow(mg, px, py, -player.yaw, 13);
+  }
+  let drag = null, moved = false;
+  gm.addEventListener('wheel', (e) => { e.preventDefault(); const [wx, wy] = toW(e.clientX, e.clientY); view.z = Math.min(8, Math.max(0.35, view.z * (e.deltaY < 0 ? 1.2 : 1 / 1.2))); const [sx, sy] = toS(wx, wy); view.cx += (sx - e.clientX) / view.z; view.cy += (sy - e.clientY) / view.z; drawMap(); }, { passive: false });
+  gm.addEventListener('mousedown', (e) => { drag = [e.clientX, e.clientY]; moved = false; gm.style.cursor = 'grabbing'; });
+  addEventListener('mousemove', (e) => { if (!drag || !api.open) return; const dx = e.clientX - drag[0], dy = e.clientY - drag[1]; if (Math.abs(dx) + Math.abs(dy) > 3) moved = true; view.cx -= dx / view.z; view.cy -= dy / view.z; drag = [e.clientX, e.clientY]; drawMap(); });
+  addEventListener('mouseup', (e) => { if (!drag) return; drag = null; gm.style.cursor = 'grab'; if (!moved && api.open) { const [wx, wy] = toW(e.clientX, e.clientY); const w = api.waypoint; api.waypoint = w && Math.hypot(w.x - wx, w.y - wy) < 12 / view.z * MPP * 1.5 ? null : { x: wx, y: wy }; drawMap(); } });
+  api.toggle = (on = !api.open) => {
+    api.open = on; gm.style.display = on ? 'block' : 'none'; ui.paused = on; player.paused = on;
+    if (on) { for (const k of [...player.keys]) player.keyUp(k); if (document.pointerLockElement) document.exitPointerLock(); view.cx = mx(player.p.x); view.cy = my(player.p.y); view.z = 1.6; drawMap(); }
+  };
+
+  api.update = (dt, camYaw) => {
+    const P = player, SV = missions?.S || {}, W = weaponInfo(P);
+    $('.clock').textContent = DAY ? DAY.clock() : '';
+    const act = P.loadout[P.activeSlot], oth = P.loadout[P.activeSlot === 'primary' ? 'secondary' : 'primary'];
+    const ia = (weaponOf(act) || { icon: 'skateboard' }).icon, ib = oth ? weaponOf(oth).icon : null;
+    if (imgA.dataset.i !== ia) { imgA.src = `icons/${ia}.svg`; imgA.dataset.i = ia; }
+    if ((imgB.dataset.i || '') !== (ib || '')) { imgB.dataset.i = ib || ''; imgB.style.display = ib ? 'block' : 'none'; if (ib) imgB.src = `icons/${ib}.svg`; }
+    const actW = weaponOf(act); const INF = '<span style="font-family:Questrial,Arial;font-weight:bold">∞</span>'; $('.ammo').innerHTML = actW && actW.clip ? `${W.ammo.clip}-${W.ammo.res === Infinity ? INF : W.ammo.res}` : (!act || /skate/i.test(act || '') ? (oth ? '' : `${W.ammo.clip}-${INF}`) : '');
+    $('.bar.hp i').style.width = Math.max(0, life ? life.hp : 100) + '%'; $('.bar.ar i').style.width = Math.max(0, life ? life.armor : 0) + '%'; $('.bar.ar').style.visibility = life && life.armor > 0 ? 'visible' : 'hidden';
+    $('.money').textContent = '$' + String(Math.max(0, Math.floor(SV.cash || 0))).padStart(8, '0');
+    $('.sub').textContent = DAY && DAY.n > 0.5 ? 'NIGHT — the dead are faster' : '';
+    const cp = camera && camera.position, far = cp && Math.hypot(cp.x - P.p.x, -cp.z - P.p.y) > 30;   // free/cine/shot cameras name where the camera is
+    const a = far ? areaOf(cp.x, -cp.z, cp.y) : areaOf(P.p.x, P.p.y, P.z); if (a && a !== lastArea) { lastArea = a; area.textContent = a; area.style.opacity = 1; areaT = 3.2; } if (areaT > 0 && (areaT -= dt) <= 0) area.style.opacity = 0;
+    drawRadar(camYaw);
+  };
+  return api;
+}

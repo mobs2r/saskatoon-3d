@@ -101,7 +101,7 @@ function hull(pts) {
   for (const q of p.slice().reverse()) { while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
   return lo.slice(0, -1).concat(up.slice(0, -1));
 }
-function obb(ring) {
+export function obb(ring) {
   const h = hull(ring); let best = null;
   for (let i = 0; i < h.length; i++) {
     const a = h[i], b = h[(i + 1) % h.length]; let ux = b[0] - a[0], uy = b[1] - a[1]; const L = Math.hypot(ux, uy); if (L < 1e-6) continue; ux /= L; uy /= L;
@@ -216,6 +216,35 @@ export function buildRoads(S, ground, T) {
     const g = ['footway', 'steps', 'pedestrian'].includes(r.k) ? conc : (['service', 'alley', 'path', 'cycleway', 'track'].includes(r.k) ? old : asph);
     strip(g, r.pts, r.w, ground, off, g === asph ? 4 : 3);
   }
+  // lane markings (painted, worn): yellow centre lines on two-way roads, white lane dashes, edge lines on freeways
+  const mk = new Geo(false, true), YEL = new THREE.Color(0.78, 0.62, 0.18), WHT = new THREE.Color(0.82, 0.82, 0.78);
+  const line = (pts, o, wd, col, dash, off) => {
+    let s0 = 0;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.5) continue;
+      const ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L, nx = -uy, ny = ux, n = Math.ceil(L / 1.5);
+      for (let k = 0; k < n; k++) {
+        const t0 = k / n * L, t1 = (k + 1) / n * L, sm = s0 + (t0 + t1) / 2;
+        if (dash && (sm % dash[1]) > dash[0]) continue;
+        if (S._bwskip) { const tm = (t0 + t1) / 2; if (S._bwskip(a[0] + ux * tm + nx * o, a[1] + uy * tm + ny * o)) continue; }   // Broadway paints its own markings
+        const P = (t, side) => { const x = a[0] + ux * t + nx * (o + side * wd / 2), y = a[1] + uy * t + ny * (o + side * wd / 2); return V(x, y, ground.at(x, y) + off + 0.025); };
+        mk.quad(P(t0, -1), P(t1, -1), P(t1, 1), P(t0, 1), [0, 0, 1, 0, 1, 1, 0, 1], 0, col);
+      }
+      s0 += L;
+    }
+  };
+  for (const r of S.roads) {
+    if (!r.lanes || r.tu || r.br || r.pts.length < 2) continue;
+    const off = roadOffset(r.k), pts = r.pts, n = r.lanes, hw = r.w / 2, oneway = r.k === 'motorway' && !r.div;
+    if (oneway) { const lw = r.w / n; for (let i = 1; i < n; i++) line(pts, hw - i * lw, 0.12, WHT, [3, 12], off); line(pts, hw - 0.4, 0.12, YEL, null, off); line(pts, -hw + 0.4, 0.15, WHT, null, off); }
+    else {
+      line(pts, 0.12, 0.1, YEL, null, off); line(pts, -0.12, 0.1, YEL, null, off);
+      const per = Math.floor(n / 2), lw = (hw - (r.div ? 0.6 : 0)) / Math.max(1, per);
+      for (let i = 1; i < per; i++) for (const sg of [-1, 1]) line(pts, sg * i * lw, 0.12, WHT, [3, 12], off);
+      if (r.k === 'motorway' || r.div) for (const sg of [-1, 1]) line(pts, sg * (hw - 0.4), 0.15, WHT, null, off);
+    }
+  }
+  let mkMesh = null; { const g = mk.build(); if (g) { mkMesh = new THREE.Mesh(g, psxMaterial({ vertexColors: true })); mkMesh.material.polygonOffset = true; mkMesh.material.polygonOffsetFactor = -3; mkMesh.material.polygonOffsetUnits = -3; mkMesh.frustumCulled = false; } }
   // curbs (grindable, real road edges) + stair handrails rendered as geometry
   const rails = new Geo();
   for (const [kind, pts] of S.grind) {
@@ -238,6 +267,7 @@ export function buildRoads(S, ground, T) {
   const grp = new THREE.Group();
   const add = (geo, map, tint) => { const g = geo.build(); if (!g) return; const m = new THREE.Mesh(g, psxMaterial({ map, tint, persp: true })); m.frustumCulled = false; grp.add(m); };
   add(asph, T.asphalt); add(old, T.asphalt_old); add(conc, T.concrete); add(curbs, T.concrete, 0xdedad2); add(rails, T.steel, 0x9aa0a4);
+  if (mkMesh) grp.add(mkMesh);
   return grp;
 }
 
@@ -247,10 +277,40 @@ export function buildBridges(S, ground, T, colliders, walkable) {
   const Pts = b => b.pts.map(p => ({ x: p[0], y: p[1], z: p[2] }));
   for (const b of S.bridges) {
     const pts = Pts(b); if (pts.length < 2) continue;
-    const truss = b.k === 'truss1907'; const w = truss ? 8.0 : (b.w + (b.k === 'foot' ? 0.6 : 1.4));
+    const truss = b.k === 'truss1907';
+    // Outbreak state: the 1907 Traffic Bridge's centre pier has failed — the two middle spans have dropped into the river in a V,
+    // torn free at the outer piers. End spans stand, their lights still on. (Not crossable.)
+    let cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+    const BL = cum[cum.length - 1], c0 = BL / 4, c1 = BL * 3 / 4, cm = BL / 2;
+    const fallen = d => truss && d > c0 && d < c1, torn = d => truss && ((d > c0 - 0.5 && d < c0 + 3.5) || (d > c1 - 3.5 && d < c1 + 0.5));
+    let zc = 0; if (truss) { let i = 1; while (i < cum.length - 1 && cum[i] < cm) i++; zc = pts[i].z; }
+    const dropAt = d => fallen(d) ? -(1.2 + (zc + 1.6 - 1.2) * (1 - Math.abs(d - cm) / (cm - c0))) : 0;
+    if (truss) {   // densify so the V shape bends at the centre, then apply the drop
+      const dense = []; for (let i = 0; i < pts.length - 1; i++) { const a = pts[i], c = pts[i + 1], n = Math.max(1, Math.ceil((cum[i + 1] - cum[i]) / 4)); for (let k = 0; k < n; k++) { const t = k / n; dense.push({ x: a.x + (c.x - a.x) * t, y: a.y + (c.y - a.y) * t, z: a.z + (c.z - a.z) * t }); } }
+      dense.push(pts[pts.length - 1]); pts.length = 0; pts.push(...dense);
+      cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+      for (let i = 0; i < pts.length; i++) pts[i].z += dropAt(cum[i]);
+      // barricade + BRIDGE OUT at the south (Victoria Ave) end
+      const a0 = pts[0], a1 = pts[3], ang = Math.atan2(a1.y - a0.y, a1.x - a0.x), bx = a0.x + Math.cos(ang) * 6, by = a0.y + Math.sin(ang) * 6;
+      conc.box(bx, a0.z + 0.45, -by, 0.6, 0.9, 7.6, ang, undefined, 0.5); colliders?.addBox(bx, by, 0.6, 7.8, ang, { zTop: a0.z + 2.2, kind: 'wall' });
+      b.__collapsed = { bx, by, z: a0.z, ang };
+    } const w = truss ? 8.0 : (b.w + (b.k === 'foot' ? 0.6 : 1.4));
     const thick = truss ? 0.7 : (b.k === 'foot' ? 0.6 : 1.5);
+    // abutments: where a deck end meets the bank above lower ground (e.g. Buckwold over Sask Cres E), a concrete abutment wall
+    // + wing walls drop from the deck to the grade below, so the deck never floats.
+    for (const [e, n] of [[0, 1], [pts.length - 1, pts.length - 2]]) {
+      const A = pts[e], B = pts[n], L = Math.hypot(B.x - A.x, B.y - A.y) || 1, dx = (B.x - A.x) / L, dy = (B.y - A.y) / L;
+      const gEnd = ground.at(A.x, A.y); if (gEnd < 1) continue;
+      let gLow = 1e9; for (const d of [3, 5, 7, 9]) gLow = Math.min(gLow, ground.at(A.x + dx * d, A.y + dy * d));
+      if (A.z - gLow < 1.5) continue;
+      const ax = A.x + dx * 1.2, ay = A.y + dy * 1.2, top = A.z - 0.2, bot = gLow - 0.6, ang = Math.atan2(dy, dx);
+      conc.box(ax, (top + bot) / 2, -ay, 1.4, top - bot, w + 1.2, ang, undefined, 0.25);
+      for (const sg of [-1, 1]) { const wx = ax - dy * sg * (w / 2 + 0.6) - dx * 2.5, wy = ay + dx * sg * (w / 2 + 0.6) - dy * 2.5; conc.box(wx, (top + bot) / 2 - 0.5, -wy, 5, top - bot - 1, 0.6, ang, undefined, 0.25); }
+      colliders.addBox(ax, ay, 1.4, w + 1.2, ang, { zTop: top, kind: 'wall' });
+    }
     // deck slab + parapets
     for (let i = 0; i < pts.length - 1; i++) {
+      if (torn((cum[i] + cum[i + 1]) / 2)) continue;
       const a = pts[i], c = pts[i + 1]; const dx = c.x - a.x, dy = c.y - a.y, L = Math.hypot(dx, dy) || 1, nx = -dy / L * w / 2, ny = dx / L * w / 2;
       const al = V(a.x + nx, a.y + ny, a.z), ar = V(a.x - nx, a.y - ny, a.z), cl = V(c.x + nx, c.y + ny, c.z), cr = V(c.x - nx, c.y - ny, c.z);
       asph.quad(ar, cr, cl, al, [w / 4, 0, w / 4, L / 4, 0, L / 4, 0, 0]);
@@ -271,6 +331,8 @@ export function buildBridges(S, ground, T, colliders, walkable) {
     // piers
     const ang0 = i => Math.atan2(pts[Math.min(i + 1, pts.length - 1)].y - pts[Math.max(i - 1, 0)].y, pts[Math.min(i + 1, pts.length - 1)].x - pts[Math.max(i - 1, 0)].x);
     for (const [px, py, gz, dz, ang] of b.piers) {
+      if (truss) { let bi = 0; for (let i = 1; i < pts.length; i++) if (Math.hypot(pts[i].x - px, pts[i].y - py) < Math.hypot(pts[bi].x - px, pts[bi].y - py)) bi = i;
+        if (Math.abs(cum[bi] - cm) < 8) { conc.box(px, gz + 0.4, -py, 4.5, 2.2, w + 3, ang * Math.PI / 180 + 0.3, undefined, 1 / 3); continue; } }   // failed centre pier: a broken stump
       const a = ang * Math.PI / 180, bot = gz - 1, topz = dz - thick; const hgt = topz - bot; if (hgt < 0.5) continue;
       if (truss) {
         conc.box(px, bot + hgt / 2, -py, 3.2, hgt, w + 4, a, undefined, 1 / 3);
@@ -293,7 +355,7 @@ export function buildBridges(S, ground, T, colliders, walkable) {
     if (truss) {
       const tot = []; let s = 0; tot.push(0);
       for (let i = 1; i < pts.length; i++) { s += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y); tot.push(s); }
-      const L = s, at = d => { let i = 1; while (i < tot.length - 1 && tot[i] < d) i++; const t = (d - tot[i - 1]) / ((tot[i] - tot[i - 1]) || 1), a = pts[i - 1], c = pts[i]; return { x: a.x + (c.x - a.x) * t, y: a.y + (c.y - a.y) * t, z: a.z + (c.z - a.z) * t, dx: c.x - a.x, dy: c.y - a.y }; };
+      const L = s, at = d => { let i = 1; while (i < tot.length - 1 && tot[i] < d) i++; const t = (d - tot[i - 1]) / ((tot[i] - tot[i - 1]) || 1), a = pts[i - 1], c = pts[i]; const zz0 = a.z - dropAt(tot[i - 1]), zz1 = c.z - dropAt(tot[i]); return { x: a.x + (c.x - a.x) * t, y: a.y + (c.y - a.y) * t, z: zz0 + (zz1 - zz0) * t + dropAt(d), dx: c.x - a.x, dy: c.y - a.y }; };
       const spans = 4, panels = 8;
       for (let sp = 0; sp < spans; sp++) {
         const s0 = L * sp / spans + 1.5, s1 = L * (sp + 1) / spans - 1.5;
@@ -309,13 +371,13 @@ export function buildBridges(S, ground, T, colliders, walkable) {
           steel.beam(node(0, false), node(1, true), 0.45); steel.beam(node(panels, false), node(panels - 1, true), 0.45);
           steel.beam(node(panels, false), node(panels, true), 0.25);
           // summer-2007 decorative programmable LED strands along each arch (top chord); colour stored = (position along span, span, side)
-          for (let k = 1; k < panels - 1; k++) { const c = new THREE.Color(k / panels, sp / spans, side > 0 ? 1 : 0); led.beam(node(k, true).add(new THREE.Vector3(0, 0.28, 0)), node(k + 1, true).add(new THREE.Vector3(0, 0.28, 0)), 0.12, c); }
+          if (sp === 0 || sp === spans - 1) for (let k = 1; k < panels - 1; k++) { const c = new THREE.Color(k / panels, sp / spans, side > 0 ? 1 : 0); led.beam(node(k, true).add(new THREE.Vector3(0, 0.28, 0)), node(k + 1, true).add(new THREE.Vector3(0, 0.28, 0)), 0.12, c); }
         }
         // deck lamp posts lining both sides (period lamp standards)
         for (let k = 0; k <= 3; k++) for (const side of [-1, 1]) {
           const d = s0 + (s1 - s0) * (k + 0.5) / 4, p = at(d), l = Math.hypot(p.dx, p.dy) || 1, ox = -p.dy / l * side * (w / 2 - 0.4), oy = p.dx / l * side * (w / 2 - 0.4);
           steel.beam(V(p.x + ox, p.y + oy, p.z), V(p.x + ox, p.y + oy, p.z + 4.2), 0.14);
-          lampHeads.box(p.x + ox, p.z + 4.35, -(p.y + oy), 0.42, 0.5, 0.42, 0, new THREE.Color(1, 0.85, 0.55));
+          if (sp === 0 || sp === spans - 1) lampHeads.box(p.x + ox, p.z + 4.35, -(p.y + oy), 0.42, 0.5, 0.42, 0, new THREE.Color(1, 0.85, 0.55)); else steel.box(p.x + ox, p.z + 4.35, -(p.y + oy), 0.42, 0.5, 0.42, 0);
         }
         // top lateral struts between the two trusses
         for (let k = 1; k < panels; k++) {
@@ -336,28 +398,55 @@ export function buildBridges(S, ground, T, colliders, walkable) {
 }
 
 // ---------- trees: bare autumn cards + trunks (instanced) ----------
-const SPECIES = { elm: { w: 15, h: 17, tr: 0.32 }, ash: { w: 11, h: 13, tr: 0.25 }, poplar: { w: 9, h: 19, tr: 0.3 }, shrub: { w: 3.5, h: 3.2, tr: 0.06 }, spruce: { w: 6.5, h: 14, tr: 0.2 } };
-export function buildTrees(S, T, colliders, playBox) {
+const SPECIES = { elm: { w: 15, h: 17, tr: 0.34 }, ash: { w: 11, h: 13, tr: 0.26 }, poplar: { w: 9, h: 19, tr: 0.3 }, shrub: { w: 3.5, h: 3.2, tr: 0.06 }, spruce: { w: 6.5, h: 14, tr: 0.2 } };
+// Late-November trees: bare procedural elm/ash/poplar/shrub (tools/make_bare_trees.py) as real 3D branches near the camera,
+// crossed billboards of the same trees (rendered with full twigs + a few lingering leaves) further out. Spruce: billboards.
+export function buildTrees(S, T, colliders, playBox, protos = null, cards = {}) {
   const grp = new THREE.Group(); const byS = {};
   for (const t of S.trees) (byS[t[3]] ||= []).push(t);
-  const trunkGeo = new THREE.CylinderGeometry(0.6, 1, 1, 5, 1, true).translate(0, 0.5, 0);
-  const trunkMat = psxMaterial({ map: T.bark });
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
+  const lod = { cell: 40, grid: new Map(), near: [], bb: {} };
+  const barkMat = psxMaterial({ map: T.bark_dead || T.bark, tint: 0x8a8278, side: THREE.DoubleSide });
   for (const [sp, list] of Object.entries(byS)) {
-    const D = SPECIES[sp] || SPECIES.ash;
+    const D = SPECIES[sp] || SPECIES.ash, C = cards[sp];
+    const cw = C || D.w, ch = C || D.h;
     const planes = [];
-    for (let k = 0; k < 3; k++) { const p = new THREE.PlaneGeometry(D.w, D.h).translate(0, D.h / 2, 0).rotateY(k * Math.PI / 3); planes.push(p); }
+    for (let k = 0; k < 2; k++) planes.push(new THREE.PlaneGeometry(cw, ch).translate(0, ch / 2 - (C ? 0.05 : 0), 0).rotateY(k * Math.PI / 2 + 0.3));
     const card = mergeGeometries(planes);
-    const mat = psxMaterial({ map: T['tree_' + sp], alphaTest: 0.5, side: THREE.DoubleSide, foliage: true });
-    const im = new THREE.InstancedMesh(card, mat, list.length), tm = new THREE.InstancedMesh(trunkGeo, trunkMat, list.length);
-    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
+    const mat = psxMaterial({ map: T['tree_' + sp], alphaTest: 0.35, side: THREE.DoubleSide, foliage: true });
+    const im = new THREE.InstancedMesh(card, mat, list.length);
+    const mats = [];
     list.forEach((t, i) => {
       const s = t[4]; q.setFromEuler(e.set(0, t[5] * Math.PI / 180, 0));
-      m4.compose(V(t[0], t[1], t[2] - 0.1), q, new THREE.Vector3(s, s, s)); im.setMatrixAt(i, m4);
-      m4.compose(V(t[0], t[1], t[2] - 0.2), q, new THREE.Vector3(D.tr * s, D.h * 0.32 * s, D.tr * s)); tm.setMatrixAt(i, m4);
+      m4.compose(V(t[0], t[1], t[2] - 0.1), q, new THREE.Vector3(s, s, s)); im.setMatrixAt(i, m4); mats.push(m4.clone());
       if (D.tr > 0.1 && playBox(t[0], t[1])) colliders.addCircle(t[0], t[1], D.tr * s + 0.1);
+      if (protos && protos[sp]) { const k = lod.grid, key = Math.floor(t[0] / lod.cell) * 100003 + Math.floor(t[1] / lod.cell); (k.get(key) || k.set(key, []).get(key)).push({ sp, i, t, v: t[5] % protos[sp].length }); }
     });
-    im.frustumCulled = tm.frustumCulled = false; grp.add(im); if (sp !== 'shrub' && sp !== 'spruce') grp.add(tm);
+    im.frustumCulled = false; grp.add(im); lod.bb[sp] = { im, mats };
+    if (sp !== 'spruce' && !(protos && protos[sp])) { // fallback trunk
+      const tm = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.6, 1, 1, 5, 1, true).translate(0, 0.5, 0), barkMat, list.length);
+      list.forEach((t, i) => { const s = t[4]; m4.compose(V(t[0], t[1], t[2] - 0.2), q.identity(), new THREE.Vector3(D.tr * s, D.h * 0.32 * s, D.tr * s)); tm.setMatrixAt(i, m4); }); tm.frustumCulled = false; grp.add(tm);
+    }
   }
+  // near pools
+  const CAP = 160; lod.pool = {};
+  if (protos) for (const sp in protos) protos[sp].forEach((geo, v) => { const m = new THREE.InstancedMesh(geo, barkMat, CAP); m.count = 0; m.frustumCulled = false; grp.add(m); lod.pool[sp + v] = m; });
+  lod.R = 62; lod.last = null;
+  grp.userData.update = (cx, cy) => {
+    if (!protos) return;
+    if (lod.last && Math.hypot(cx - lod.last[0], cy - lod.last[1]) < 4) return; lod.last = [cx, cy];
+    for (const n of lod.near) { const B = lod.bb[n.sp]; B.im.setMatrixAt(n.i, B.mats[n.i]); B.im.instanceMatrix.needsUpdate = true; }
+    lod.near = []; const cnt = {};
+    for (const k in lod.pool) lod.pool[k].count = 0;
+    const r = Math.ceil(lod.R / lod.cell), ci = Math.floor(cx / lod.cell), cj = Math.floor(cy / lod.cell);
+    for (let i = ci - r; i <= ci + r; i++) for (let j = cj - r; j <= cj + r; j++) for (const n of lod.grid.get(i * 100003 + j) || []) {
+      const d = Math.hypot(n.t[0] - cx, n.t[1] - cy); if (d > lod.R) continue;
+      const pk = n.sp + n.v, pm = lod.pool[pk]; if (!pm || pm.count >= CAP) continue;
+      const s = n.t[4]; q.setFromEuler(e.set(0, n.t[5] * Math.PI / 180, 0)); m4.compose(V(n.t[0], n.t[1], n.t[2] - 0.15), q, new THREE.Vector3(s, s, s));
+      pm.setMatrixAt(pm.count++, m4); pm.instanceMatrix.needsUpdate = true;
+      const B = lod.bb[n.sp]; B.im.setMatrixAt(n.i, ZERO); B.im.instanceMatrix.needsUpdate = true; lod.near.push(n);
+    }
+  };
   return grp;
 }
 
@@ -398,6 +487,7 @@ export function buildProps(S, ground, T, colliders, carProto) {
   for (const t of S.tapes) {   // caution tape across the Buckwold walkway entrance
     const a = t.a * Math.PI / 180, cx = Math.cos(a + Math.PI / 2), cy = Math.sin(a + Math.PI / 2), hw = t.w / 2;
     const p0 = [t.x - cx * hw, t.y - cy * hw], p1 = [t.x + cx * hw, t.y + cy * hw];
+    colliders?.addSeg(p0, p1, { zTop: ground.at(t.x, t.y) + 1.15, kind: 'fence', thin: true });
     for (const p of [p0, p1, [t.x, t.y]]) { const z = ground.at(p[0], p[1]); metal.beam(V(p[0], p[1], z), V(p[0], p[1], z + 1.1), 0.07, orange); metal.box(p[0], z + 0.15, -p[1], 0.35, 0.3, 0.35, 0, orange); }
     for (const hgt of [0.55, 1.0]) {
       const z0 = ground.at(...p0) + hgt, z1 = ground.at(...p1) + hgt, zm = (z0 + z1) / 2 - 0.08, m = [t.x, t.y];
@@ -443,13 +533,60 @@ export function buildRiver(S, T) {
 
 // ---------- sky dome (overcast November, from Poly Haven kloppenheim_02 CC0) ----------
 export function buildSky(T) {
-  const g = new THREE.SphereGeometry(4500, 24, 12);
+  // Overcast autumn day (texture) cross-fading into a clear, dark night: no city light pollution after the outbreak, so a dense
+  // starfield, a faint Milky Way and the aurora borealis (layered noise ribbons, additive, low in the north, sometimes overhead).
+  const g = new THREE.SphereGeometry(4500, 32, 16);
   const m = new THREE.ShaderMaterial({
-    uniforms: { map: { value: T.sky } }, side: THREE.BackSide, depthWrite: false,
+    uniforms: { map: { value: T.sky }, uFogC: { value: new THREE.Color(0.7, 0.72, 0.74) }, uNight: { value: 0 }, uTime: { value: 0 }, uAur: { value: 1 }, uDusk: { value: 0 }, uSunD: { value: new THREE.Vector3(0, 1, 0) }, uMoonD: { value: new THREE.Vector3(0, -1, 0) }, uPhase: { value: 0.6 } }, side: THREE.BackSide, depthWrite: false,
     vertexShader: 'varying vec3 vD; void main(){ vD = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.0); gl_Position = p.xyww; }',
-    fragmentShader: 'uniform sampler2D map; varying vec3 vD; void main(){ vec3 d = normalize(vD); float u = atan(d.z, d.x) / 6.2831853 + 0.5; float v = asin(clamp(d.y,-1.0,1.0)) / 3.14159265 + 0.5; vec3 c = texture2D(map, vec2(u, max(v, 0.5))).rgb; c = mix(vec3(0.66,0.69,0.72), c, smoothstep(0.5, 0.62, v)); gl_FragColor = vec4(c, 1.0); }',
+    fragmentShader: /* glsl */`uniform sampler2D map; uniform vec3 uFogC; uniform float uNight, uTime, uAur, uDusk, uPhase; uniform vec3 uSunD, uMoonD; varying vec3 vD;
+      float h31(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+      float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1,0)), f.x), mix(h21(i + vec2(0,1)), h21(i + vec2(1,1)), f.x), f.y); }
+      float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 4; i++) { s += a * n2(p); p = p * 2.03 + 7.1; a *= 0.5; } return s; }
+      float stars(vec3 d, float k, float thr, float sz){ vec3 p = d * k, c = floor(p); float h = h31(c); if (h < thr) return 0.0;
+        vec3 o = vec3(h31(c + 3.1), h31(c + 7.7), h31(c + 1.3)) * 0.6 + 0.2; float r = length(fract(p) - o);
+        float tw = 0.75 + 0.25 * sin(uTime * (1.5 + h * 4.0) + h * 40.0); return smoothstep(sz, 0.0, r) * (h - thr) / (1.0 - thr) * tw; }
+      void main(){ vec3 d = normalize(vD); float u = atan(d.z, d.x) / 6.2831853 + 0.5; float v = asin(clamp(d.y,-1.0,1.0)) / 3.14159265 + 0.5;
+        vec3 c = texture2D(map, vec2(u, max(v, 0.5))).rgb; c = mix(vec3(0.66,0.69,0.72), c, smoothstep(0.5, 0.62, v));
+        float sd = max(dot(d, uSunD), 0.0);
+        c += vec3(1.0, 0.95, 0.82) * (pow(sd, 900.0) * 0.6 + pow(sd, 40.0) * 0.12) * smoothstep(-0.05, 0.03, uSunD.y);   // sun through thin cloud
+        vec2 hz = normalize(d.xz + 1e-4), sz = normalize(uSunD.xz + 1e-4);
+        c = mix(c, vec3(0.92, 0.55, 0.38), uDusk * exp(-max(d.y, 0.0) * 7.0) * (0.25 + 0.75 * max(dot(hz, sz), 0.0)) * 0.7);   // dusk/dawn glow toward the sun
+        if (uNight > 0.001) {
+          float e = max(d.y, 0.0);
+          vec3 n = mix(vec3(0.035, 0.045, 0.07), vec3(0.008, 0.012, 0.03), smoothstep(0.0, 0.5, e));          // dark blue, faint horizon glow
+          vec3 mwN = normalize(vec3(0.45, 0.35, 0.82)); float mw = exp(-pow(dot(d, mwN) / 0.16, 2.0));         // Milky Way band
+          float mwn = fbm(vec2(atan(d.z, d.x) * 6.0, d.y * 8.0));
+          n += vec3(0.05, 0.05, 0.065) * mw * smoothstep(0.35, 0.8, mwn);
+          float st = stars(d, 260.0, 0.93 - mw * 0.05, 0.42) * 0.55 + stars(d, 90.0, 0.985, 0.32) * 1.3;   // dense dim layer + a few bright ones
+          n += vec3(0.85, 0.88, 1.0) * st * smoothstep(0.0, 0.08, e);
+          // aurora: stacked noise ribbons projected on rising planes; north = -z
+          vec3 aur = vec3(0.0); vec2 q = d.xz / (d.y + 0.07);
+          for (int i = 0; i < 12; i++) { float fi = float(i), hh = 1.0 + fi * 0.11; vec2 p = q * hh;
+            float w = fbm(vec2(p.x * 0.28 + uTime * 0.012, fi * 0.05 + uTime * 0.004));
+            float band = exp(-pow((p.y + 2.3 + (w - 0.5) * 3.0) * 1.15, 2.0));                                 // low northern curtain
+            float over = exp(-pow((p.y + 0.35 + (w - 0.5) * 2.2) * 1.6, 2.0)) * (0.35 + 0.35 * sin(uTime * 0.017));   // sometimes overhead
+            float streak = 0.45 + 0.55 * n2(vec2(p.x * 7.0 + uTime * 0.25 + w * 4.0, fi * 0.3));
+            vec3 col = mix(vec3(0.12, 1.0, 0.42), vec3(0.85, 0.3, 0.95), smoothstep(5.0, 11.0, fi));
+            aur += col * (band + over * smoothstep(0.25, 0.6, e)) * streak * (1.0 - fi / 13.0) * 0.085; }
+          n += aur * uAur * smoothstep(0.0, 0.1, d.y);
+          n = mix(n, vec3(0.32, 0.2, 0.25), uDusk * exp(-e * 6.0) * 0.5 * max(dot(normalize(d.xz + 1e-4), normalize(uSunD.xz + 1e-4)), 0.0));
+          c = mix(c, n, uNight);
+        }
+        // moon: its own arc + phase (lit hemisphere toward the sun's side), visible day and night
+        float md = dot(d, uMoonD), mr = 0.022;
+        if (md > cos(mr) && uMoonD.y > -0.03) { vec3 ax = normalize(cross(uMoonD, vec3(0.0, 1.0, 0.0))), ay = cross(ax, uMoonD); vec2 q2 = vec2(dot(d, ax), dot(d, ay)) / sin(mr);
+          float rr = dot(q2, q2); if (rr < 1.0) { vec3 nm = vec3(q2, sqrt(1.0 - rr)); float ph = uPhase * 6.2831853; vec3 L = vec3(sin(ph), 0.0, -cos(ph));
+            float lit = smoothstep(-0.04, 0.08, dot(nm, L)); float mare = 0.82 + 0.18 * n2(q2 * 3.0 + 4.0);
+            c = mix(c, vec3(0.92, 0.93, 0.88) * mare, lit * mix(0.35, 1.0, uNight)); } }
+        c += vec3(0.6, 0.65, 0.7) * pow(max(md, 0.0), 300.0) * 0.25 * uNight * sin(uPhase * 3.14159);
+        // Silent-Hill haze: the horizon dissolves into the world fog; overhead stays clear (stars/aurora read at night)
+        float hz2 = 1.0 - smoothstep(-0.02, mix(0.38, 0.22, uNight), d.y);
+        c = mix(c, uFogC, hz2);
+        gl_FragColor = vec4(c, 1.0); }`,
   });
-  const s = new THREE.Mesh(g, m); s.frustumCulled = false; s.renderOrder = -1; return s;
+  const s = new THREE.Mesh(g, m); s.frustumCulled = false; s.renderOrder = -1; s.userData.u = m.uniforms; return s;
 }
 
 // ---------- collision world (2D segments + circles), spatial hash ----------
@@ -463,7 +600,7 @@ export class Colliders {
     }
   }
   // opt.zTop: absolute top height of the obstacle (Infinity = unclimbable wall / boundary); opt.kind: building|fence|wall|bench|car|ledge|...
-  addSeg(a, b, opt = {}) { this._add({ t: 0, ax: a[0], ay: a[1], bx: b[0], by: b[1], zTop: opt.zTop ?? Infinity, kind: opt.kind || 'wall', thin: !!opt.thin }, Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])); }
+  addSeg(a, b, opt = {}) { this._add({ t: 0, ax: a[0], ay: a[1], bx: b[0], by: b[1], zTop: opt.zTop ?? Infinity, zBot: opt.zBot ?? -Infinity, kind: opt.kind || 'wall', thin: !!opt.thin }, Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])); }
   addRing(r, closed = true, opt = {}) { for (let i = 0; i < r.length - (closed ? 0 : 1); i++) this.addSeg(r[i], r[(i + 1) % r.length], opt); }
   addCircle(x, y, rad, opt = {}) { this._add({ t: 1, x, y, r: rad, zTop: opt.zTop ?? Infinity, kind: opt.kind || 'pole' }, x - rad, y - rad, x + rad, y + rad); }
   addBox(x, y, sx, sy, a, opt = {}) { const c = Math.cos(a), s = Math.sin(a); const P = (u, v) => [x + c * u - s * v, y + s * u + c * v]; this.addRing([P(-sx / 2, -sy / 2), P(sx / 2, -sy / 2), P(sx / 2, sy / 2), P(-sx / 2, sy / 2)], true, opt); }
@@ -477,7 +614,7 @@ export class Colliders {
     for (const pl of a) { if (x < pl.minx || x > pl.maxx || y < pl.miny || y > pl.maxy) continue; const z = pl.h(x, y); if (z != null && z <= zMax && z > h) h = z; }
     return h;
   }
-  _skip(o, feetZ, step) { return o.zTop <= feetZ + step; }
+  _skip(o, feetZ, step) { return o.zTop <= feetZ + step || o.zBot > feetZ + 1.9; }   // zBot: obstacles up on a deck don't block the road underneath
   // push a circle out of everything taller than a step above the feet; returns {x,y,item} (null if no hit)
   resolve(p, r, feetZ = -Infinity, step = 0.35) {
     let nx = 0, ny = 0, best = null, bestPush = 0;
@@ -532,6 +669,16 @@ export function boxPlatform(x, y, sx, sy, a, top) {
   return { minx: x - R, miny: y - R, maxx: x + R, maxy: y + R, top, h(px, py) { const dx = px - x, dy = py - y, u = dx * c + dy * s, v = -dx * s + dy * c; return Math.abs(u) <= sx / 2 && Math.abs(v) <= sy / 2 ? top : null; } };
 }
 // ---------- fences & low walls (OSM + procedural back-lane yard fences), parkour obstacles ----------
+function canvasTex(w, h, draw) { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.LinearFilter; return t; }
+export function yardTextures(T) {
+  T.hedge = canvasTex(128, 128, (g, w, h) => { g.fillStyle = '#9a9288'; g.fillRect(0, 0, w, h); let s = 7; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < 900; i++) { const x = r() * w, y = r() * h, l = 3 + r() * 9, a = r() * 6.28; g.strokeStyle = `rgba(${40 + r() * 50},${35 + r() * 40},${30 + r() * 30},0.8)`; g.lineWidth = 1; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke(); }
+    for (let i = 0; i < 260; i++) { g.fillStyle = 'rgba(240,244,248,0.55)'; g.fillRect(r() * w, r() * h * 0.5, 2, 1); } });
+  T.garagedoor = canvasTex(128, 64, (g, w, h) => { g.fillStyle = '#e4e1da'; g.fillRect(0, 0, w, h); g.strokeStyle = '#a8a59e'; g.lineWidth = 2;
+    for (let y = 1; y < 4; y++) { g.beginPath(); g.moveTo(0, y * h / 4); g.lineTo(w, y * h / 4); g.stroke(); }
+    for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) g.strokeRect(x * w / 4 + 5, y * h / 4 + 3, w / 4 - 10, h / 4 - 6);
+    g.fillStyle = 'rgba(80,70,60,0.25)'; g.fillRect(0, h - 5, w, 5); g.strokeStyle = '#6a665e'; g.lineWidth = 3; g.strokeRect(1, 1, w - 2, h - 2); });
+}
 export function buildFences(P, ground, T, colliders) {
   const wood = new Geo(), chain = new Geo(), posts = new Geo(), wall = new Geo();
   for (const f of P.barriers) {
@@ -552,13 +699,36 @@ export function buildFences(P, ground, T, colliders) {
         g.quad(V(x0, y0, z0 - 0.05), V(x1, y1, z1 - 0.05), V(x1, y1, z1 + f.h), V(x0, y0, z0 + f.h), [0, 0, sl / 1.2, 0, sl / 1.2, f.h / 1.2, 0, f.h / 1.2]);
         posts.beam(V(x0, y0, z0 - 0.1), V(x0, y0, z0 + f.h + 0.06), f.style === 'chainlink' ? 0.06 : 0.1);
       }
-      posts.beam(V(b[0], b[1], zb - 0.1), V(b[0], b[1], zb + f.h + 0.06), 0.08);
+      if (i === f.pts.length - 2) posts.beam(V(b[0], b[1], zb - 0.1), V(b[0], b[1], zb + f.h + 0.06), f.style === 'chainlink' ? 0.06 : 0.1);   // end post once per run (no doubled, z-fighting posts)
       if (f.style === 'chainlink') posts.beam(V(a[0], a[1], za + f.h), V(b[0], b[1], zb + f.h), 0.05);
     }
   }
+  // hedges (late Nov: dormant caragana/lilac twig mass, some juniper/cedar green) + yard clutter (inferred, tools/build_lots.py)
+  const hedge = new Geo(false, true), cl = new Geo(false, true), C = (h) => new THREE.Color(h);
+  for (const h of P.hedges || []) for (let i = 0; i < h.pts.length - 1; i++) {
+    const a = h.pts[i], b = h.pts[i + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.5) continue;
+    const ang = Math.atan2(b[1] - a[1], b[0] - a[0]), n = Math.max(1, Math.round(L / 3)), green = (Math.abs(a[0] * 7 + a[1] * 3) % 10) < 3;
+    for (let k = 0; k < n; k++) {
+      const t = (k + 0.5) / n, x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t, z = ground.at(x, y), hh = h.h * (0.9 + 0.2 * Math.sin(x * 3.1 + y));
+      hedge.box(x, z + hh / 2 - 0.05, -y, L / n + 0.15, hh, 0.85, ang, C(green ? 0x5c6a4a : 0x8a7d6c), 0.6);
+    }
+    colliders.addSeg(a, b, { zTop: ground.at(a[0], a[1]) + h.h, kind: 'hedge' });
+  }
+  const BOX = (x, y, dz, sx, sy, sz, a, col) => { const z = ground.at(x, y); cl.box(x, z + dz + sy / 2, -y, sx, sy, sz, a, C(col), 0.5); return z; };
+  for (const c of P.clutter || []) {
+    const a = c.a * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), off = (u, v) => [c.x + ca * u - sa * v, c.y + sa * u + ca * v];
+    if (c.t === 'bin') { const z = BOX(c.x, c.y, 0, 0.7, 1.05, 0.6, a, 0x262826); cl.box(c.x, z + 1.08, -c.y, 0.75, 0.06, 0.66, a, C(0x1c1d1c)); colliders.addCircle(c.x, c.y, 0.38, { zTop: z + 1.1, kind: 'bin' }); }
+    else if (c.t === 'picnic') { const z = BOX(c.x, c.y, 0.7, 1.9, 0.06, 0.8, a, 0x7a6248); for (const v of [-0.6, 0.6]) { const [x, y] = off(0, v); BOX(x, y, 0.42, 1.9, 0.05, 0.28, a, 0x6e573f); } for (const u of [-0.75, 0.75]) { const [x, y] = off(u, 0); BOX(x, y, 0, 0.08, 0.7, 1.4, a, 0x5e4a36); } colliders.addBox(c.x, c.y, 1.9, 1.6, a, { zTop: z + 0.73, kind: 'table' }); colliders.addPlatform(boxPlatform(c.x, c.y, 1.9, 0.8, a, z + 0.73)); }
+    else if (c.t === 'woodpile') { const z = BOX(c.x, c.y, 0, 2.4, 1.0, 0.6, a, 0x6b5a46); BOX(c.x, c.y, 1.0, 2.5, 0.05, 0.7, a, 0x4a5a78); colliders.addBox(c.x, c.y, 2.4, 0.6, a, { zTop: z + 1.05, kind: 'wood' }); colliders.addPlatform(boxPlatform(c.x, c.y, 2.4, 0.6, a, z + 1.05)); }
+    else if (c.t === 'trampoline') { const z = BOX(c.x, c.y, 0.85, 3.6, 0.05, 3.6, a, 0x1a1a1a); for (const [u, v] of [[-1.6, -1.6], [1.6, -1.6], [1.6, 1.6], [-1.6, 1.6]]) { const [x, y] = off(u, v); BOX(x, y, 0, 0.06, 0.85, 0.06, a, 0x9aa0a4); } BOX(c.x, c.y, 0.82, 3.8, 0.04, 3.8, a, 0x2c4a8a); colliders.addPlatform(boxPlatform(c.x, c.y, 3.6, 3.6, a, z + 0.9)); }
+    else if (c.t === 'bbq') { const z = BOX(c.x, c.y, 0.8, 0.9, 0.35, 0.5, a, 0x1e1e1e); BOX(c.x, c.y, 0, 0.7, 0.8, 0.45, a, 0x55585a); colliders.addBox(c.x, c.y, 0.9, 0.5, a, { zTop: z + 1.15, kind: 'bbq' }); }
+    else if (c.t === 'shed') { const z = BOX(c.x, c.y, 0, 2.4, 2.1, 1.8, a, 0x8c7a5e); BOX(c.x, c.y, 2.1, 2.6, 0.12, 2.0, a, 0x4c4440); const [x, y] = off(1.21, 0); BOX(x, y, 0, 0.04, 1.8, 0.9, a + Math.PI / 2, 0xb8b0a0); colliders.addBox(c.x, c.y, 2.4, 1.8, a, { zTop: z + 2.2, kind: 'shed' }); colliders.addPlatform(boxPlatform(c.x, c.y, 2.4, 1.8, a, z + 2.22)); }
+    else if (c.t === 'toys') { BOX(c.x, c.y, 0, 0.7, 0.35, 0.45, a, 0xb83a2a); const [x, y] = off(1.0, 0.6); BOX(x, y, 0, 1.2, 0.3, 0.9, a, 0x3a6ab0); }
+  }
   const grp = new THREE.Group();
   const add = (geo, opts) => { const g = geo.build(); if (!g) return; const m = new THREE.Mesh(g, psxMaterial(opts)); m.frustumCulled = false; grp.add(m); };
-  add(wood, { map: T.fence_wood, side: THREE.DoubleSide }); add(chain, { map: T.chainlink, alphaTest: 0.5, side: THREE.DoubleSide });
+  add(hedge, { map: T.hedge, vertexColors: true }); add(cl, { vertexColors: true });
+  add(wood, { map: T.fence_wood, side: THREE.DoubleSide }); add(chain, { map: T.chainlink, alphaTest: 0.03, blend: true, side: THREE.DoubleSide });
   add(posts, { map: T.steel, tint: 0x8a8a84 }); add(wall, { map: T.concrete, tint: 0xc8c4bc });
   return grp;
 }
@@ -609,7 +779,7 @@ export function buildYards(S, ground, T, colliders, playBox) {
     }
     return best;
   };
-  const conc = new Geo(), steps = new Geo();
+  const conc = new Geo(), steps = new Geo(), porch = new Geo(), trim = new Geo(), gdoor = new Geo();
   const strip = (x0, y0, x1, y1, w, lift = 0.05) => {   // draped strip from (x0,y0) to (x1,y1)
     const L = Math.hypot(x1 - x0, y1 - y0); if (L < 0.4) return; const n = Math.max(1, Math.ceil(L / 2)), nx = -(y1 - y0) / L * w / 2, ny = (x1 - x0) / L * w / 2;
     for (let k = 0; k < n; k++) {
@@ -629,17 +799,37 @@ export function buildYards(S, ground, T, colliders, playBox) {
     let best = null; for (const sd of sides) { const mx = o.cx + o.ux * sd[0] - o.uy * sd[1], my = o.cy + o.uy * sd[0] + o.ux * sd[1]; const dot = (near.px - mx) * sd[2] + (near.py - my) * sd[3]; if (!best || dot > best.dot) best = { dot, mx, my, sd }; }
     if (best.dot <= 0.3) continue;
     const { mx, my, sd } = best, run = Math.max(0, best.dot - near.s.w / 2 + 0.3);
-    if (b.k === 'garage') strip(mx + sd[2] * 0.05, my + sd[3] * 0.05, mx + sd[2] * run, my + sd[3] * run, Math.min(sd[4] * 2 - 0.4, 6.5), 0.06);
-    else {
+    if (b.k === 'garage') {
+      strip(mx + sd[2] * 0.05, my + sd[3] * 0.05, mx + sd[2] * run, my + sd[3] * run, Math.min(sd[4] * 2 - 0.4, 6.5), 0.06);
+      // overhead door(s) on the lane face: one 4.9 m double or 2.6 m single per bay
+      const fw = sd[4] * 2, z = ground.at(mx, my), tx = -sd[3], ty = sd[2], dbl = fw > 5.4, dw = dbl ? 4.9 : Math.min(2.6, fw - 0.5);
+      if (dw > 1.5) { const ox = mx + sd[2] * 0.04, oy = my + sd[3] * 0.04, hw = dw / 2; gdoor.quad(V(ox - tx * hw, oy - ty * hw, z), V(ox + tx * hw, oy + ty * hw, z), V(ox + tx * hw, oy + ty * hw, z + 2.15), V(ox - tx * hw, oy - ty * hw, z + 2.15), dbl ? [0, 0, 2, 0, 2, 1, 0, 1] : [0, 0, 1, 0, 1, 1, 0, 1]); }
+    } else {
       const sw = Math.max(0, run - 2.2); // stop at the sidewalk (~2 m back from the curb)
       strip(mx + sd[2] * 0.6, my + sd[3] * 0.6, mx + sd[2] * sw, my + sd[3] * sw, 1.2, 0.05);
       const z = ground.at(mx, my), a = Math.atan2(sd[3], sd[2]);
+      // front porch on most houses (Buena Vista 1910s-50s stock): raised deck, posts, shed roof, low rail; steps down to the walk
+      const hseed = Math.abs(Math.sin(o.cx * 12.9898 + o.cy * 78.233)) * 43758.5 % 1;
+      if (hseed < 0.7 && sd[4] > 2.2) {
+        const pd = 1.9, pw = Math.min(sd[4] * 2 - 0.6, hseed < 0.25 ? sd[4] * 2 - 0.6 : 3.2), ph = 0.7, px = mx + sd[2] * pd / 2, py = my + sd[3] * pd / 2, tx = -sd[3], ty = sd[2];
+        porch.box(px, z + ph / 2, -py, pd, ph, pw, a, undefined, 1);
+        porch.box(px + sd[2] * 0.1, z + 2.75, -(py + sd[3] * 0.1), pd + 0.4, 0.12, pw + 0.3, a, undefined, 1);
+        for (const s2 of [-1, 1]) { const qx = mx + sd[2] * (pd - 0.12) + tx * s2 * (pw / 2 - 0.12), qy = my + sd[3] * (pd - 0.12) + ty * s2 * (pw / 2 - 0.12); trim.beam(V(qx, qy, z + ph), V(qx, qy, z + 2.7), 0.14);
+          colliders.addCircle(qx, qy, 0.12, { zTop: z + 2.7, kind: 'post' }); }
+        const rx = mx + sd[2] * (pd - 0.08), ry = my + sd[3] * (pd - 0.08);
+        for (const s2 of [-1, 1]) trim.beam(V(rx + tx * s2 * 0.6, ry + ty * s2 * 0.6, z + ph + 0.85), V(rx + tx * s2 * (pw / 2 - 0.12), ry + ty * s2 * (pw / 2 - 0.12), z + ph + 0.85), 0.07);
+        colliders.addBox(px, py, pd, pw, a, { zTop: z + ph, kind: 'porch' }); colliders.addPlatform(boxPlatform(px, py, pd, pw, a, z + ph));
+        for (let k = 0; k < 3; k++) { const d = pd + 0.18 + k * 0.3; steps.box(mx + sd[2] * d, z + (ph - 0.23 * (k + 1)) / 2, -(my + sd[3] * d), 0.3, ph - 0.23 * k, 1.4, a, undefined, 1); }
+        continue;
+      }
       steps.box(mx + sd[2] * 0.45, z + 0.12, -(my + sd[3] * 0.45), 0.9, 0.24, 1.6, a, undefined, 1); steps.box(mx + sd[2] * 0.2, z + 0.32, -(my + sd[3] * 0.2), 0.5, 0.24, 1.6, a, undefined, 1);
       colliders.addBox(mx + sd[2] * 0.4, my + sd[3] * 0.4, 1.0, 1.6, a, { zTop: z + 0.44, kind: 'steps' }); colliders.addPlatform(boxPlatform(mx + sd[2] * 0.4, my + sd[3] * 0.4, 1.0, 1.6, a, z + 0.44));
     }
   }
   const g = new THREE.Group();
   const cg = conc.build(); if (cg) { const m = new THREE.Mesh(cg, psxMaterial({ map: T.concrete, tint: 0xd8d4cc })); m.frustumCulled = false; m.material.polygonOffset = true; m.material.polygonOffsetFactor = -2; m.material.polygonOffsetUnits = -2; g.add(m); }
+  const add = (geo, opts) => { const gg = geo.build(); if (!gg) return; const m = new THREE.Mesh(gg, psxMaterial(opts)); m.frustumCulled = false; g.add(m); };
+  add(porch, { map: T.planks, tint: 0xa89a88 }); add(trim, { tint: 0xe6e2da }); add(gdoor, { map: T.garagedoor, side: THREE.DoubleSide });
   const sg = steps.build(); if (sg) { const m = new THREE.Mesh(sg, psxMaterial({ map: T.concrete, tint: 0xc4c0b8 })); m.frustumCulled = false; g.add(m); }
   return g;
 }

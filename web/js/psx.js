@@ -10,9 +10,12 @@ export const PSX = {
     uSunCol: { value: new THREE.Color(0.55, 0.53, 0.50) },
     uSky: { value: new THREE.Color(0.62, 0.65, 0.70) },
     uGround: { value: new THREE.Color(0.30, 0.28, 0.25) },
-    uFogCol: { value: new THREE.Color(0.66, 0.69, 0.72) },
-    uFog: { value: new THREE.Vector2(120, 900) },
+    uFogCol: { value: new THREE.Color(0.70, 0.72, 0.74) },
+    uFog: { value: new THREE.Vector2(10, 125) },   // Silent-Hill-dense: ~60–150 m readable, distance dissolves
     uTime: { value: 0 },
+    // up to 8 nearest point lights (fire barrels, lanterns, flashlight pools), world space: xyz + radius / rgb (daynight.js)
+    uPL: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, -1e5, 0, 0.001)) },
+    uPLc: { value: Array.from({ length: 8 }, () => new THREE.Vector3(0, 0, 0)) },
   },
 };
 
@@ -21,7 +24,7 @@ const VERT_HEAD = /* glsl */`
 #include <skinning_pars_vertex>
 #include <color_pars_vertex>
 uniform vec2 uSnap; uniform vec3 uSunDirV; uniform vec3 uUpV; uniform vec3 uSunCol; uniform vec3 uSky; uniform vec3 uGround; uniform vec2 uFog; uniform float uTime;
-uniform vec2 uUvScale; uniform float uWave;
+uniform vec2 uUvScale; uniform float uWave; uniform vec4 uPL[8]; uniform vec3 uPLc[8];
 varying vec3 vUvw; varying vec3 vLight; varying float vFog; varying vec3 vWorld; varying float vUpN; varying float vCamD;
 #ifdef USE_CELL
 attribute float cell; varying float vCell;
@@ -53,6 +56,7 @@ void main(){
     sun = 0.6; hemi = 0.8;
   #endif
   vLight = mix(uGround, uSky, hemi) + uSunCol * sun;
+  for (int i = 0; i < 8; i++) { float dd = distance(vWorld, uPL[i].xyz) / uPL[i].w; float a = clamp(1.0 - dd, 0.0, 1.0); vLight += uPLc[i] * a * a * (0.55 + 0.45 * hemi); }
   // vertex snapping to a low-res grid
   vec4 p = gl_Position;
   #ifdef SNAP
@@ -109,6 +113,11 @@ void main(){
     col = mix(col, vec3(0.80, 0.84, 0.88), gl * (0.38 + 0.3 * edgeF));
   #endif
   #if defined(USE_COLOR) || defined(USE_INSTANCING_COLOR)
+    #ifdef SKINSAFE
+      // character: the cloth texture must not mottle skin. Skin-tone vertex colours (r > g > b, warm) get a flat, softly shaded tone.
+      vec3 vc = vColor.rgb; float warm = step(vc.b + 0.04, vc.g) * step(vc.g + 0.02, vc.r) * smoothstep(0.25, 0.45, vc.r) * (1.0 - smoothstep(0.35, 0.6, vc.r - vc.b));
+      col = mix(col, vec3(0.86) * tint, warm);
+    #endif
     col *= vColor.rgb;
   #endif
   col *= vLight;
@@ -118,7 +127,11 @@ void main(){
     col = mix(col, vec3(0.86, 0.88, 0.92) * vLight * 1.1, sn);
   #endif
   col = mix(col, uFogCol, vFog);
+  #ifdef BLEND
+    gl_FragColor = vec4(col, t.a);   // see-through mesh (chain-link): wires up close, a faint veil at distance
+  #else
   gl_FragColor = vec4(col, 1.0);
+  #endif
 }`;
 
 export function psxMaterial(opts = {}) {
@@ -127,8 +140,10 @@ export function psxMaterial(opts = {}) {
   if (opts.snow) defines.SNOW = '';
   if (opts.foliage) defines.FOLIAGE = '';
   if (opts.wave) defines.WAVE = '';
+  if (opts.skinSafe) defines.SKINSAFE = '';
   if (opts.persp) defines.PERSP = '';
   if (opts.frost) defines.FROST = '';
+  if (opts.blend) defines.BLEND = '';
   const m = new THREE.ShaderMaterial({
     defines,
     uniforms: {
@@ -136,7 +151,7 @@ export function psxMaterial(opts = {}) {
       map: { value: opts.map || whiteTex() },
       tint: { value: new THREE.Color(opts.tint ?? 0xffffff) },
       uAlphaTest: { value: opts.alphaTest ?? 0.0 },
-      uSnow: { value: opts.snow ?? 0 },
+      uSnow: { value: (opts.snow ?? 0) * 0.45 },   // autumn: snow only clings in scraps
       uUvScale: { value: new THREE.Vector2(1, 1) },
       uAtlas: { value: new THREE.Vector2(opts.atlas?.[0] ?? 4, opts.atlas?.[1] ?? 4) },
       uWave: { value: opts.wave ? 1 : 0 },
@@ -145,7 +160,8 @@ export function psxMaterial(opts = {}) {
     fragmentShader: FRAG,
     vertexColors: !!opts.vertexColors,
     side: opts.side ?? THREE.FrontSide,
-    transparent: false,
+    transparent: !!opts.blend,
+    depthWrite: !opts.blend,
   });
   return m;
 }
@@ -163,6 +179,35 @@ export function tex(url, repeat = true) {
   return t;
 }
 
+// Foliage cards: coverage-preserving alpha mip chain (no sparkle/speckle at distance), colour bleed into transparent texels
+// (no dark/orange fringes) and muted stray leaf pixels (late November: a few dull leaves, not orange confetti).
+export function foliageTex(url, thr = 0.35) {
+  const t = new THREE.Texture(); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.colorSpace = THREE.NoColorSpace;
+  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = false;
+  const img = new Image(); img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    let w = img.width, h = img.height, c = document.createElement('canvas'); c.width = w; c.height = h; let g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0);
+    let d = g.getImageData(0, 0, w, h), a = d.data;
+    for (let i = 0; i < a.length; i += 4) { const r = a[i], gg = a[i + 1], b = a[i + 2]; if (r > gg * 1.25 && r > b * 1.5) { const m = (r + gg + b) / 3; a[i] = m * 0.95 + 8; a[i + 1] = m * 0.85 + 6; a[i + 2] = m * 0.72; } }
+    // bleed colour into transparent texels (3 passes)
+    for (let pass = 0; pass < 3; pass++) { const src = new Uint8ClampedArray(a); for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = (y * w + x) * 4; if (src[i + 3] > 8) continue; let R = 0, G = 0, B = 0, n = 0;
+      for (const o of [-4, 4, -w * 4, w * 4]) if (src[i + o + 3] > 8) { R += src[i + o]; G += src[i + o + 1]; B += src[i + o + 2]; n++; } if (n) { a[i] = R / n; a[i + 1] = G / n; a[i + 2] = B / n; a[i + 3] = 1; } } }
+    const cover = (A) => { let k = 0; for (let i = 3; i < A.length; i += 4) if (A[i] >= thr * 255) k++; return k / (A.length / 4); };
+    g.putImageData(d, 0, 0); const c0 = cover(a), mips = [d];
+    let prev = c;
+    while (w > 1 || h > 1) {
+      w = Math.max(1, w >> 1); h = Math.max(1, h >> 1); const n = document.createElement('canvas'); n.width = w; n.height = h; const ng = n.getContext('2d', { willReadFrequently: true });
+      ng.imageSmoothingQuality = 'high'; ng.drawImage(prev, 0, 0, w, h); const nd = ng.getImageData(0, 0, w, h), na = nd.data;
+      // binary-search an alpha scale so the alpha-tested coverage matches level 0
+      let lo = 0.5, hi = 8; for (let it = 0; it < 10; it++) { const s = (lo + hi) / 2; let k = 0; for (let i = 3; i < na.length; i += 4) if (Math.min(255, na[i] * s) >= thr * 255) k++; if (k / (na.length / 4) < c0) lo = s; else hi = s; }
+      const sc = (lo + hi) / 2; for (let i = 3; i < na.length; i += 4) na[i] = Math.min(255, na[i] * sc);
+      mips.push(nd); prev = n;
+    }
+    t.image = mips[0]; t.mipmaps = mips; t.needsUpdate = true;
+  };
+  img.src = url; return t;
+}
+
 // Terrain: landcover-driven ground (dormant grass, leaf litter, sparse snow), affine + snapped
 export function terrainMaterial(T, meta) {
   const r = meta.region;
@@ -171,7 +216,7 @@ export function terrainMaterial(T, meta) {
       ...PSX.uniforms,
       gm: { value: T.groundmap }, tGrass: { value: T.grass }, tLeaves: { value: T.leaves }, tSnow: { value: T.snow },
       tDirt: { value: T.dirt }, tConc: { value: T.concrete }, tAsph: { value: T.asphalt_old }, tRock: { value: T.rock },
-      uRegion: { value: new THREE.Vector4(r[0], r[1], r[2] - r[0], r[3] - r[1]) }, uSnowAmt: { value: 0.28 },
+      uRegion: { value: new THREE.Vector4(r[0], r[1], r[2] - r[0], r[3] - r[1]) }, uSnowAmt: { value: 0.16 },   // late autumn: frost + the odd snow scrap, no dusting
     },
     defines: { PERSP: '' },
     vertexShader: VERT_HEAD + VERT_MAIN.replace('vec2 tuv = uv * uUvScale;', 'vec2 tuv = vec2(position.x, -position.z) / 6.0;'),
@@ -189,6 +234,23 @@ export function terrainMaterial(T, meta) {
         int cls = int(texelFetch(gm, ivec2(clamp(g, 0.0, 0.9999) * vec2(gs)), 0).r * 255.0 + 0.5);
         vec4 m = texture2D(gm, g);
         vec3 base = texture2D(tGrass, uv).rgb;
+        // dormant November lawn (2007-09 Street View): two-scale texture so the 6 m repeat disappears, straw/olive mottling, worn darker
+        // patches, and a light snow dusting that lies in the low spots
+        if (cls <= 2 || cls == 4) {
+          vec3 g2 = texture2D(tGrass, uv * 0.31 + 0.17).rgb;
+          float n1 = vnoise(wxy * 0.18), n2 = vnoise(wxy * 0.9), n3 = vnoise(wxy * 3.7);
+          base = mix(base, g2, 0.45);
+          base *= mix(vec3(1.08, 1.02, 0.86), vec3(0.78, 0.84, 0.66), n1);     // straw <-> olive
+          base *= 0.86 + 0.22 * n2 + 0.1 * (n3 - 0.5);
+          base *= vec3(1.06, 1.0, 0.84);                                          // dry tan, late-fall
+          // brown + yellow leaf litter: drifts against edges/low spots plus scattered single leaves
+          float drift = smoothstep(0.55, 0.82, vnoise(wxy * 0.32 + 3.1)), scat = step(0.86, hash(floor(wxy * 5.0))) * 0.8;
+          vec3 lf = texture2D(tLeaves, uv * 1.7).rgb * mix(vec3(1.25, 0.95, 0.45), vec3(0.85, 0.55, 0.3), vnoise(wxy * 2.3));
+          base = mix(base, lf, clamp(drift * 0.75 + scat * smoothstep(0.3, 0.7, n2), 0.0, 0.85));
+          // morning frost in shaded hollows (thin, cool, not white)
+          float frost = smoothstep(0.66, 0.86, vnoise(wxy * 0.45 + 7.0)) * smoothstep(0.35, 0.6, n3) * 0.28;
+          base = mix(base, vec3(0.78, 0.82, 0.86), frost);
+        }
         if (cls == 3 || cls == 5 || cls == 12) base = texture2D(tDirt, uv).rgb;
         else if (cls == 6) base = texture2D(tAsph, uv).rgb;
         else if (cls == 7 || cls == 11) base = texture2D(tConc, uv).rgb;

@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><link rel="icon" href="data:,"><title>SASKATOON '07</title>
 <style>
-  html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:"Courier New",monospace;color:#f2efe6}
+  html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:Questrial,sans-serif;color:#f2efe6}
   canvas{width:100vw;height:100vh;display:block;image-rendering:pixelated;image-rendering:crisp-edges}
   #hud{position:fixed;inset:0;pointer-events:none;text-shadow:2px 2px 0 #000;font-weight:bold;letter-spacing:1px}
   #speedo{position:absolute;right:26px;bottom:22px;text-align:right}
@@ -19,35 +19,56 @@
   .card{min-width:520px;max-width:760px;padding:22px 28px;background:rgba(20,18,12,.9);border:2px solid #d8c06a;box-shadow:6px 6px 0 #000}
   .card h1{margin:0 0 12px;font-size:26px;color:#ffd23a;letter-spacing:3px}
   .card h2{margin:14px 0 6px;font-size:15px;color:#ffd23a}
-  #pause button{display:block;width:100%;margin:6px 0;padding:9px;font:bold 16px "Courier New",monospace;background:#2b271b;color:#f2efe6;border:1px solid #6e6340;cursor:pointer;text-align:left}
+  #pause button{display:block;width:100%;margin:6px 0;padding:9px;font:bold 16px Questrial,sans-serif;background:#2b271b;color:#f2efe6;border:1px solid #6e6340;cursor:pointer;text-align:left}
   #pause button:hover{background:#4a4126}
   .keys{font-size:13px;line-height:1.55;columns:2;column-gap:28px}
   .keys b{color:#ffd23a}
   #tab table{width:100%;border-collapse:collapse;font-size:14px}#tab th{text-align:left;color:#ffd23a;border-bottom:1px solid #6e6340;padding:4px}#tab td{padding:4px}
   .slots{display:flex;gap:10px;margin-top:6px}.slot{flex:1;border:1px solid #6e6340;padding:10px;min-height:44px}.slot b{display:block;font-size:11px;color:#ffd23a}.dim{opacity:.5}
   .cred{font-size:12px;line-height:1.5;opacity:.9}
+#dlg{display:none;position:fixed;left:50%;bottom:6%;transform:translateX(-50%);width:min(780px,86vw);background:linear-gradient(rgba(14,16,19,.92),rgba(8,9,11,.92));border:3px solid #0a0a0a;box-shadow:0 0 0 2px #8a929c inset,0 6px 0 rgba(0,0,0,.45);border-radius:2px;padding:18px 24px 26px;color:#f2f2f2;font:20px/1.45 Questrial,sans-serif;letter-spacing:.01em;text-shadow:2px 2px 0 #000;z-index:30}
+#dlg .who{display:inline-block;margin:-34px 0 8px -6px;padding:3px 14px;background:#0a0a0a;color:#e8c040;border:2px solid #8a929c;border-radius:0;font:bold 16px Questrial,sans-serif;letter-spacing:.14em;text-transform:uppercase;text-shadow:1px 1px 0 #000}
+#dlg .nxt{position:absolute;right:16px;bottom:7px;font:bold 12px Questrial,sans-serif;letter-spacing:.12em;color:#8ad87a;opacity:0;transition:opacity .2s}
+#mission{position:fixed;left:18px;top:16px;color:#fff;font:14px Questrial,sans-serif;text-shadow:1px 1px 0 #000;z-index:20;max-width:46vw}
+#mission .mt{color:#f0c020;font-weight:bold;font-size:15px}#mission .mo{margin-top:4px}#mission .ms{margin-top:4px;color:#ccc;font-size:12px}
+#cross{display:none;position:fixed;left:50%;top:50%;width:14px;height:14px;margin:-7px;border:2px solid rgba(255,255,255,.8);border-radius:50%;z-index:20}#cross.fire{background:rgba(255,220,120,.8)}
+.mpop{position:fixed;left:50%;top:30%;transform:translateX(-50%);font:bold 26px Questrial,sans-serif;text-shadow:2px 2px 0 #000;z-index:25;animation:mp 2.2s forwards}@keyframes mp{to{top:22%;opacity:0}}
+#life{position:fixed;left:18px;bottom:18px;z-index:20;font:12px Questrial,sans-serif;color:#e8e0c8;text-shadow:0 1px 2px #000}
+#life .hpb{width:170px;height:8px;background:rgba(0,0,0,.55);border:1px solid #887;margin-bottom:4px}#life .hpb i{display:block;height:100%;background:linear-gradient(#e05040,#a02818)}
+#life .kmh{font:bold 22px Questrial,sans-serif;color:#f0e0b0}
+#prompt{display:none;position:fixed;left:50%;bottom:22%;transform:translateX(-50%);background:rgba(10,10,8,.75);color:#f4ecd8;font:14px Questrial,sans-serif;padding:6px 14px;border:1px solid #d8b040;z-index:25}
+#wasted{display:none;position:fixed;inset:0;background:radial-gradient(rgba(60,0,0,.35),rgba(0,0,0,.85));color:#f4ecd8;text-align:center;padding-top:30vh;z-index:45;font:16px Questrial,sans-serif}
+#wasted h1{font:bold 72px Questrial,sans-serif;color:#d83020;letter-spacing:.12em;margin:0}#wasted .k{color:#bbb}
+body.hurt::after{content:'';position:fixed;inset:0;box-shadow:inset 0 0 120px rgba(200,0,0,.6);pointer-events:none;z-index:30}
+#toast,.toast{position:fixed;top:18%;left:50%;transform:translateX(-50%);background:rgba(12,10,10,.88);border:2px solid #b01818;color:#f4ecd8;font:18px Questrial,sans-serif;padding:10px 22px;z-index:50}
+body.clean #speedo,body.clean #life,body.clean #prompt,body.clean #mission,body.clean #ed,body.clean .mpop{display:none!important}
+#inv .slot.act{border-color:#f0c020!important}
+#mscreen{display:none;position:fixed;inset:12% 18%;background:rgba(10,10,8,.92);border:2px solid #d8b040;color:#f4ecd8;font:16px Questrial,sans-serif;padding:24px 34px;z-index:40;text-align:center;overflow:auto}
+#mscreen h1{color:#f0c020;margin:0 0 4px;font-size:34px;letter-spacing:.06em}#mscreen h2{margin:0 0 14px;font-weight:normal}#mscreen table{margin:10px auto;border-collapse:collapse}#mscreen td,#mscreen th{padding:3px 14px;border-bottom:1px solid #444}#mscreen tr.me{color:#f0c020}#mscreen .k{color:#999;font-size:12px}
 </style>
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}</script>
 </head><body>
 <div id="load">LOADING SASKATOON, NOV 2007…</div>
 <div id="hud">
   <div id="combo"></div><div id="mult"></div><div id="msg"></div><div id="pops"></div><div id="bal"><i></i></div>
-  <div id="speedo"><span id="spd">00</span><small>KM/H</small></div>
+  <div id="speedo"><span id="spd">00</span><small>U/S</small></div>
   <div id="ed"></div>
 </div>
-<div id="tab" class="ov" style="pointer-events:none"><div class="card"><h1>SCOREBOARD</h1><table id="sb"></table><h2>INVENTORY</h2><div class="slots" id="inv"></div></div></div>
+<div id="tab" class="ov" style="pointer-events:none"><div class="card"><h1>STATS &amp; PROGRESS</h1><table id="sb"></table><h2>INVENTORY</h2><div class="slots" id="inv"></div></div></div>
 <div id="pause" class="ov"><div class="card">
   <div class="page" data-p="main"><h1>PAUSED</h1>
     <button data-go="resume">Resume</button><button data-go="controls">Controls</button><button data-go="respawn">Respawn at the Penthouse</button><button data-go="credits">Credits</button></div>
   <div class="page" data-p="controls" style="display:none"><h1>CONTROLS</h1>
-    <h2>ON FOOT (GTA)</h2><div class="keys"><b>Mouse</b> look (click to capture)<br><b>WASD</b> move (camera-relative)<br><b>Shift</b> sprint<br><b>Space</b> jump / vault / climb / pull up<br><b>S/C</b> drop from ledge<br><b>E</b> hop on board<br><b>Tab</b> (hold) scoreboard + inventory<br><b>Esc/P</b> pause</div>
+    <h2>ON FOOT (GTA)</h2><div class="keys"><b>Mouse</b> look (click to capture)<br><b>WASD</b> move (camera-relative)<br><b>Shift</b> sprint<br><b>Space</b> jump / vault / climb / pull up<br><b>S/C</b> drop from ledge<br><b>E</b> hop on board<br><b>Tab</b> (hold) stats, reputation + inventory<br><b>R</b> swap active slot (both slots take anything; two boards = deck swap)<br><b>Click</b> hockey stick up close · .22 trick shots (missions; free roam after Bins Night)<br><b>O</b> wear / remove an unlocked hat · <b>T</b> talk / trade with survivors · <b>B</b> buy · <b>H</b> use soup/bandage<br><b>Esc/P</b> pause</div>
     <h2>ON BOARD (SKATE)</h2><div class="keys"><b>W</b> push · <b>S</b> brake<br><b>A/D</b> carve / spin in air<br><b>Hold RMB + flick mouse</b>: down→up ollie · down→up-left kickflip · down→up-right heelflip · down→left shove-it · down→right 360 flip<br><b>Space</b> (hold/release) ollie<br><b>J K L U I</b> flips in air · <b>Q</b> grab<br><b>C</b> manual · land on curbs/rails/ledges to grind<br><b>E</b> step off</div>
+    <h2>DRIVING (GTA)</h2><div class="keys"><b>E</b> get in / out (driver's door) · <b>W/S</b> gas / brake-reverse · <b>A/D</b> steer · <b>Space</b> handbrake · <b>V</b> chase cam ↔ first-person cab · mouse look<br>Police cruisers are taped-off evidence — not drivable.</div>
     <h2>GAMEPAD</h2><div class="keys"><b>L-stick</b> move/carve<br><b>R-stick</b> camera on foot · flick tricks on board<br><b>A</b> jump/ollie · <b>Y</b> board on/off<br><b>X</b> manual · <b>LB/RB/LT</b> grabs<br><b>Back</b> scoreboard · <b>Start</b> pause</div>
     <h2>PENTHOUSE</h2><div class="keys">Walk into the <b>yellow marker</b> at the entrance → your 5th-floor unit. <b>F</b> edit room: <b>[ ]</b>/wheel item · <b>R</b> rotate · click place · <b>G</b> pick up · <b>X</b> remove. Balcony is walkable.</div>
     <button data-go="main">Back</button></div>
   <div class="page" data-p="credits" style="display:none"><h1>CREDITS</h1><div class="cred">
     Map data © OpenStreetMap contributors (ODbL 1.0)<br>Terrain: NRCan HRDEM 1 m LiDAR (Open Government Licence – Canada); AWS Terrain Tiles<br>
     Characters & animation: Quaternius (Universal Animation Library), CC0 · Furniture: KayKit Furniture Bits (Kay Lousberg), CC0<br>
+    HUD icons: game-icons.net — Delapouite, John Colburn, Skoll, Sbed, Lorc — CC BY 3.0 · UI &amp; sign font: Questrial (The Questrial Project Authors), SIL Open Font License 1.1 · Tom Hortons wordmark set in Yellowtail (Astigmatic), SIL OFL<br>
     Textures: ambientCG, cgbookcase, Poly Haven (CC0) · Car: poly.pizza (CC0)<br>Penthouse reference: Boardwalk listing photos · Saskatoon, Nov 2007 (time-warp)</div>
     <button data-go="main">Back</button></div>
 </div></div>

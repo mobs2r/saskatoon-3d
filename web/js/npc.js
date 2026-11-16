@@ -1,0 +1,153 @@
+// Rigged survivors + zombies restyled from OUR player model (same mesh, same skeleton, same UAL clips).
+// - Vertex colours on the player mesh fall into a few material clusters (jacket, jeans, boots, skin, hair, collar, face
+//   details). Each variant clones the geometry once and repaints those clusters, so it costs one colour buffer per variant,
+//   not per NPC. NPCs are SkeletonUtils clones that share the variant geometry and material.
+// - Survivors wear winter outfits (parkas, toques, jeans, boots) with varied skin and hair, plus some hats and backpacks,
+//   and play idle and walk clips.
+// - Zombies get grey-green desaturated skin, torn and blood-spattered clothes, a hunched spine, arms forward, and a slow
+//   shamble. Per-zombie variation covers hunch, arm angle, gait speed and scale.
+// - Deaths play the player's own Death01 clip on the same rig (the player bail) while ragdollStep() supplies the knock-back
+//   impulse, hop, wall bounces and slide.
+// - LOD: mixers tick every frame within 35 m, every 3rd frame out to 80 m, and freeze beyond that. Bridge hordes use one
+//   baked, posed zombie mesh in an InstancedMesh.
+// The returned Group faces +x, the same as the old box people, so all the movement and ragdoll code is unchanged.
+import * as THREE from 'three';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+
+let BASE = null, SKM = null, CLUSTER = null, PRISTINE = null;
+const CL = { jacket: [0.42, 0.36, 0.24], skin: [0.86, 0.66, 0.54], boots: [0.24, 0.16, 0.10], jeans: [0.15, 0.19, 0.29], collar: [0.47, 0.47, 0.49], hair: [0.66, 0.53, 0.32], detail: [0.26, 0.18, 0.12], white: [0.88, 0.85, 0.78] };
+const KEYS = Object.keys(CL);
+const rigs = new Set();
+const hex = (h) => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; };
+const R = (a) => a[Math.floor(Math.random() * a.length)];
+
+export const PALETTE = {
+  skin: [0xe0b8a0, 0xd8a888, 0xc08a68, 0x9a6a4a, 0x6a4430, 0xf0ccb4],
+  hair: [0x2a1a10, 0x4a3020, 0x8a6a40, 0xc8a870, 0x1a1a1a, 0x9a9a98, 0x6a2a18],
+  parka: [0x8a2a22, 0x2a3a5a, 0x3a4a2a, 0x1e1e22, 0x6a5a3a, 0x2a5a6a, 0xa86a20, 0x5a2a4a, 0x7a7a72, 0x3a2a1e],
+  jeans: [0x2a3450, 0x1e2232, 0x3a4060, 0x2a2a2a, 0x4a4030, 0x3a3a44],
+  boots: [0x2a1c12, 0x1a1612, 0x4a3420, 0x3a3a3a],
+  collar: [0xb8b0a0, 0x7a6a50, 0x3a3a3a, 0xc8c0b0, 0x8a2a22],
+  toque: [0xb02020, 0x202020, 0xd0c040, 0x2a4a8a, 0xe0e0e0, 0x2a6a3a, 0x8a4aa0],
+};
+
+// --- one-time setup with the loaded player model ---
+export function initNpc(model) {
+  BASE = model; PRISTINE = SkeletonUtils.clone(model.root); PRISTINE.updateMatrixWorld(true);   // bind pose, before the player animates
+  PRISTINE.traverse(o => { if (o.isSkinnedMesh && !SKM) SKM = o; });
+  const col = SKM.geometry.attributes.color, n = col.count; CLUSTER = new Uint8Array(n);
+  for (let i = 0; i < n; i++) { let best = 0, bd = 9; const r = col.getX(i), g = col.getY(i), b = col.getZ(i);
+    KEYS.forEach((k, j) => { const c = CL[k], d = (r - c[0]) ** 2 + (g - c[1]) ** 2 + (b - c[2]) ** 2; if (d < bd) { bd = d; best = j; } }); CLUSTER[i] = best; }
+}
+export const npcReady = () => !!BASE;
+
+function hash(x, y, z) { const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return s - Math.floor(s); }
+function paint(pal, zombie) {
+  const g = SKM.geometry.clone(), col = g.attributes.color, pos = g.attributes.position, itemSize = col.itemSize, arr = new Float32Array(col.count * itemSize);
+  for (let i = 0; i < col.count; i++) {
+    const k = KEYS[CLUSTER[i]]; let c = pal[k] || [col.getX(i), col.getY(i), col.getZ(i)];
+    if (zombie && (k === 'jacket' || k === 'jeans' || k === 'collar')) {
+      const h = hash(pos.getX(i) * 9, pos.getY(i) * 9, pos.getZ(i) * 9);
+      if (h < 0.07) c = pal.skin;                                                    // tears showing grey skin
+      else if (h < 0.2) c = [0.32 + h * 0.3, 0.05, 0.04];                            // dried blood
+    }
+    if (zombie && k === 'skin') { const h = hash(pos.getX(i) * 13, pos.getY(i) * 13, pos.getZ(i) * 13); if (h < 0.12) c = [0.3, 0.08, 0.06]; else if (h < 0.3) c = c.map(v => v * 0.82); }
+    if (zombie && k === 'white') c = [0.85, 0.75, 0.55];
+    arr[i * itemSize] = c[0]; arr[i * itemSize + 1] = c[1]; arr[i * itemSize + 2] = c[2]; if (itemSize === 4) arr[i * 4 + 3] = 1;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(arr, itemSize));
+  return g;
+}
+const desat = (c, s, m = 1) => { const l = (c[0] + c[1] + c[2]) / 3; return c.map(v => (l + (v - l) * s) * m); };
+const variants = { civ: [], zombie: [] };
+function variant(kind, o = {}) {
+  if (kind === 'zombie') {
+    if (variants.zombie.length < 6) {
+      const pal = { skin: desat(hex(R([0x8a9a7a, 0x7a8a72, 0x96a088, 0x6e7e66])), 0.6), hair: desat(hex(R(PALETTE.hair)), 0.4, 0.7), jacket: desat(hex(R(PALETTE.parka)), 0.35, 0.7),
+        jeans: desat(hex(R(PALETTE.jeans)), 0.4, 0.75), boots: hex(R(PALETTE.boots)), collar: desat(hex(R(PALETTE.collar)), 0.3, 0.6), detail: [0.15, 0.08, 0.06] };
+      variants.zombie.push(paint(pal, true));
+    }
+    return R(variants.zombie);
+  }
+  const custom = o.coat != null || o.skin != null || o.pants != null || o.hairc != null;
+  if (custom || variants.civ.length < 10) {
+    const pal = { skin: hex(o.skin ?? R(PALETTE.skin)), hair: hex(o.hairc ?? R(PALETTE.hair)), jacket: hex(o.coat ?? R(PALETTE.parka)), jeans: hex(o.pants ?? R(PALETTE.jeans)), boots: hex(R(PALETTE.boots)), collar: hex(R(PALETTE.collar)) };
+    const g = paint(pal, false); if (!custom) variants.civ.push(g); return g;
+  }
+  return R(variants.civ);
+}
+
+// model-space point -> bone-local (rest pose) so props/eyes ride the bone
+function boneLocal(bone, root, p) { root.updateMatrixWorld(true); const inv = new THREE.Matrix4().copy(root.matrixWorld).invert(); const m = new THREE.Matrix4().multiplyMatrices(inv, bone.matrixWorld).invert(); return new THREE.Vector3(...p).applyMatrix4(m); }
+
+const MAT = {};
+const mat = (c) => MAT[c] ??= new THREE.MeshBasicMaterial({ color: c });
+export function makeRigged(kind, o = {}) {
+  const g = new THREE.Group(), model = SkeletonUtils.clone(PRISTINE); model.rotation.y = Math.PI / 2; g.add(model);
+  let sm = null; const bones = {}; model.traverse(b => { if (b.isSkinnedMesh) sm = b; if (b.isBone) bones[b.name] = b; });
+  sm.geometry = variant(kind, o); sm.frustumCulled = false;
+  const sc = kind === 'zombie' ? 0.94 + Math.random() * 0.1 : (o.child ? 0.8 : 0.93 + Math.random() * 0.12); model.scale.setScalar(sc);
+  const head = bones.Head, eyeLocal = [-1, 1].map(s => boneLocal(head, model, [s * 0.034, 1.675, 0.112]));
+  const add = (bone, geo, m, p) => { const mesh = new THREE.Mesh(geo, m); mesh.position.copy(boneLocal(bone, model, p)); const bm = new THREE.Matrix4().multiplyMatrices(new THREE.Matrix4().copy(model.matrixWorld).invert(), bone.matrixWorld); mesh.quaternion.setFromRotationMatrix(bm).invert(); bone.add(mesh); mesh.frustumCulled = false; return mesh; };
+  if (kind !== 'zombie') {
+    if (o.hat !== false && (o.hatc != null || Math.random() < 0.55)) { const t = add(head, new THREE.SphereGeometry(0.115, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.55), mat(o.hatc ?? R(PALETTE.toque)), [0, 1.735, 0.0]); if (Math.random() < 0.5) add(head, new THREE.SphereGeometry(0.035, 5, 4), mat(0xe8e4dc), [0, 1.86, 0]); }
+    if (o.backpack ?? Math.random() < 0.3) add(bones.spine_03, new THREE.BoxGeometry(0.3, 0.38, 0.16), mat(R([0x3a4a2a, 0x2a2a3a, 0x6a2a1a, 0x4a3a2a])), [0, 1.33, -0.2]);
+    if (o.vest) add(bones.spine_03, new THREE.BoxGeometry(0.4, 0.34, 0.3), mat(0xf07818), [0, 1.32, 0.0]);
+  } else if (Math.random() < 0.2) add(head, new THREE.SphereGeometry(0.115, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.55), mat(R([0x3a3a34, 0x4a2a22, 0x2a3040])), [0, 1.735, 0]);
+  let gun = null; if (o.gun) gun = add(bones.hand_r, new THREE.BoxGeometry(0.06, 0.08, 0.8), mat(0x1a1612), [-0.75, 1.42, 0.25]);
+  const mixer = new THREE.AnimationMixer(model), actions = {};
+  for (const n of ['Idle_Loop', 'Walk_Loop', 'Death01', 'Jog_Fwd_Loop']) if (BASE.clips[n]) actions[n] = mixer.clipAction(BASE.clips[n]);
+  if (actions.Death01) { actions.Death01.setLoop(THREE.LoopOnce); actions.Death01.clampWhenFinished = true; }
+  const dummy = () => new THREE.Object3D();
+  g.userData = { legL: dummy(), legR: dummy(), armL: dummy(), armR: dummy(), torso: dummy(), head, eyeLocal, gun, ph: Math.random() * 6, rig: { kind, model, mixer, actions, bones, cur: null, last: null, frame: Math.floor(Math.random() * 3),
+    hunch: 0.3 + Math.random() * 0.25, arm: 1.05 + Math.random() * 0.35, armSkew: (Math.random() - 0.5) * 0.3, gait: 0.55 + Math.random() * 0.25, tilt: (Math.random() - 0.5) * 0.25 } };
+  g.traverse(m => { if (m.isMesh) m.userData[kind === 'zombie' ? 'zombie' : 'npc'] = g; });
+  play(g.userData.rig, 'Idle_Loop', 0); g.userData.rig.actions.Idle_Loop && (g.userData.rig.actions.Idle_Loop.time = Math.random() * 2);
+  rigs.add(g); return g;
+}
+function play(r, name, fade = 0.25) { const a = r.actions[name]; if (!a || r.cur === a) return; a.reset(); a.play(); if (r.cur && fade) { a.fadeIn(fade); r.cur.fadeOut(fade); } else if (r.cur) r.cur.stop(); r.cur = a; }
+
+const _q = new THREE.Quaternion(), _pq = new THREE.Quaternion(), _mq = new THREE.Quaternion(), _ax = new THREE.Vector3();
+function rotModel(r, bone, ax, ang) { if (!bone) return; r.model.getWorldQuaternion(_mq); _ax.set(...ax).applyQuaternion(_mq); bone.parent.getWorldQuaternion(_pq); _ax.applyQuaternion(_pq.invert()); _q.setFromAxisAngle(_ax, ang); bone.quaternion.premultiply(_q); }
+function zombiePose(r, k = 1) {
+  const B = r.bones;
+  rotModel(r, B.spine_01, [1, 0, 0], r.hunch * 0.6 * k); rotModel(r, B.spine_03, [1, 0, 0], r.hunch * 0.5 * k); rotModel(r, B.spine_01, [0, 0, 1], r.tilt * k);
+  rotModel(r, B.neck_01, [1, 0, 0], -r.hunch * 0.7 * k);
+  rotModel(r, B.upperarm_l, [1, 0, 0], -r.arm * k); rotModel(r, B.upperarm_r, [1, 0, 0], -(r.arm + r.armSkew) * k);
+  rotModel(r, B.lowerarm_l, [1, 0, 0], -0.25 * k); rotModel(r, B.lowerarm_r, [1, 0, 0], -0.35 * k);
+}
+
+// per frame: pick idle/walk from actual motion, LOD the mixer, zombie posture on top
+export function updateRigs(dt, cam) {
+  const cx = cam.position.x, cz = cam.position.z;
+  for (const g of rigs) {
+    if (!g.parent) { rigs.delete(g); continue; } if (!g.visible) continue;
+    const r = g.userData.rig, u = g.userData, d = Math.hypot(g.position.x - cx, g.position.z - cz);
+    const lp = r.last || g.position.clone(); const sp = Math.hypot(g.position.x - lp.x, g.position.z - lp.z) / Math.max(dt, 1e-3); r.last = (r.last || new THREE.Vector3()).copy(g.position);
+    r.spd = (r.spd ?? 0) * 0.85 + sp * 0.15;
+    if (u.dead) { if (r.cur !== r.actions.Death01) { play(r, 'Death01', 0.12); r.actions.Death01.timeScale = 1.15; } }
+    else if (r.spd > 2.6 && r.kind !== 'zombie') play(r, 'Jog_Fwd_Loop');
+    else if (r.spd > 0.25) { play(r, 'Walk_Loop'); if (r.cur) r.cur.timeScale = r.kind === 'zombie' ? r.gait * Math.min(1.6, 0.6 + r.spd * 0.5) : Math.min(1.4, 0.5 + r.spd * 0.45); }
+    else play(r, 'Idle_Loop');
+    if (d > 80 && r.posed) continue;                      // frozen far away (still holds its last pose)
+    r.frame++; const every = d < 35 ? 1 : 3; if (r.frame % every) continue;
+    r.mixer.update(dt * every);
+    if (r.kind === 'zombie') zombiePose(r, u.dead ? Math.max(0, 1 - (u.deadT || 0) * 3) : 1);
+    r.posed = true;
+  }
+}
+export function forgetRig(g) { rigs.delete(g); }
+
+// one posed, painted, static zombie mesh (group space, faces +x) for InstancedMesh hordes
+export function bakeZombie() {
+  const z = makeRigged('zombie'), r = z.userData.rig; rigs.delete(z);
+  play(r, 'Walk_Loop', 0); r.mixer.update(0.35); z.updateMatrixWorld(true); zombiePose(r, 1); z.updateMatrixWorld(true);
+  let sm = null; r.model.traverse(o => { if (o.isSkinnedMesh) sm = o; });
+  const n = sm.geometry.attributes.position.count, pos = new Float32Array(n * 3), v = new THREE.Vector3();
+  for (let i = 0; i < n; i++) { sm.getVertexPosition(i, v); v.applyMatrix4(sm.matrixWorld); pos.set([v.x, v.y, v.z], i * 3); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const c = sm.geometry.attributes.color, cc = new Float32Array(n * 3); for (let i = 0; i < n; i++) cc.set([c.getX(i), c.getY(i), c.getZ(i)], i * 3); g.setAttribute('color', new THREE.BufferAttribute(cc, 3));
+  g.setIndex(sm.geometry.index); g.computeVertexNormals();
+  const e = z.userData.eyeLocal[1].clone().applyMatrix4(z.userData.head.matrixWorld); g.userData.eye = [e.x, e.y, Math.abs(e.z)];
+  return g;
+}

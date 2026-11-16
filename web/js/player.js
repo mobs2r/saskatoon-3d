@@ -13,7 +13,7 @@ export const PK = { STEP: 0.35, VAULT: 1.25, MANTLE: 2.2, CLIMB: 3.3, HANG: 1.85
 export async function loadPlayer(T) {
   const gl = new GLTFLoader();
   const [ch, ual, ual2] = await Promise.all([gl.loadAsync('models/player.glb'), gl.loadAsync('models/ual1.glb'), gl.loadAsync('models/ual2.glb')]);
-  const root = ch.scene; const mat = psxMaterial({ map: T.fabric, vertexColors: true });
+  const root = ch.scene; const mat = psxMaterial({ map: T.fabric, vertexColors: true, skinSafe: true });
   root.traverse(o => { if (o.isSkinnedMesh || o.isMesh) { o.material = mat; o.frustumCulled = false; } });
   const keep = ['Idle_Loop', 'Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop', 'Crouch_Idle_Loop', 'Jump_Loop', 'Jump_Start', 'Jump_Land', 'Death01', 'Roll',
     'ClimbUp_1m', 'NinjaJump_Start', 'NinjaJump_Idle_Loop', 'NinjaJump_Land', 'Idle_Rail_Loop'];
@@ -29,7 +29,7 @@ export async function loadPlayer(T) {
 export function makeBoard(T) {
   const g = new THREE.Group();
   const deckMat = psxMaterial({ map: T.board, tint: 0xffffff }), dark = psxMaterial({ tint: 0x777a7e }), wheel = psxMaterial({ tint: 0xe8e2d0 });
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.025, 0.8), deckMat); deck.position.y = 0.09; g.add(deck);
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.025, 0.8), deckMat); deck.position.y = 0.09; g.add(deck); g.userData.deckMat = deckMat;
   for (const z of [-0.27, 0.27]) {
     const tr = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.03, 0.05), dark); tr.position.set(0, 0.06, z); g.add(tr);
     for (const x of [-0.09, 0.09]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(0.027, 0.027, 0.03, 6).rotateZ(Math.PI / 2), wheel); w.position.set(x, 0.03, z); g.add(w); }
@@ -62,16 +62,19 @@ export class Player {
     this.mode = 'walk'; this.sub = 'ground';
     this.name = 'Player 1';
     this.stats = { score: 0, best: 0, bestName: '', lameshots: 0, tricks: 0, parkour: 0 };
-    this.loadout = { primary: 'Skateboard', secondary: null };
+    // Loadout: two fully interchangeable slots. Anything goes in either slot (boards, pistols, SMGs, ARs, LMGs, melee), two boards or two
+    // long guns included. You can ride if EITHER slot holds a board; with no board you're on foot. R swaps the active slot (with two boards
+    // that trades decks). Two-handed guns can be fired while riding with a stance penalty (missions.js: wider spread / miss chance).
+    this.loadout = { primary: 'Skateboard', secondary: null }; this.activeSlot = 'primary';
     this.score = 0; this.combo = []; this.comboPts = 0; this.comboMult = 0; this.msg = ''; this.msgT = 0; this.landT = 0; this.pops = [];
     this.trick = null; this.charge = 0; this.grind = null; this.balance = 0; this.bailT = 0; this.pk = null; this.hang = null; this.pushT = 0;
     this.speed = 0; this._lp = null; this.paused = false;
     this.keys = new Set(); this.axis = { x: 0, y: 0 }; this.sprint = false; this.grabT = 0; this.grabbing = null;
   }
-  placeBackBoard(o = this.backOff || [0, 0.05, -0.2, 0, 0, 0]) { // offset in metres, in spine_03 local axes
+  placeBackBoard(o = this.backOff || [0, 0.0, 0.2, -Math.PI / 2, 0, 0.08]) { // offset in metres, in spine_03 local axes
     const b = this.backBoard, k = b.userData.k || 1; b.position.set(o[0] * k, o[1] * k, o[2] * k); b.rotation.set(o[3], o[4], o[5]);
   }
-  play(name, fade = 0.15, from = 0) {
+  play(name, fade = 0.2, from = 0) {
     const a = this.actions[name]; if (!a || this.cur === a) return a;
     a.reset(); a.time = from; a.paused = false; a.fadeIn(fade).play(); if (this.cur) this.cur.fadeOut(fade); this.cur = a; return a;
   }
@@ -79,12 +82,24 @@ export class Player {
   say(t, d = 1.6) { this.msg = t; this.msgT = d; }
   pop(t, d = 1.6) { this.pops.push({ t, life: d, max: d }); if (this.pops.length > 4) this.pops.shift(); }
   onFoot() { return this.mode === 'walk'; }
+  hasBoard() { return /skateboard/i.test(this.loadout.primary || '') || /skateboard/i.test(this.loadout.secondary || ''); }
+  // the weapon you shoot with: the active slot if it's a gun/melee, otherwise the other slot
+  weapon() { const a = this.loadout[this.activeSlot], o = this.loadout[this.activeSlot === 'primary' ? 'secondary' : 'primary']; return a && !/skateboard/i.test(a) ? a : (o && !/skateboard/i.test(o) ? o : null); }
+  giveItem(item) { const L = this.loadout; if (L.primary === item || L.secondary === item) return 'slot'; if (!L.secondary) { L.secondary = item; return 'secondary'; } if (!L.primary) { L.primary = item; return 'primary'; } return 'bag'; }
+  swapSlots() {
+    const L = this.loadout; this.activeSlot = this.activeSlot === 'primary' ? 'secondary' : 'primary';
+    const both = /skateboard/i.test(L.primary || '') && /skateboard/i.test(L.secondary || '');
+    if (both) { this.deck = (this.deck || 0) ^ 1; const tint = this.deck ? 0x8ab4e8 : 0xffffff; this.board.userData.deckMat?.uniforms.tint.value.setHex(tint); this.pop(`Deck swap — ${this.deck ? 'blue' : 'natural'} deck`, 1.4); }
+    else this.pop(`${this.activeSlot.toUpperCase()}: ${L[this.activeSlot] || 'empty'}`, 1.4);
+    if (this.mode === 'skate' && !this.hasBoard()) { this.mode = 'walk'; this.sub = 'ground'; }
+  }
   onKey(c) {
     if (c === 'KeyE' && ['ground', 'manual'].includes(this.sub)) {
-      if (this.mode === 'walk') { if (this.loadout.primary !== 'Skateboard') { this.pop('No board in PRIMARY (Tab)'); return; } this.mode = 'skate'; this.sub = 'ground'; this.v = Math.hypot(this.hv.x, this.hv.y); }
+      if (this.mode === 'walk') { if (!this.hasBoard()) { this.pop('No board in either slot (Tab)'); return; } this.mode = 'skate'; this.sub = 'ground'; this.v = Math.hypot(this.hv.x, this.hv.y); }
       else { this.mode = 'walk'; this.sub = 'ground'; this.hv = { x: Math.cos(this.yaw) * Math.min(this.v, 2), y: Math.sin(this.yaw) * Math.min(this.v, 2) }; this.v = 0; this.endCombo(true); }
       return;
     }
+    if (c === 'KeyR' && !this.driving) { this.swapSlots(); return; }
     if (this.mode === 'walk') {
       if (c === 'Space') {
         if (this.sub === 'hang') { this.pullUp(); return; }
@@ -121,7 +136,7 @@ export class Player {
   release() {
     if (this.mode === 'walk') { if (this.sub === 'air' && this.jumpHeld && this.vz > 1.5) this.vz *= 0.55; this.jumpHeld = false; return; }  // short hop on tap
     if (!this.charging) return; this.charging = false;
-    if (this.sub === 'ground' || this.sub === 'manual') { this.vz = 4.3 + Math.min(this.charge, 0.45) * 3.2; this.sub = 'air'; this.charge = 0; this.addTrick('Ollie', 30); this.play('Jump_Loop', 0.08); }
+    if (this.sub === 'ground' || this.sub === 'manual') { this.vz = 3.7 + Math.pow(Math.min(1, this.charge / 0.38), 0.7) * 2.5; /* pop scales with crouch time, full at ~0.38 s */ this.sub = 'air'; this.charge = 0; this.addTrick('Ollie', 30); this.play('Jump_Loop', 0.08); }
   }
   addTrick(name, pts) { this.combo.push(name); this.comboPts += pts; this.comboMult += 1; this.landT = 0; this.stats.tricks++; }
   endCombo(clean) {
@@ -136,7 +151,7 @@ export class Player {
   bail(why = 'BAIL!') {
     const sp = this.mode === 'skate' ? this.v : Math.hypot(this.hv.x, this.hv.y);
     this.sub = 'bail'; this.bailT = 1.7; this.trick = null; this.grind = null; this.pk = null; this.hang = null; this.combo = []; this.comboPts = 0; this.comboMult = 0; this.say(why, 1.5);
-    this.bv = { x: Math.cos(this.yaw) * sp * 0.6, y: Math.sin(this.yaw) * sp * 0.6 }; this.v = 0; this.hv = { x: 0, y: 0 }; this.play('Death01', 0.05);
+    this.bv = { x: Math.cos(this.yaw) * sp * 0.6, y: Math.sin(this.yaw) * sp * 0.6 }; this.v = 0; this.hv = { x: 0, y: 0 }; this.play('Death01', 0.14);
   }
   leaveGrind(vz) { this.lastLine = this.grind?.line; this.lastLineT = 0.6; this.grind = null; this.sub = 'air'; this.vz = vz; }
 
@@ -310,8 +325,11 @@ export class Player {
     const paved = W.paved(this.p.x, this.p.y) || this.onPlatform();
     if (this.sub === 'ground' || this.sub === 'manual') {
       if (this.charging) this.charge += dt;
-      const turn = (left - right) * 2.4 * (0.45 + 0.55 * Math.min(1, this.v / 5)); this.yaw += turn * dt;
-      if (fwd && this.v < 8.5 && this.sub === 'ground') this.v += 5.5 * dt;
+      // carve with board inertia: yaw rate eases toward the input (~0.14 s), tighter at low speed, wider at speed; lean follows
+      const want = (left - right) * 2.4 * (0.45 + 0.55 * Math.min(1, this.v / 5)) / (1 + Math.max(0, this.v - 6) * 0.06); this.yawRate = (this.yawRate || 0) + (want - (this.yawRate || 0)) * Math.min(1, dt / 0.14); this.yaw += this.yawRate * dt;
+      this.lean = (this.lean || 0) + (-this.yawRate * Math.min(1, this.v / 6) * 0.1 - (this.lean || 0)) * Math.min(1, dt * 8);
+      // push cycle: discrete kicks (~0.55 s) with an eased impulse instead of constant thrust; mass keeps the speed afterwards
+      this.pushC = fwd && this.sub === 'ground' ? (this.pushC || 0) + dt : 0; const cof = this.coffeeT > 0 ? 1.15 : 1; if (fwd && this.sub === 'ground' && this.v < 8.8 * cof) { const ph = (this.pushC % 0.55) / 0.55; if (ph < 0.35) this.v += 7.2 * Math.sin(ph / 0.35 * Math.PI) * dt * (1 - this.v / 10); }
       if (back && this.sub === 'ground') this.v = Math.max(0, this.v - 7 * dt);
       this.v -= (paved ? 0.22 : 4.2) * dt;
       if (!this.onPlatform()) { const ahead = g.at(this.p.x + Math.cos(this.yaw), this.p.y + Math.sin(this.yaw)) - g.at(this.p.x, this.p.y); this.v -= 9.8 * ahead * 0.8 * dt; }
@@ -343,7 +361,7 @@ export class Player {
         if (this.trick) return this.bail('Over-rotated! BAIL');
         if (this.grabbing) { if (this.grabT < 0.25) return this.bail('Still grabbing! BAIL'); this.grab(false); }
         if (drop > 4.0) return this.bail('Too big! BAIL');
-        this.vz = 0; this.sub = 'ground'; this.landT = 0; this.play('Idle_Loop');
+        this.vz = 0; this.sub = 'ground'; this.landT = 0; this.v *= drop > 1.5 ? 0.9 : 0.97; this.landSquash = Math.min(1, 0.4 + drop * 0.25); this.play('Idle_Loop', 0.12);
         if (this.keys.has('KeyC')) { this.sub = 'manual'; this.balance = 0; this.addTrick('Manual', 0); }
       }
     } else if (this.sub === 'grind') {
@@ -353,11 +371,13 @@ export class Player {
       G.s += G.dir * this.v * dt;
       const pos = W.grindPos(G); if (!pos) return this.leaveGrind(1.0);
       this.p.x = pos.x; this.p.y = pos.y; this.z = pos.z; this.yaw = pos.yaw + (G.dir < 0 ? Math.PI : 0); this.fallFrom = this.z;
+      if (this.snapFrom && this.snapT < 0.1) { this.snapT += dt; const e = Math.min(1, this.snapT / 0.1), k = e * e * (3 - 2 * e), F = this.snapFrom; this.p.x = F.x + (this.p.x - F.x) * k; this.p.y = F.y + (this.p.y - F.y) * k; this.z = F.z + (this.z - F.z) * k; }
       this.play('Crouch_Idle_Loop');
     }
   }
   onPlatform() { return this.z > this.W.ground.at(this.p.x, this.p.y) + 0.3; }
   startGrind(gr) {
+    this.snapFrom = { x: this.p.x, y: this.p.y, z: this.z, yaw: this.yaw }; this.snapT = 0;   // ease onto the line instead of popping
     this.grind = gr; this.sub = 'grind'; this.vz = 0; this.balance = 0; this.trick = null; this.v = Math.max(this.v, 3);
     const nm = this.keys.has('KeyK') ? 'Boardslide' : this.keys.has('KeyJ') ? 'Nosegrind' : this.keys.has('KeyL') ? 'Crooked' : '50-50';
     const spot = gr.kind === 'curb' ? 'curb' : gr.kind === 'rail' ? 'rail' : gr.kind === 'bench' ? 'bench' : 'ledge';
@@ -368,9 +388,9 @@ export class Player {
     const skate = this.mode === 'skate' && this.sub !== 'bail';
     this.obj.position.copy(V(this.p.x, this.p.y, this.z + (skate ? 0.11 : 0)));
     const face = -this.yaw + Math.PI / 2 + (skate ? -Math.PI / 2 : 0);   // sideways stance on the board
-    this.obj.rotation.set(0, face, 0);
+    this.obj.rotation.order = 'YXZ'; this.obj.rotation.set(0, face, 0); if (skate) { this.obj.rotation.x = (this.lean || 0); this.landSquash = Math.max(0, (this.landSquash || 0) - dt * 4); this.obj.position.y -= (this.landSquash || 0) * 0.08; }
     this.board.visible = this.mode === 'skate';
-    this.backBoard.visible = this.mode === 'walk' && this.loadout.primary === 'Skateboard';
+    this.backBoard.visible = this.mode === 'walk' && this.hasBoard();
     if (this.board.visible) {
       let roll = 0, yawx = 0;
       if (this.trick) { const t = this.trick.t / this.trick.dur; roll = this.trick.roll * t * Math.PI * 2; yawx = this.trick.yaw * t * Math.PI * 2; }
