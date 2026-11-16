@@ -1,0 +1,139 @@
+// Player procedural animation layer (M3), applied after the UAL clips every frame (player.sync → poseFx):
+// - SKATE: knees-bent riding stance with balance arms; a real push (the back foot steps off, plants and kicks back while the
+//   front knee loads); tucked knees and wide arms in the air; reaching down for grabs; wide arms on grinds; manuals lean.
+// - GUNS: every gun has a model (Walt's .22, 9 mm, revolver, Uzi, pump shotgun, hunting rifle, AK, LMG and Frost's scoped
+//   bolt-action with the pale walnut stock). Lowered at your side/low-ready when walking, raised on RMB or when firing: arms
+//   are aimed at the crosshair (two-handed grips, long guns shouldered), upper body twists to the aim, recoil kick and
+//   muzzle flash per shot, Frost's bolt is worked by the left hand, reloads dip the gun. Melee: the hockey stick swings.
+// - FINAL STAND: sat on the ground leaning back on one hand, gun up.
+// All the maths is in model space derived from the skeleton itself (hips give left/right), so it doesn't care how the GLB
+// was authored.
+import * as THREE from 'three';
+import { weaponInfo, weaponOf } from './gtahud.js';
+import { SK } from './player.js';
+
+const M = {}; const mat = (c) => M[c] ??= new THREE.MeshBasicMaterial({ color: c });
+function part(g, geo, c, x, y, z, rx = 0, ry = 0, rz = 0) { const m = new THREE.Mesh(geo, mat(c)); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); g.add(m); return m; }
+const box = (w, h, d) => new THREE.BoxGeometry(w, h, d), cyl = (r, l, n = 6) => new THREE.CylinderGeometry(r, r, l, n).rotateX(Math.PI / 2);
+// gun models: origin = the firing hand's grip, barrel along +z, top = +y. muzzle z returned in userData.mz; foregrip in userData.fg
+function makeGun(key) {
+  const g = new THREE.Group(), BL = 0x1a1a1c, GR = 0x2c2c2e, WD = 0x6a4224, MET = 0x50545a;
+  let mz = 0.2, fg = 0.0, long = false;
+  if (key === '22' || key === 'pistol') { part(g, box(0.028, 0.032, 0.19), key === '22' ? MET : BL, 0, 0.045, 0.06); part(g, box(0.026, 0.1, 0.036), key === '22' ? WD : GR, 0, -0.01, -0.012, -0.25); if (key === '22') part(g, cyl(0.007, 0.08), MET, 0, 0.05, 0.19); mz = key === '22' ? 0.23 : 0.16; }
+  else if (key === 'revolver') { part(g, cyl(0.009, 0.16), MET, 0, 0.05, 0.12); part(g, cyl(0.022, 0.045, 8), MET, 0, 0.04, 0.02); part(g, box(0.026, 0.1, 0.036), WD, 0, -0.01, -0.02, -0.3); mz = 0.2; }
+  else if (key === 'smg') { part(g, box(0.045, 0.06, 0.26), BL, 0, 0.04, 0.07); part(g, box(0.03, 0.17, 0.035), BL, 0, -0.05, 0.0); part(g, cyl(0.008, 0.06), BL, 0, 0.045, 0.22); mz = 0.25; fg = 0.12; }
+  else if (key === 'shotgun') { long = true; part(g, cyl(0.012, 0.62), BL, 0, 0.06, 0.32); part(g, cyl(0.01, 0.46), BL, 0, 0.035, 0.26); part(g, box(0.04, 0.05, 0.14), WD, 0, 0.035, 0.3); part(g, box(0.042, 0.07, 0.18), GR, 0, 0.05, 0.02);
+    part(g, box(0.035, 0.09, 0.34), WD, 0, 0.0, -0.22, 0.18); mz = 0.63; fg = 0.3; }
+  else if (key === 'rifle' || key === 'frost') { long = true; const stock = key === 'frost' ? 0xb08a5a : WD;
+    part(g, cyl(0.009, 0.66), key === 'frost' ? 0x22262c : BL, 0, 0.06, 0.38); part(g, box(0.038, 0.05, 0.62), stock, 0, 0.03, 0.18); part(g, box(0.034, 0.1, 0.32), stock, 0, -0.01, -0.24, 0.2);
+    part(g, cyl(0.017, 0.3, 8), 0x101012, 0, 0.115, 0.1); for (const z of [-0.05, 0.25]) part(g, cyl(0.024, 0.04, 8), 0x101012, 0, 0.115, z);   // scope + bells
+    part(g, box(0.012, 0.012, 0.05), MET, 0.035, 0.06, -0.03, 0, 0.5); mz = 0.71; fg = 0.3; }
+  else if (key === 'ar') { long = true; part(g, box(0.045, 0.07, 0.3), BL, 0, 0.05, 0.06); part(g, cyl(0.009, 0.3), BL, 0, 0.06, 0.36); part(g, box(0.05, 0.05, 0.16), 0x8a4a22, 0, 0.045, 0.27);
+    part(g, box(0.034, 0.13, 0.05), BL, 0, -0.04, 0.12, 0.35); part(g, box(0.034, 0.09, 0.3), 0x8a4a22, 0, 0.01, -0.22, 0.12); mz = 0.51; fg = 0.26; }
+  else if (key === 'lmg') { long = true; part(g, box(0.07, 0.1, 0.42), GR, 0, 0.05, 0.1); part(g, cyl(0.016, 0.5), BL, 0, 0.06, 0.55); part(g, box(0.08, 0.11, 0.1), 0x3a4a2a, -0.06, -0.02, 0.06);
+    part(g, box(0.04, 0.09, 0.28), BL, 0, 0.02, -0.25); for (const s of [-1, 1]) part(g, cyl(0.005, 0.24), MET, s * 0.04, -0.03, 0.62, 1.2, 0, s * 0.3); mz = 0.8; fg = 0.32; }
+  else if (key === 'melee') { part(g, cyl(0.014, 1.35), 0xc8a26a, 0, 0, 0.55); part(g, box(0.02, 0.09, 0.3), 0x1a1a1a, 0, -0.03, 1.27, 0, 0, 0); mz = 1.3; long = true; }
+  else { part(g, box(0.03, 0.035, 0.18), BL, 0, 0.045, 0.06); part(g, box(0.026, 0.1, 0.036), GR, 0, -0.01, -0.012, -0.25); mz = 0.16; }
+  const fl = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.22), new THREE.MeshBasicMaterial({ color: 0xffd070, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+  const fl2 = fl.clone(); fl2.rotation.y = Math.PI / 2; fl.add(fl2); fl.position.set(0, 0.06, mz + 0.08); fl.visible = false; g.add(fl);
+  g.userData = { mz, fg, long, fl, key }; g.traverse(o => { o.frustumCulled = false; }); return g;
+}
+
+const U0long = (k) => /shotgun|rifle|frost|ar|lmg/.test(k);   // long guns stay visible (slung low) on the board
+export function buildPlayerFx({ player: P, input, scene, cam, camState }) {
+  const B = {}; P.model.traverse(o => { if (o.isBone) B[o.name] = o; });
+  if (!B.upperarm_r || !B.thigh_l) return null;
+  const guns = {}; let cur = null;
+  const mq = new THREE.Quaternion(), mqi = new THREE.Quaternion(), _ax = new THREE.Vector3(), _pq = new THREE.Quaternion(), _q = new THREE.Quaternion(), _qi = new THREE.Quaternion();
+  const up = new THREE.Vector3(), down = new THREE.Vector3(), left = new THREE.Vector3(), right = new THREE.Vector3(), fwd = new THREE.Vector3(), trav = new THREE.Vector3(), tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
+  const wp = (b, v = new THREE.Vector3()) => b.getWorldPosition(v);
+  // rotate a bone about a MODEL-space axis
+  function rot(bone, axM, ang) { if (!bone || !ang) return; _ax.copy(axM).applyQuaternion(mq); bone.parent.getWorldQuaternion(_pq); _ax.applyQuaternion(_pq.invert()).normalize(); _q.setFromAxisAngle(_ax, ang); bone.quaternion.premultiply(_q); }
+  // swing a bone so that direction a moves toward b (model space)
+  const swing = (bone, a, b, ang) => { if (!ang) return; tmp.crossVectors(a, b); if (tmp.lengthSq() < 1e-6) return; rot(bone, tmp.normalize(), ang); };
+  // point bone→child along a WORLD direction (weight w)
+  const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _bw = new THREE.Quaternion();
+  function aim(bone, child, dir, w = 1) { if (!bone || !child || w <= 0) return; bone.updateMatrixWorld(true); wp(bone, _a); wp(child, _b); _b.sub(_a).normalize(); _q.setFromUnitVectors(_b, tmp2.copy(dir).normalize()); if (w < 1) _q.copy(_qi.identity().slerp(_q, w));
+    bone.getWorldQuaternion(_bw); _bw.premultiply(_q); bone.parent.getWorldQuaternion(_pq); bone.quaternion.copy(_pq.invert().multiply(_bw)); bone.updateMatrixWorld(true); }
+  const K = { sk: 0, air: 0, grind: 0, man: 0, aim: 0, down: 0, push: 0 }, ease = (k, v, r, dt) => { K[k] += (v - K[k]) * Math.min(1, dt * r); return K[k]; };
+  let shotT = -9, recoil = 0, swingT = -9;
+  addEventListener('exhibit-shot', (e) => { shotT = performance.now() / 1000; recoil = 1; if (e.detail?.melee || cur?.userData.key === 'melee') swingT = shotT; if (cur) { cur.userData.fl.visible = cur.userData.key !== 'melee'; cur.userData.fl.rotation.z = Math.random() * 3; setTimeout(() => { if (cur) cur.userData.fl.visible = false; }, 55); } });
+  const camDir = new THREE.Vector3(), aimDir = new THREE.Vector3(), grip = new THREE.Vector3();
+
+  P.poseFx = function (dt) {
+    const now = performance.now() / 1000, driving = !!P.driving;
+    P.obj.updateMatrixWorld(true); P.model.getWorldQuaternion(mq); mqi.copy(mq).invert();
+    // model-space frame from the skeleton: hips give left/right
+    up.set(0, 1, 0).applyQuaternion(mqi); down.copy(up).negate();
+    wp(B.thigh_l, tmp); wp(B.thigh_r, tmp2); left.copy(tmp).sub(tmp2).applyQuaternion(mqi); left.addScaledVector(up, -left.dot(up)).normalize(); right.copy(left).negate();
+    fwd.crossVectors(left, up).normalize();
+    trav.set(Math.cos(P.yaw), 0, -Math.sin(P.yaw)).applyQuaternion(mqi); trav.addScaledVector(up, -trav.dot(up)).normalize();
+    const skate = P.mode === 'skate' && P.sub !== 'bail' && !P.downed;
+    const kSk = ease('sk', skate && (P.sub === 'ground') ? 1 : 0, 10, dt), kAir = ease('air', skate && P.sub === 'air' ? 1 : 0, 12, dt), kGr = ease('grind', skate && P.sub === 'grind' ? 1 : 0, 12, dt), kMan = ease('man', skate && P.sub === 'manual' ? 1 : 0, 10, dt);
+    const kDown = ease('down', P.downed ? 1 : 0, 5, dt);
+    // ---------------- skating ----------------
+    if (kSk + kAir + kGr + kMan > 0.01) {
+      const frontL = left.dot(trav) > 0, fT = frontL ? B.thigh_l : B.thigh_r, bT = frontL ? B.thigh_r : B.thigh_l, fC = frontL ? B.calf_l : B.calf_r, bC = frontL ? B.calf_r : B.calf_l;
+      const sq = (P.landSquash || 0), bend = (0.32 + sq * 0.5) * kSk + 0.45 * kGr + 0.25 * kMan;
+      for (const [t, c] of [[fT, fC], [bT, bC]]) { swing(t, down, fwd, bend); swing(c, down, fwd, -bend * 1.7); }
+      P.obj.position.y -= bend * 0.12;
+      // push: the back foot steps off toward the toes side, plants ahead, kicks back past the tail, comes back up
+      const pu = P.pushAnim > 0 ? 1 - P.pushAnim / (SK.PUSH_MS / 1000) : 0, kp = ease('push', P.pushAnim > 0 ? 1 : 0, 14, dt) * kSk;
+      if (kp > 0.01) { const sw = pu < 0.3 ? pu / 0.3 * 0.4 : 0.4 - Math.min(1, (pu - 0.3) / 0.45) * 1.15, off = Math.sin(Math.min(1, pu * 1.3) * Math.PI);
+        swing(bT, down, trav, sw * kp); swing(bT, down, fwd, 0.22 * off * kp); swing(bC, down, fwd, -0.5 * off * kp); swing(fT, down, fwd, 0.25 * kp); swing(fC, down, fwd, -0.45 * kp);
+        swing(B.spine_01, fwd, trav, 0.35 * off * kp); P.obj.position.y -= 0.05 * kp; }
+      // balance arms: relaxed out riding, wide on grinds/manuals, up and out in the air
+      const arms = 0.32 * kSk + 1.15 * kGr + 0.95 * kMan + 0.9 * kAir;
+      swing(B.upperarm_l, down, left, arms); swing(B.upperarm_r, down, right, arms); swing(B.lowerarm_l, down, fwd, 0.35 * arms); swing(B.lowerarm_r, down, fwd, 0.35 * arms);
+      if (kMan > 0.01) { const nose = P.manualName === 'Nose Manual' ? 1 : -1, bal = Math.max(-1, Math.min(1, (P.balance || 0) / 60)); swing(B.spine_01, up, trav, (0.22 * nose + bal * 0.25) * kMan); }
+      if (kGr > 0.01) swing(B.spine_01, up, fwd, 0.25 * kGr);
+      // air: tuck the knees; grabs reach down to the deck
+      if (kAir > 0.01) { const gk = P.grabbing ? 1 : 0; for (const [t, c] of [[fT, fC], [bT, bC]]) { swing(t, down, fwd, (0.85 + 0.45 * gk) * kAir); swing(c, down, fwd, -(1.35 + 0.6 * gk) * kAir); }
+        if (gk) { swing(B.spine_01, up, fwd, 0.5 * kAir); swing(B.spine_03, up, fwd, 0.35 * kAir); }
+        // the deck comes up with the feet (it's what you're standing on)
+        P.obj.updateMatrixWorld(true); const fy = Math.min(wp(B.foot_l, tmp).y, wp(B.foot_r, tmp2).y) - 0.1; if (P.board.visible && fy > P.board.position.y) P.board.position.y += (fy - P.board.position.y) * kAir;
+        if (P.grabbing) { P.obj.updateMatrixWorld(true); const hand = /Indy|Mute|Melon|Stalefish/.test(P.grabbing) ? 'r' : 'l', bp = P.board.position; aim(B['upperarm_' + hand], B['lowerarm_' + hand], tmp.copy(bp).sub(wp(B['upperarm_' + hand], tmp2)), 0.9); aim(B['lowerarm_' + hand], B['hand_' + hand], tmp.copy(bp).sub(wp(B['lowerarm_' + hand], tmp2)), 0.9); } }
+    }
+    // ---------------- final stand: sat down ----------------
+    if (kDown > 0.01) { P.obj.position.y -= 0.74 * kDown; swing(B.spine_01, up, fwd.clone().negate(), 0.28 * kDown); swing(B.thigh_l, down, fwd, 1.45 * kDown); swing(B.thigh_r, down, fwd, 1.35 * kDown); swing(B.calf_l, down, fwd, -0.15 * kDown); swing(B.calf_r, down, fwd, -0.35 * kDown); swing(B.upperarm_l, down, fwd.clone().negate(), 0.6 * kDown); }
+    // ---------------- guns ----------------
+    const name = P.weapon(), wi = name ? weaponOf(name) : null; let key = wi ? wi.key : null; if (key === 'board') key = null;
+    const aiming = !driving && (input?.rmb || now - shotT < 0.9 || P.downed) && P.sub !== 'parkour' && P.sub !== 'hang' && P.sub !== 'bail';
+    if (!key && aiming && now - shotT < 0.9) key = '22';   // the bottomless fallback .22
+    const want = key && !driving && P.obj.visible !== false && (!skate || aiming || U0long(key)) ? key : null;
+    if ((cur?.userData.key || null) !== want) { if (cur) cur.visible = false; cur = want ? (guns[want] ||= (() => { const g = makeGun(want); scene.add(g); return g; })()) : null; if (cur) cur.visible = true; }
+    if (!cur) return;
+    let gripOn = false; const U = cur.userData, melee = U.key === 'melee', ka = ease('aim', aiming && !melee ? 1 : 0, 14, dt); recoil = Math.max(0, recoil - dt * 7);
+    const reloading = (P.reloadUntil || 0) > performance.now(), bolting = U.key === 'frost' && (P.boltUntil || 0) > performance.now() && now - shotT > 0.35;
+    if (camState && (!window.__POST || window.__AIMCAM)) { const cp = (camState.pitch || 0) * 0.6; camDir.set(Math.cos(camState.yaw) * Math.cos(cp), -Math.sin(cp), -Math.sin(camState.yaw) * Math.cos(cp)); } else cam.getWorldDirection(camDir); const sw = window.__CRIP?.sway || [0, 0]; aimDir.copy(camDir); aimDir.y += sw[1] * 0.8 + recoil * (U.long ? 0.18 : 0.3) - (reloading ? 0.6 : 0); { const yaw = Math.atan2(aimDir.x, aimDir.z) + sw[0] * 0.8; const h = Math.hypot(aimDir.x, aimDir.z); aimDir.x = Math.sin(yaw) * h; aimDir.z = Math.cos(yaw) * h; } aimDir.normalize();
+    // world-space frame
+    const L = left.clone().applyQuaternion(mq), R = L.clone().negate(), D = new THREE.Vector3(0, -1, 0), F = fwd.clone().applyQuaternion(mq);
+    if (ka > 0.01) {
+      // twist the upper body toward the aim (half each on spine_01 / spine_03), then aim the arms
+      const am = aimDir.clone().applyQuaternion(mqi); am.addScaledVector(up, -am.dot(up)).normalize(); const tw = Math.max(-1.1, Math.min(1.1, Math.atan2(tmp.crossVectors(fwd, am).dot(up), fwd.dot(am))));
+      rot(B.spine_01, up, tw * 0.45 * ka); rot(B.spine_03, up, tw * 0.45 * ka); P.obj.updateMatrixWorld(true);
+      if (U.long) {   // shouldered: the butt sits in the right shoulder pocket, the grip hand reaches it with the elbow dropped
+        const sh = wp(B.upperarm_r, new THREE.Vector3()); grip.copy(sh).addScaledVector(L, 0.11).addScaledVector(D, 0.04).addScaledVector(aimDir, 0.33); gripOn = true;
+        aim(B.upperarm_r, B.lowerarm_r, tmp.copy(grip).sub(sh).addScaledVector(D, 0.3).addScaledVector(R, 0.12), ka); const el = wp(B.lowerarm_r, new THREE.Vector3()); aim(B.lowerarm_r, B.hand_r, tmp.copy(grip).sub(el), ka); }
+      else { aim(B.upperarm_r, B.lowerarm_r, aimDir, ka); aim(B.lowerarm_r, B.hand_r, aimDir, ka); }
+    } else if (!melee && U.long) {   // low ready
+      aim(B.upperarm_r, B.lowerarm_r, tmp.copy(D).multiplyScalar(0.9).addScaledVector(R, 0.25).addScaledVector(F, -0.1), 0.8); aim(B.lowerarm_r, B.hand_r, tmp.copy(F).multiplyScalar(0.8).addScaledVector(L, 0.35).addScaledVector(D, 0.35), 0.8);
+    } else if (melee) {   // stick: carried low; a click swings it through
+      const st = now - swingT, s = st < 0.32 ? Math.sin(st / 0.32 * Math.PI) : 0, ph = st < 0.32 ? st / 0.32 : 1;
+      if (s > 0) { aim(B.upperarm_r, B.lowerarm_r, tmp.copy(F).multiplyScalar(0.6 + ph * 0.4).addScaledVector(R, 0.6 - ph).addScaledVector(D, -0.4 + ph * 0.9), s); aim(B.lowerarm_r, B.hand_r, tmp.copy(F).addScaledVector(L, ph * 0.8 - 0.2), s); }
+    }
+    // place the gun in the right hand
+    P.obj.updateMatrixWorld(true); const hp = wp(B.hand_r, new THREE.Vector3()), lp = wp(B.lowerarm_r, new THREE.Vector3()); let gd;
+    if (melee) { const st = now - swingT, ph = st < 0.32 ? st / 0.32 : 1; gd = st < 0.32 ? tmp.copy(F).multiplyScalar(0.3 + ph).addScaledVector(L, ph * 1.4 - 0.6).addScaledVector(D, 0.2 + ph * 0.5) : tmp.copy(F).multiplyScalar(0.45).addScaledVector(D, 0.9); }
+    else if (ka > 0.01) gd = tmp.copy(hp).sub(lp).normalize().lerp(aimDir, ka);
+    else if (U.long) gd = tmp.copy(F).multiplyScalar(0.75).addScaledVector(D, 0.45).addScaledVector(L, 0.35);
+    else gd = tmp.copy(hp).sub(lp).normalize().multiplyScalar(0.7).addScaledVector(F, 0.5);
+    if (reloading) gd.addScaledVector(L, 0.5).addScaledVector(D, 0.3);
+    gd.normalize(); cur.position.copy(hp); if (gripOn) cur.position.lerp(grip, ka); cur.position.addScaledVector(gd, -recoil * 0.05); cur.up.set(0, 1, 0); cur.lookAt(tmp2.copy(cur.position).add(gd));
+    if (melee) cur.position.addScaledVector(gd, -0.45);
+    // support hand: foregrip on long guns, cupping the pistol, working Frost's bolt, or at the mag while reloading
+    if (!melee && (ka > 0.01 || U.long)) { cur.updateMatrixWorld(true); const T = new THREE.Vector3(0, 0.0, bolting ? -0.02 : reloading ? 0.05 : (U.long ? U.fg : -0.01)).applyMatrix4(cur.matrixWorld); if (bolting) T.addScaledVector(R, 0.06).y += 0.04;
+      const kL = Math.max(ka, U.long ? 0.8 : 0), sh = wp(B.upperarm_l, new THREE.Vector3()); aim(B.upperarm_l, B.lowerarm_l, tmp.copy(T).sub(sh).addScaledVector(D, 0.12), kL); const el = wp(B.lowerarm_l, new THREE.Vector3()); aim(B.lowerarm_l, B.hand_l, tmp.copy(T).sub(el), kL); }
+  };
+  window.__PFX = { guns, B, K }; return P.poseFx;
+}

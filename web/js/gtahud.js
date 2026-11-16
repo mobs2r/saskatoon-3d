@@ -23,8 +23,8 @@ export function weaponInfo(P) {
 export function useRound(P, pop) {
   const W = weaponInfo(P); if (!W.clip) return true; const a = W.ammo, t = performance.now();
   if (P.reloadUntil > t) return false;
-  if (a.clip <= 0) { if (a.res > 0) { const n = Math.min(W.clip, a.res); a.res -= n; a.clip = n; P.reloadUntil = t + 1100; pop('Reloading…', '#ffd040'); } else pop('Out of ammo — loot zombies for rounds', '#ff9040'); return false; }
-  if (W.key === 'frost') { if (P.boltUntil > t) return false; P.boltUntil = t + 1350; setTimeout(() => window.__sfxBolt?.(), 420); }   // slow bolt cycling
+  if (a.clip <= 0) { if (a.res > 0) { const n = Math.min(W.clip, a.res); a.res -= n; a.clip = n; P.reloadUntil = t + 1100 * (window.__CRIP?.reloadK() || 1); pop('Reloading…', '#ffd040'); } else pop('Out of ammo — loot zombies for rounds', '#ff9040'); return false; }
+  if (W.key === 'frost') { if (P.boltUntil > t) return false; P.boltUntil = t + 1350 * (window.__CRIP?.reloadK() || 1); setTimeout(() => window.__sfxBolt?.(), 420); }   // slow bolt cycling
   a.clip--; return true;
 }
 window.__weaponInfo = weaponInfo; window.__weaponOf = weaponOf;

@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { npcReady, makeRigged } from './npc.js';
 import { useRound } from './gtahud.js';
 import { V } from './world.js';
+import { sever, limbOfHit } from './gore.js';
 import { Dialogue } from './dialogue.js';
 const KEY = 'saskatoon07.campaign.v1';
 export const FACTIONS = {
@@ -154,19 +155,27 @@ export class Missions {
     // that is what provokes them (life.js).
     if (window.__NOGUN) { this.pop('No guns in here', '#ffd21a'); return; }
     if ((window.__JAM || 0) > performance.now() && this.player.weapon()) { this.pop('Jammed! (Bramble)', '#bfd8ff'); return; }
-    const A = this.active, P = this.player, L = this.life; this.ray.setFromCamera(new THREE.Vector2(0, 0), this.camera); this.ray.far = /frost/i.test(P.weapon() || '') ? 140 : 40;
+    const A = this.active, P = this.player, L = this.life; const sw = window.__CRIP?.sway || [0, 0]; this.ray.setFromCamera(new THREE.Vector2(sw[0], sw[1]), this.camera);   // crippled arms: the aim drifts this.ray.far = /frost/i.test(P.weapon() || '') ? 140 : 40;
     const targets = [...this.zombies, ...(L ? L.zombies : [])].filter(z => !z.userData.dead), npcs = L ? L.npcs.filter(n => !n.userData.dead) : [];
     const hits = this.ray.intersectObjects([...targets, ...npcs], true);
     const pp = V(P.p.x, P.p.y, P.z + 1);
     const melee0 = P.mode === 'walk' && hits.length && hits[0].object.userData.zombie && hits[0].object.userData.zombie.position.distanceTo(pp) < 2.6;
     if (!melee0 && !useRound(P, (t, c) => this.pop(t, c))) return;   // ammo: clip/reserve per gun type (gtahud.js)
-    this.flash();
+    this.flash(); dispatchEvent(new CustomEvent('exhibit-shot', { detail: { melee: melee0 } }));
     if (!hits.length) return;
     const o = hits[0].object;
-    if (o.userData.npc && !o.userData.zombie) { const n = o.userData.npc, melee = n.position.distanceTo(pp) < 2.6 && P.mode === 'walk'; L.attackNpc(n, melee); return; }
+    if (o.userData.npc && !o.userData.zombie) { const n = o.userData.npc, melee = n.position.distanceTo(pp) < 2.6 && P.mode === 'walk'; L.attackNpc(n, melee, hits[0]); return; }
     const z = o.userData.zombie, d = z.position.distanceTo(pp), amb = !!z.userData.ambient;
     const FR = /frost/i.test(P.weapon() || '');   // Frost's Rifle: most powerful gun in the game — one-shot kills, no lameshot rule, 4 dmg on bosses
     if (z.userData.bossHp > 1) { z.userData.bossHp -= FR ? 4 : 1; z.userData.stagger = 0.35; if (z.userData.bossHp > 0) { this.pop(`${z.userData.bossName || 'BOSS'} — ${Math.max(0, z.userData.bossHp)} HP`, '#ff8040'); return; } }
+    // limb hits (M3): free-roam / ambient dead lose an arm or a leg instead of dropping (legs → crawler). A maim isn't a kill: no
+    // lameshot penalty, and trick shots still pay. Big guns can take the head clean off (that one is a kill).
+    { const zu = z.userData, lb = zu.rig && !zu.bossHp && !zu.onKill && (amb || !A) && !(d < 2.6 && P.mode === 'walk') ? limbOfHit(hits[0]) : null, nl = Object.keys(zu.lost || {}).length;
+      const big = FR || /shotgun|lmg|rifle/i.test(window.__weaponInfo?.(P)?.key || '');
+      if (lb && /arm|leg/.test(lb) && nl < 2 && Math.random() < (FR ? 0.3 : 0.6) && sever(z, lb, P.p, { power: big ? 2 : 1 })) {
+        const tr = this.trickActive() || this.t - this.lastTrick < 0.75, pts = tr ? 100 * Math.max(1, P.comboMult) : 0; if (A) A.score += pts; else P.score += pts;
+        this.pop(`${lb.startsWith('leg') ? 'LEG OFF — CRAWLER' : 'ARM OFF'}${pts ? ' +' + pts : ''}`, '#ff7050'); return; }
+      if (lb === 'head' && big && Math.random() < 0.7) sever(z, 'head', P.p, { power: 2 }); }
     const award = (label, pts) => { if (A && !amb) this.kill(z, label, pts); else { L.killZombie(z, 'player'); if (A) A.score += pts; else P.score += pts; this.pop(`${label} +${pts}`); } };
     if (d < 2.6 && P.mode === 'walk') { award('ZOMBIE CLICK', 250); return; }        // hockey-stick clear, up close on foot
     if (z.userData.melee) { this.pop('Up close, on foot — hockey stick!'); return; }

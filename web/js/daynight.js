@@ -43,7 +43,7 @@ export function makeDay({ PSX, sky, post, Q, sunDir, save }) {
       if (sky) sky.userData.u.uTime.value = t; api.apply();
       // pick the 8 strongest nearby point lights
       const c = cam.position, pl = api._pl; pl.length = 0;
-      for (const L of api.lights) { const k = L.k ? L.k() : 1; if (k <= 0.01) continue; const p = typeof L.pos === 'function' ? L.pos() : L.pos; if (!p) continue; const d = p.distanceTo(c); if (d > 70) continue; pl.push([d / (k + 0.2), p, L, k]); }
+      for (const L of api.lights) { const k = L.k ? L.k() : 1; if (k <= 0.01) continue; const p = typeof L.pos === 'function' ? L.pos() : L.pos; if (!p) continue; const d = p.distanceTo(c); if (d > 70) continue; pl.push([d / (k + 0.2) * (L.pri || 1), p, L, k]); }
       pl.sort((a, b) => a[0] - b[0]);
       for (let i = 0; i < 8; i++) { const e = pl[i]; if (e) { U.uPL.value[i].set(e[1].x, e[1].y, e[1].z, e[2].r); U.uPLc.value[i].set(e[2].col.r * e[3], e[2].col.g * e[3], e[2].col.b * e[3]); } else { U.uPL.value[i].set(0, -1e5, 0, 0.001); U.uPLc.value[i].set(0, 0, 0); } }
       if (save && (api._sv = (api._sv || 0) + dt) > 10) { api._sv = 0; save.clock = api.h; save.moonPhase = api.phase; }

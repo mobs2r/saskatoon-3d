@@ -3,9 +3,10 @@
 // sparse streets, horde "soft walls" on the Broadway and University bridges, player health, and Fallout-style provocation:
 // survivors are friendly until you hit them (or until your Lane Watch rep drops to Hostile), then guards shoot and civilians run.
 import * as THREE from 'three';
-import { npcReady, makeRigged, bakeZombie } from './npc.js';
+import { npcReady, makeRigged, bakeZombie, boneProp } from './npc.js';
 import { V } from './world.js';
 import { psxMaterial, tex } from './psx.js';
+import { initGore, sever, limbOfHit } from './gore.js';
 import { makeZombie, Save, repTier, ragdollStart, ragdollStep, FACTIONS } from './missions.js';
 import { sfx, VOICES } from './dialogue.js';
 import { tomAt, TOM_MENU, TOM_VOICES, TOM_RADIUS, tomLine } from './tomhortons.js';
@@ -160,6 +161,17 @@ export class Life {
       this.lanterns.push(this.makeLantern(x + (i % 2 ? 1.3 : -1.3), y + (i % 2 ? 0.4 : -0.4), z + 2.15));
       const vend = this.addNpc(makePerson({ coat: v.color === 0xe8e8e0 ? 0xd8d8d0 : undefined }), x, y + (i % 2 ? 1.3 : -1.3), { role: 'vendor', vendor: v, yaw: i % 2 ? -Math.PI / 2 : Math.PI / 2 });
     });
+    // the camp MEDIC (M3): a white first-aid tent with a red cross on the row's east end; mends crippled limbs and HP for cash
+    { const x = C.x1 - 7, y = rowY, z = g.at(x, y); this.placed.push([x, y, 4]);
+      const white = M(0xe8e6de), red = M(0xc81818);
+      add(new THREE.CylinderGeometry(1.5, 1.5, 3.0, 3).rotateZ(Math.PI / 2).rotateX(-Math.PI / 2), white, x, y + 1.6, z + 0.74, 0);
+      for (const s of [-1, 1]) { add(new THREE.BoxGeometry(0.62, 0.16, 0.02), red, x + s * 1.51, y + 1.6, z + 1.0, Math.PI / 2); add(new THREE.BoxGeometry(0.16, 0.62, 0.02), red, x + s * 1.51, y + 1.6, z + 1.0, Math.PI / 2); }
+      add(new THREE.BoxGeometry(1.9, 0.12, 0.7), M(0x3a5a3a), x, y - 0.4, z + 0.45, 0); for (const dx of [-0.85, 0.85]) add(new THREE.BoxGeometry(0.06, 0.45, 0.06), M(0x8a8a8a), x + dx, y - 0.4, z + 0.22);   // stretcher cot
+      add(new THREE.BoxGeometry(0.4, 0.3, 0.25), white, x + 1.4, y - 0.4, z + 0.15, 0); add(new THREE.BoxGeometry(0.2, 0.06, 0.26), red, x + 1.4, y - 0.4, z + 0.31, 0);   // first-aid box
+      this.col.addCircle(x, y + 1.6, 1.4, { zTop: z + 1.6, kind: 'tent' });
+      const med = this.addNpc(makePerson({ coat: 0xe8e6de, hatc: 0xe8e6de, backpack: false, plain: true }), x - 0.6, y - 1.4, { role: 'vendor', yaw: -Math.PI / 2 });
+      Object.assign(med.userData, { medic: true, name: 'Medic Ruth', vendor: { medic: true, item: 'Patch-up', price: 0 } });
+      boneProp(med, 'upperarm_l', new THREE.BoxGeometry(0.05, 0.1, 0.12), M(0xc81818), [0.32, 1.38, 0]); this.medic = med; }
     // tents (ridge tents in faded nylon) and tarp lean-tos
     for (let i = 0; i < 12; i++) { const p = pick(2.4); if (!p) continue; const [x, y] = p, z = g.at(x, y), ry = rnd() * 3;
       add(new THREE.CylinderGeometry(1.15, 1.15, 2.4, 3).rotateZ(Math.PI / 2).rotateX(-Math.PI / 2), tarp[i % tarp.length], x, y, z + 0.56, ry);
@@ -268,21 +280,30 @@ export class Life {
       this.scene.add(g); this.zombies.push(g); return;
     }
   }
-  killZombie(z, by, from, power = 1.2) { const u = z.userData; if (u.dead) return; u.dead = true; const f = from || this.player.p; { const zx = u.x ?? z.position.x, zy = u.y ?? -z.position.z, l = Math.hypot(zx - f.x, zy - f.y) || 1; initBlood(this.scene, this.ground); spray(zx, zy, this.ground.at(zx, zy) + 1.3, 'zombie', (zx - f.x) / l, (zy - f.y) / l); setTimeout(() => pool(zx, zy, 'zombie'), 700); } ragdollStart(z, f.x, f.y, power); if (by === 'player') this.loot(u); }
+  killZombie(z, by, from, power = 1.2) { const u = z.userData; if (u.dead) return; u.dead = true; const f = from || this.player.p; { const zx = u.x ?? z.position.x, zy = u.y ?? -z.position.z, l = Math.hypot(zx - f.x, zy - f.y) || 1; initBlood(this.scene, this.ground); spray(zx, zy, this.ground.at(zx, zy) + 1.3, 'zombie', (zx - f.x) / l, (zy - f.y) / l); setTimeout(() => pool(zx, zy, 'zombie'), 700); } ragdollStart(z, f.x, f.y, power); if (by === 'player') { this.loot(u); this.revive(); }
+    if (power >= 1.9 && u.rig && Math.random() < 0.55) { initGore(this.scene, this.ground); const L = ['armL', 'armR', 'legL', 'legR']; sever(z, L[Math.floor(Math.random() * 4)], f, { power, full: true }); if (Math.random() < 0.3) sever(z, L[Math.floor(Math.random() * 4)], f, { power }); } }
   // zombie loot: cash every kill, sometimes rounds for your gun, rarely a vest
   loot(u) { const S = this.SV, c = 8 + Math.floor(Math.random() * 28); S.cash += c; let t = `+$${c}`;
     const W = window.__weaponInfo?.(this.player); if (W?.clip && W.key !== '22' && Math.random() < 0.35) { const n = 2 + Math.floor(Math.random() * W.clip * 0.4); W.ammo.res += n; t += ` · +${n} rounds`; }
     if (Math.random() < 0.05) { this.armor = Math.min(100, this.armor + 25); S.armor = this.armor; t += ' · vest scrap +25 armor'; }
     Save.save(S); this.MS.pop(t, '#7dff7a'); }
   // ---------------- damage / death ----------------
-  hurt(n, why) {
+  hurt(n, why, limb) {
     if (window.__TITLE) return;
-    if (this.dead || this.godT > this.t) return; const ab = Math.min(this.armor, n); this.armor -= ab; n -= ab; this.hp -= n; this.SV.armor = this.armor; this.lastHurt = this.t; this.MS.pop(`-${n} ${why || ''}`.trim(), '#ff5040');
+    if (this.dead || this.godT > this.t) return; const ab = Math.min(this.armor, n); this.armor -= ab; n -= ab; this.SV.armor = this.armor; this.lastHurt = this.t;
     document.body.classList.add('hurt'); setTimeout(() => document.body.classList.remove('hurt'), 160);
-    if (this.hp <= 0) this.die(why);
+    if (this.downed) { this.downed.dmg += n; if (n >= 1 && Math.random() < 0.3) this.MS.pop(`-${n} ${why || ''}`.trim(), '#ff5040'); if (this.downed.dmg > 45) this.endStand(why); return; }
+    this.hp -= n; this.MS.pop(`-${n} ${why || ''}`.trim(), '#ff5040'); window.__CRIP?.hit(n, why, limb);
+    if (this.hp <= 0) { if (this.canStand(why)) this.startStand(why); else this.die(why); }
   }
+  // FINAL STAND (M3): at 0 HP on foot you go down instead of dying — sat on the ground, still shooting. Kill anything in the next
+  // 15 s to get a second wind (30 HP); bleed out, or take 45 more damage, and it's over. One per minute.
+  canStand(why) { const P = this.player; return why && !P.driving && !this.MS.blocking && !window.__TITLE && this.t > (this.standCd || 0) && !/fell|drown|horde/i.test(why); }
+  startStand(why) { const P = this.player; this.hp = 1; this.downed = { t: 15, dmg: 0, why }; P.downed = true; if (P.mode === 'skate') { P.mode = 'walk'; P.sub = 'ground'; } this.MS.pop('FINAL STAND — kill something to get back up!', '#ff4030'); sfx('moan', 0.6); window.__CRIP?.standUI(15, true); }
+  endStand(why) { this.player.downed = false; this.downed = null; window.__CRIP?.standUI(0, false); this.die(why || 'Bled out'); }
+  revive() { if (!this.downed) return; const P = this.player; P.downed = false; this.downed = null; this.hp = 30; this.godT = this.t + 2; this.standCd = this.t + 60; window.__CRIP?.standUI(0, false); this.MS.pop('SECOND WIND', '#7dff7a'); }
   die(why, title) {
-    this.dead = true; this.hp = 0; const lost = Math.floor(this.SV.cash * 0.25); this.SV.cash -= lost; Save.save(this.SV);
+    this.dead = true; this.hp = 0; if (this.downed) { this.downed = null; this.player.downed = false; window.__CRIP?.standUI(0, false); } const lost = Math.floor(this.SV.cash * 0.25); this.SV.cash -= lost; Save.save(this.SV);
     this.wasted.innerHTML = `<h1>${title || 'OVERRUN'}</h1><p>${why || ''}</p><p class="k">You come to on Darlene's couch at the Penthouse.${lost ? ` Lost $${lost}.` : ''}</p>`; this.wasted.style.display = 'block';
     if (this.MS.active) this.MS.fail('You went down. ' + (why || ''));
     this.onDeath?.();
@@ -290,10 +311,17 @@ export class Life {
       for (const z of this.zombies) this.scene.remove(z); this.zombies = []; for (const n of this.npcs) if (!n.userData.dead) { n.userData.hostile = false; n.userData.fleeT = 0; } }, 3500);
   }
   // ---------------- provocation ----------------
-  attackNpc(n, melee) {
-    const u = n.userData; if (u.dead || u.essential) return; u.hp -= melee ? 1 : 2; sfx(melee ? 'thud' : 'shot'); const fac = u.faction || 'lanewatch'; { const bk = fac === 'clowns' ? 'clown' : 'human', pp = this.player.p, l = Math.hypot(u.x - pp.x, u.y - pp.y) || 1; initBlood(this.scene, this.ground); spray(u.x, u.y, this.ground.at(u.x, u.y) + 1.3, bk, (u.x - pp.x) / l, (u.y - pp.y) / l); if (u.hp <= 0) setTimeout(() => pool(u.x, u.y, bk), 700); }
+  attackNpc(n, melee, hit) {
+    const u = n.userData; if (u.dead || u.essential) return;
+    // limb hits (M3): ranged shots (and machete swings) can take an arm or leg off; the target stays up for this hit
+    let cut = null, head = false; const W = window.__weaponInfo?.(this.player), big = /frost|shotgun|lmg|rifle/.test(W?.key || ''), blade = melee && /machete/i.test(this.player.weapon() || '');
+    if ((!melee || blade) && hit && u.rig) { const lb = limbOfHit(hit); initGore(this.scene, this.ground);
+      if (lb && lb !== 'torso' && lb !== 'head' && !(blade && lb.startsWith('leg')) && Math.random() < (big ? 0.8 : blade ? 0.5 : 0.45) && sever(n, lb, this.player.p, { power: big ? 2 : 1 })) cut = lb;
+      else if (lb === 'head' && big && Math.random() < 0.6 && sever(n, 'head', this.player.p, { power: 2 })) head = true; }
+    u.hp -= head ? 99 : melee ? 1 : 2; if (cut && u.hp <= 0) u.hp = 1;
+    if (cut) this.MS.pop(cut.startsWith('leg') ? (u.crawl ? 'LEG OFF — CRAWLER' : 'LEG OFF — FINAL STAND') : 'ARM OFF', '#ff7050'); sfx(melee ? 'thud' : 'shot'); const fac = u.faction || 'lanewatch'; { const bk = fac === 'clowns' ? 'clown' : 'human', pp = this.player.p, l = Math.hypot(u.x - pp.x, u.y - pp.y) || 1; initBlood(this.scene, this.ground); spray(u.x, u.y, this.ground.at(u.x, u.y) + 1.3, bk, (u.x - pp.x) / l, (u.y - pp.y) / l); if (u.hp <= 0) setTimeout(() => pool(u.x, u.y, bk), 700); }
     const killed = u.hp <= 0; this.repHit(killed ? -25 : -10, fac);
-    if (killed) { u.dead = true; ragdollStart(n, this.player.p.x, this.player.p.y, melee ? 0.6 : 1); this.dropLoot?.(n); this.MS.pop(fac === 'clowns' ? 'KILLER CLOWN DOWN' : fac === 'marquee' ? 'YOU KILLED AN OMERTA MEMBER' : fac === 'midway' ? 'YOU KILLED A FURRY' : u.role === 'civ' || u.role === 'vendor' ? 'YOU KILLED A SURVIVOR' : 'YOU KILLED A LANE WATCH GUARD', '#ff5040'); }
+    if (killed) { this.revive(); u.dead = true; ragdollStart(n, this.player.p.x, this.player.p.y, melee ? 0.6 : 1); this.dropLoot?.(n); this.MS.pop(fac === 'clowns' ? 'KILLER CLOWN DOWN' : fac === 'marquee' ? 'YOU KILLED AN OMERTA MEMBER' : fac === 'midway' ? 'YOU KILLED A FURRY' : u.role === 'civ' || u.role === 'vendor' ? 'YOU KILLED A SURVIVOR' : 'YOU KILLED A LANE WATCH GUARD', '#ff5040'); }
     for (const m of this.npcs) { const w = m.userData; if (w.dead || (w.faction || 'lanewatch') !== fac) continue; if (Math.hypot(w.x - u.x, w.y - u.y) < 28) { if (w.role === 'guard' || w.role === 'patrol') w.hostile = true; else w.fleeT = 18; } }
     if (!killed) { if (u.role === 'guard' || u.role === 'patrol') u.hostile = true; else u.fleeT = 18; }
   }
@@ -314,6 +342,7 @@ export class Life {
   talk(n) {
     const u = n.userData, P = this.player; n.rotation.y = Math.atan2(P.p.y - u.y, P.p.x - u.x);
     if (this.hostileOnSight()) { this.MS.dlg.play([['guard', "We know what you did. Walk away while you still can."]]); return; }
+    if (u.medic) { this.medicTalk(n); return; }
     if (u.vendor?.tom) { this.MS.dlg.play([['tom', tomLine()]], () => { this.offer = u.vendor; this.offerT = this.t; }); return; }
     if (u.vendor?.vlad) { this.MS.dlg.play(pickVladLine(), () => { this.offer = u.vendor; this.offerT = this.t; }); return; }   // vlad.js: random pool (incl. the 2-page fish joke)
     if (u.role === 'vendor') { this.MS.dlg.play(u.vendor.lines, () => { this.offer = u.vendor; this.offerT = this.t; }); return; }
@@ -321,8 +350,15 @@ export class Life {
     if (u.role === 'guard' || u.role === 'patrol') { this.MS.dlg.play([['guard', GUARD_LINES[Math.floor(Math.random() * GUARD_LINES.length)]]]); return; }
     const L = CIV_LINES[Math.floor(Math.random() * CIV_LINES.length)]; this.MS.dlg.play([[L[1], L[0]]]);
   }
+  // Medic Ruth: $45 per crippled limb, $15 per bruised one, $1 per 2 HP missing
+  medicQuote() { const C = window.__CRIP, cr = C?.crippled() || [], inj = (C?.injured() || []).filter(l => !cr.includes(l)); return { cr, inj, price: cr.length * 45 + inj.length * 15 + Math.ceil((100 - this.hp) / 2) }; }
+  medicTalk(n) { const q = this.medicQuote();
+    if (q.price <= 0) { this.MS.dlg.play([['guild', "You're in one piece. Keep it that way — and keep your arms up when they lunge.", 'Medic Ruth']]); return; }
+    const what = q.cr.length ? `${q.cr.length} crippled limb${q.cr.length > 1 ? 's' : ''}` : 'cuts and bruises';
+    this.MS.dlg.play([['guild', `Sit. Let me see... ${what}. I can splint and stitch that for $${q.price}. Supplies don't grow on trees out here.`, 'Medic Ruth']], () => { this.offer = { medic: true, item: 'Patch-up', price: q.price }; n.userData.vendor = this.offer; this.offerT = this.t; }); }
   buy(v) {
-    const S = this.SV; if (S.cash < v.price) { this.MS.pop(`Need $${v.price} (have $${S.cash})`, '#ff9040'); return; }
+    const S = this.SV;
+    if (v.medic) { const q = this.medicQuote(); if (S.cash < q.price) { this.MS.pop(`Need $${q.price} (have $${S.cash})`, '#ff9040'); return; } S.cash -= q.price; Save.save(S); this.hp = 100; window.__CRIP?.healAll(); sfx('buy'); this.MS.pop(`Patched up (−$${q.price}) · limbs mended · full HP`, '#80e080'); this.offer = null; return; } if (S.cash < v.price) { this.MS.pop(`Need $${v.price} (have $${S.cash})`, '#ff9040'); return; }
     S.cash -= v.price; sfx('buy');
     if (v.armor) { this.armor = Math.min(100, this.armor + v.armor); S.armor = this.armor; Save.save(S); this.MS.pop(`Vest on: +${v.armor} armor (−$${v.price})`, '#80c0ff'); return; }
     S.inv[v.item] = (S.inv[v.item] || 0) + 1; Save.save(S); this.MS.pop(`Bought ${v.item} (−$${v.price})`);
@@ -343,7 +379,8 @@ export class Life {
   // ---------------- per frame ----------------
   update(dt) {
     this.t += dt; const P = this.player, t = this.t; if (P.coffeeT > 0) P.coffeeT -= dt;
-    if (!this.dead && t - this.lastHurt > 6 && this.hp < 100) this.hp = Math.min(100, this.hp + dt * 4);
+    if (this.downed) { this.downed.t -= dt; window.__CRIP?.standUI(this.downed.t, true); if (this.downed.t <= 0) this.endStand('Bled out — ' + (this.downed.why || '')); }
+    if (!this.dead && !this.downed && t - this.lastHurt > 6 && this.hp < 100) this.hp = Math.min(100, this.hp + dt * 4);
     this.nightStep(t, dt);
     for (const f of this.fires) { const k = 0.85 + Math.sin(t * 9 + f.ph) * 0.08 + Math.sin(t * 23 + f.ph) * 0.06; f.fl.scale.set(0.9 * k, 1.3 * (2 - k), 1); f.glow.material.opacity = 0.12 + 0.06 * k; }
     // ambient director
@@ -375,7 +412,7 @@ export class Life {
       u.biteT -= dt;
       if (P.driving) { if (d < 2.2 && Math.abs(P.carV || 0) > 3) { this.killZombie(z, 'player', { x: u.x - Math.cos(P.yaw) * 2, y: u.y - Math.sin(P.yaw) * 2 }, 2.6); this.MS.pop('ROADKILL'); } }
       else if (P.mode === 'skate' && d < 1.3 && (P.v > 5.5 || (P.sub === 'air' && (P.vz || 0) < -1.5))) { this.killZombie(z, 'player', { x: P.p.x - Math.cos(P.yaw), y: P.p.y - Math.sin(P.yaw) }, 2.0); this.MS.pop(P.sub === 'air' ? 'BOARD STOMP' : 'BOARD SLAM'); }
-      else if (d < 0.95 && u.biteT <= 0 && P.sub !== 'air' && !blocking) { u.biteT = 1.3; this.hurt(Math.round(20 * (1 + 0.5 * nb)), 'Bitten!'); if (P.mode === 'skate' && P.bail) P.bail('Grabbed!'); }
+      else if (d < 0.95 && u.biteT <= 0 && P.sub !== 'air' && !blocking) { u.biteT = (u.lost?.armL && u.lost?.armR) ? 2.4 : 1.3; this.hurt(Math.round((u.crawl ? 12 : 20) * (1 + 0.5 * nb)), u.crawl ? 'Bitten on the ankle!' : 'Bitten!', u.crawl ? 'leg' : null); if (P.mode === 'skate' && P.bail) P.bail('Grabbed!'); }
     }
     // hordes
     for (const h of this.hordes) {
@@ -413,6 +450,8 @@ export class Life {
         u.wait -= dt; if (!u.tgt && u.wait <= 0) { const a = Math.random() * 6.28, r = Math.random() * u.range; u.tgt = [u.home[0] + Math.cos(a) * r, u.home[1] + Math.sin(a) * r]; }
         if (u.tgt) { const ex = u.tgt[0] - u.x, ey = u.tgt[1] - u.y, de = Math.hypot(ex, ey); if (de < 0.6) { u.tgt = null; u.wait = 2 + Math.random() * 6; } else { mx = ex / de; my = ey / de; sp = 1.1; } }
       }
+      if (u.downed) { mx = my = 0; if ((u.downT -= dt) <= 0) { u.dead = true; u.deadT = 0; ragdollStart(n, u.x, u.y, 0.02); this.dropLoot?.(n); } }   // final stand: bleeding out
+      if (u.crawl) sp *= 0.3;
       if (!mx && !my && dp < 4 && !face) face = Math.atan2(dy, dx);
       if (mx || my) { const p = { x: u.x + mx * sp * dt, y: u.y + my * sp * dt }; this.col.resolve(p, 0.3, this.ground.at(p.x, p.y), 0.4); u.x = p.x; u.y = p.y; face = Math.atan2(my, mx); u.ph += dt * sp * 4; u.legL.rotation.z = Math.sin(u.ph) * 0.5; u.legR.rotation.z = -Math.sin(u.ph) * 0.5; }
       else { u.legL.rotation.z *= 0.8; u.legR.rotation.z *= 0.8; if (u.idle) { u.armL.rotation.z = -0.9 + Math.sin(t * 2 + u.ph) * 0.1; } }
@@ -428,7 +467,7 @@ export class Life {
     this.ui.innerHTML = heals ? `<div class="lz">H heal (${heals})</div>` : '';   // health/armor/money live in the GTA HUD (gtahud.js)
   }
   // The Omerta lasers: a hot red beam from the muzzle to the target for a few frames (the rest fire a muzzle flash)
-  flash(n, tx, ty, tz) { const u = n.userData;
+  flash(n, tx, ty, tz) { const u = n.userData; u.aimT = 1.6;
     if (u.laser && tx != null) { const a = new THREE.Vector3(); (u.gun || n).getWorldPosition(a); if (!u.gun) a.y += 1.4; const b = V(tx, ty, tz ?? this.ground.at(tx, ty) + 1.1), d = b.clone().sub(a), L = d.length();
       const m = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, L, 4, 1, true).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff2030, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
       m.position.copy(a).addScaledVector(d, 0.5); m.lookAt(b); this.scene.add(m); setTimeout(() => { this.scene.remove(m); m.geometry.dispose(); }, 90); }

@@ -48,6 +48,9 @@ import { makeCapture } from './replay.js';
 import { buildPenthouse, penthousePad, PENTHOUSE_ID } from './penthouse.js';
 import { garagePersist } from './phgarage.js';
 import { buildVladBays } from './vladbays.js';
+import { initGore } from './gore.js';
+import { buildCripple } from './cripple.js';
+import { buildPlayerFx } from './playerfx.js';
 
 const Q = new URLSearchParams(location.search);
 const SHOT = Q.get('shot'), STEP = Q.has('step'), FIXED = Q.has('fixed') || STEP, FPS = +(Q.get('fps') || 30);
@@ -200,7 +203,7 @@ async function main() {
   try { scene.add(buildUnderpass(ground, T, col, Geo)); } catch (e) { console.warn('underpass', e); }
   // 2007 parked cars (original models) — the old CC0 car set is removed
   let CARS = null; try { CARS = await buildCars(ground, col, [...(PH?.cars || []), ...PELICAN_CARS, ...(BWY?.cars || []), ...(() => { try { return ruinCars(BWY?.cars, S); } catch (e) { console.warn('ruinCars', e); return []; } })(), ...militaryCars(S), ...TENTH_CARS, { m: 'silverado', x: -189.2, y: 683.6, z: 13.52, a: 114, c: 'maroon', wreck: true } /* Ron's pickup at the Traffic Bridge break (LW2) */]); scene.add(CARS); } catch (e) { console.warn('cars', e); }
-  scene.add(buildProps(S, ground, T, col, null));
+  const PROPS = buildProps(S, ground, T, col, null); scene.add(PROPS);
 
   // light drifting flurries (PS2-style soft round flakes, camera-relative box, wind drift) — hidden indoors and in the tunnel
   const NF = 520, FB = 26, fp = new Float32Array(NF * 3), fph = new Float32Array(NF); for (let i = 0; i < NF; i++) { fp[i * 3] = (Math.random() - 0.5) * 2 * FB; fp[i * 3 + 1] = (Math.random() - 0.5) * 2 * FB * 0.6; fp[i * 3 + 2] = (Math.random() - 0.5) * 2 * FB; fph[i] = Math.random() * 6.28; }
@@ -418,6 +421,23 @@ async function main() {
   let EGG = null; try { EGG = new Easter({ scene, ground, player, missions: MS }); window.__EGG = EGG; } catch (e) { console.warn('easter', e); }
   let VEH = null; try { VEH = new VehicleManager({ scene, ground, col, player, input, cars: CARS }); window.__VEH = VEH; } catch (e) { console.warn('vehicle', e); }
   try { garagePersist(VEH); } catch (e) { console.warn('garage persist', e); }
+  // warm orange high-pressure sodium street lights at night (some dead, a few flickering — it's the end of the world)
+  try { const lamps = PROPS.userData.lamps || [], lens = PROPS.userData.lens, SOD = new THREE.Color(2.0, 1.05, 0.34); let hsh = 1;
+    for (const L of lamps) { hsh = (hsh * 16807) % 2147483647; const r = hsh / 2147483647; if (r < 0.18) continue; const fl = r > 0.93, ph = r * 100;
+      DAY.addLight({ pos: V(L.x, L.y, L.z), col: SOD, r: 16, pri: 1.25, k: () => { const n = DAY.n || 0; if (n < 0.25) return 0; const f = fl ? (Math.sin(performance.now() / 1000 * 13 + ph) > -0.2 ? 1 : 0.1) : 1; return Math.min(1, (n - 0.25) * 2.5) * 0.85 * f; } }); }
+    // the light pools: one merged additive decal mesh (a point light each would blow the 8-light budget)
+    const cv = document.createElement('canvas'); cv.width = cv.height = 64; { const x = cv.getContext('2d'), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,0.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64); }
+    const pos = [], uv = [], idx = []; const RP = 8.5; let hs2 = 1;
+    for (const L of lamps) { hs2 = (hs2 * 16807) % 2147483647; if (hs2 / 2147483647 < 0.18) continue; const n0 = pos.length / 3;
+      for (const [dx, dy, u, v] of [[-RP, -RP, 0, 0], [RP, -RP, 1, 0], [RP, RP, 1, 1], [-RP, RP, 0, 1]]) { const x = L.x + dx, y = L.y + dy, g = ground.at(x, y), sz = world.surface ? world.surface(x, y, g + 1.5) : g; pos.push(x, Math.max(g, Number.isFinite(sz) ? sz : g) + 0.09, -y); uv.push(u, v); }
+      idx.push(n0, n0 + 1, n0 + 2, n0, n0 + 2, n0 + 3); }
+    const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); pg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); pg.setIndex(idx);
+    const pools = new THREE.Mesh(pg, new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), color: 0xff8a2a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -3 }));
+    pools.frustumCulled = false; pools.renderOrder = 2; pools.name = 'sodium-pools'; scene.add(pools);
+    (window.__TICKS ||= []).push(() => { const n = DAY.n || 0; if (lens) lens.visible = n > 0.3; pools.visible = n > 0.25; pools.material.opacity = Math.min(1, (n - 0.25) * 2.5) * 0.95; }); } catch (e) { console.warn('sodium', e); }
+  try { initGore(scene, ground); } catch (e) { console.warn('gore', e); }
+  try { if (LIFE) { const CR = buildCripple({ player, life: LIFE }); (window.__TICKS ||= []).push(dt => CR.update(dt)); } } catch (e) { console.warn('cripple', e); }
+  try { buildPlayerFx({ player, input, scene, cam: camera, camState: cam }); } catch (e) { console.warn('playerfx', e); }
   try { const VB = buildVladBays({ scene, col, ground, GAS: GAS_SITES[0], VEH, life: LIFE, player }); if (VB) { for (const L of VB.lights) DAY.addLight({ ...L, k: () => 1 }); (window.__TICKS ||= []).push(dt => VB.update(dt)); window.__VB = VB; } } catch (e) { console.warn('vlad bays', e); }
   let EDGES = null; try { EDGES = buildEdges({ scene, S, ground, col, life: LIFE, cars: CARS, player }); window.__EDGES = EDGES; } catch (e) { console.warn('edges', e); }
   let TRAF = null; try { TRAF = new Traffic({ scene, S, ground, col, player, cars: CARS, life: LIFE, veh: VEH }); window.__TRAF = TRAF; } catch (e) { console.warn('traffic', e); }

@@ -337,6 +337,8 @@ export class Player {
     if (this.msgT > 0) this.msgT -= dt; if (this.lastLineT > 0) this.lastLineT -= dt; if (this.landLock > 0) this.landLock -= dt;
     for (const p of this.pops) p.life -= dt; this.pops = this.pops.filter(p => p.life > 0);
     const x0 = this.p.x, y0 = this.p.y;
+    if (this.downed) { this.hv.x = this.hv.y = 0; this.v = 0; if (this.mode !== 'walk') { this.mode = 'walk'; } this.sub = 'ground'; this.play('Idle_Loop', 0.2); this.speed = 0;
+      { let d = camYaw - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); this.yaw += d * Math.min(1, dt * 3); } return this.sync(dt); }   // final stand: sat down, swivel to aim
     if (this.sub === 'bail') {
       this.bailT -= dt; this.p.x += this.bv.x * dt; this.p.y += this.bv.y * dt; this.bv.x *= 0.92; this.bv.y *= 0.92; W.col.resolve(this.p, 0.35, this.z); this.z = W.surface(this.p.x, this.p.y, this.z + 0.4);
       if (this.bailT <= 0) { this.sub = 'ground'; this.play('Idle_Loop'); }
@@ -353,7 +355,8 @@ export class Player {
     let tx = 0, ty = 0;
     // stamina: sprinting drains it (faster when heavy), walking/standing refills; empty = no sprint until it recovers to 25%
     const lm = this.loadMul ?? 1; this.stam ??= 1; if (run && (ix || iy) && !this.winded) { this.stam -= dt * (0.09 + (1 - lm) * 0.35); if (this.stam <= 0) { this.stam = 0; this.winded = true; this.pop?.('Winded — too heavy to keep sprinting', 1.2); } } else { this.stam = Math.min(1, this.stam + dt * 0.12); if (this.winded && this.stam > 0.25) this.winded = false; }
-    if (ix || iy) { const a = camYaw + Math.atan2(-ix, iy); const sp = (run && !this.winded ? 5.4 : 1.8) * lm; tx = Math.cos(a) * sp; ty = Math.sin(a) * sp; }
+    const CR = window.__CRIP, lk = CR ? CR.legK() : 1, lame = lk < 1;   // crippled legs: no sprint, slower walk
+    if (ix || iy) { const a = camYaw + Math.atan2(-ix, iy); const sp = (run && !this.winded && !lame ? 5.4 : 1.8 * lk) * lm; tx = Math.cos(a) * sp; ty = Math.sin(a) * sp; }
     const air = this.sub === 'air';
     const acc = air ? 6 : (this.landLock > 0 ? 4 : 18);                       // air control: steer, but less
     this.hv.x += (tx - this.hv.x) * Math.min(1, acc * dt); this.hv.y += (ty - this.hv.y) * Math.min(1, acc * dt);
@@ -378,7 +381,7 @@ export class Player {
       }
       const s = W.surface(this.p.x, this.p.y, this.z + 0.05);
       if (this.z <= s) {
-        const drop = (this.fallFrom ?? s) - s; this.z = s; this.vz = 0; this.sub = 'ground';
+        const drop = (this.fallFrom ?? s) - s; this.z = s; this.vz = 0; this.sub = 'ground'; window.__CRIP?.fall(drop);
         if (drop > 6.5) { this.bail('Ouch! Too high'); return; }
         if (drop > 2.6) { this.play('Roll', 0.05); this.landLock = 0.55; this.pop('Roll', 0.8); } else { this.play('Jump_Land', 0.05); this.landLock = 0.18; }
       }
@@ -409,7 +412,7 @@ export class Player {
       // push: discrete kicks, +2.5 m/s each the moment the foot goes down (full kick from a standstill), one per 425 ms, none above 7 m/s
       const cof = this.coffeeT > 0 ? 1.15 : 1;
       if (fwd > 0.5 && this.sub === 'ground' && !this.slide && !this.revT && this.tms >= this.pushEnd) {
-        if (vv < SK.PUSH_CAP * cof - 0.5) { this.v = Math.min(SK.PUSH_CAP * cof, this.v + SK.PUSH * (this.loadMul ?? 1) * cof); this.pushEnd = this.tms + SK.PUSH_MS; this.pushAnim = SK.PUSH_MS / 1000; }
+        if (vv < SK.PUSH_CAP * cof - 0.5) { this.v = Math.min(SK.PUSH_CAP * cof, this.v + SK.PUSH * (this.loadMul ?? 1) * cof * (window.__CRIP?.legK() ?? 1)); this.pushEnd = this.tms + SK.PUSH_MS; this.pushAnim = SK.PUSH_MS / 1000; }
       }
       if (this.pushAnim > 0) this.pushAnim -= dt;
       // brake: foot-drag (5 m/s²) below ~3.2 m/s, POWERSLIDE above (board kicks sideways, scores)
@@ -501,7 +504,7 @@ export class Player {
   }
   sync(dt) {
     this.mixer.update(dt);
-    const skate = this.mode === 'skate' && this.sub !== 'bail';
+    const skate = this.mode === 'skate' && this.sub !== 'bail' && !this.downed;
     this.obj.position.copy(V(this.p.x, this.p.y, this.z + (skate ? 0.11 : 0)));
     const face = -this.yaw + Math.PI / 2 + (skate ? -Math.PI / 2 + (this.slideVis || 0) : 0);   // sideways stance on the board
     this.obj.rotation.order = 'YXZ'; this.obj.rotation.set(0, face, 0); if (skate) { this.obj.rotation.x = (this.lean || 0); this.landSquash = Math.max(0, (this.landSquash || 0) - dt * 4); this.obj.position.y -= (this.landSquash || 0) * 0.08; }
@@ -518,5 +521,6 @@ export class Player {
         this.slideVis = (this.slideVis || 0) + ((this.slide ? 1.3 : 0) - (this.slideVis || 0)) * Math.min(1, dt * 10); this.board.rotation.set(0, 0, 0); this.board.rotateY(-this.yaw + Math.PI / 2 + yawx + this.slideVis); this.board.rotateX(-manualTilt); this.board.rotateZ(roll);
       }
     }
+    this.poseFx?.(dt);   // procedural layer on top of the clips: skate stance/push/air tuck, gun hold + aim + recoil, final stand (playerfx.js)
   }
 }

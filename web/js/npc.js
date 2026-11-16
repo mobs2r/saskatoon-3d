@@ -13,6 +13,7 @@
 // The returned Group faces +x, the same as the old box people, so all the movement and ragdoll code is unchanged.
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { applyLost } from './gore.js';
 
 let BASE = null, SKM = null, CLUSTER = null, PRISTINE = null;
 const CL = { jacket: [0.42, 0.36, 0.24], skin: [0.86, 0.66, 0.54], boots: [0.24, 0.16, 0.10], jeans: [0.15, 0.19, 0.29], collar: [0.47, 0.47, 0.49], hair: [0.66, 0.53, 0.32], detail: [0.26, 0.18, 0.12], white: [0.88, 0.85, 0.78] };
@@ -94,7 +95,14 @@ export function makeRigged(kind, o = {}) {
     if (o.backpack ?? Math.random() < 0.3) add(bones.spine_03, new THREE.BoxGeometry(0.3, 0.38, 0.16), mat(R([0x3a4a2a, 0x2a2a3a, 0x6a2a1a, 0x4a3a2a])), [0, 1.33, -0.2]);
     if (o.vest) add(bones.spine_03, new THREE.BoxGeometry(0.4, 0.34, 0.3), mat(0xf07818), [0, 1.32, 0.0]);
   } else if (Math.random() < 0.2) add(head, new THREE.SphereGeometry(0.115, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.55), mat(R([0x3a3a34, 0x4a2a22, 0x2a3040])), [0, 1.735, 0]);
-  let gun = null; if (o.gun) gun = add(bones.hand_r, new THREE.BoxGeometry(0.06, 0.08, 0.8), mat(0x1a1612), [-0.75, 1.42, 0.25]);
+  let gun = null; if (o.gun) { gun = add(bones.hand_r, new THREE.BoxGeometry(0.78, 0.075, 0.055), mat(0x1a1612), [-0.98, 1.43, 0.0]);
+    add(bones.hand_r, new THREE.BoxGeometry(0.05, 0.12, 0.04), mat(0x241c14), [-0.76, 1.37, 0.0]); add(bones.hand_r, new THREE.BoxGeometry(0.05, 0.14, 0.035), mat(0x2a2a2a), [-0.92, 1.36, 0.0]); }
+  // a bit more variety on the living: scarves, glasses, beards
+  if (kind !== 'zombie' && !o.plain) {
+    if (Math.random() < 0.3) add(bones.neck_01, new THREE.TorusGeometry(0.085, 0.035, 5, 10).rotateX(Math.PI / 2), mat(R([0x8a1a1a, 0x2a4a7a, 0xd8c8a0, 0x3a5a2a, 0x6a2a6a])), [0, 1.5, 0.01]);
+    if (Math.random() < 0.15) for (const sx of [-1, 1]) add(head, new THREE.BoxGeometry(0.045, 0.03, 0.01), mat(0x141414), [sx * 0.035, 1.677, 0.118]);
+    if (!o.child && Math.random() < 0.18) add(head, new THREE.BoxGeometry(0.11, 0.07, 0.05), mat(R([0x2a1a10, 0x4a3020, 0x6a5a4a, 0x9a9a98])), [0, 1.585, 0.1]);
+  }
   const mixer = new THREE.AnimationMixer(model), actions = {};
   for (const n of ['Idle_Loop', 'Walk_Loop', 'Death01', 'Jog_Fwd_Loop']) if (BASE.clips[n]) actions[n] = mixer.clipAction(BASE.clips[n]);
   if (actions.Death01) { actions.Death01.setLoop(THREE.LoopOnce); actions.Death01.clampWhenFinished = true; }
@@ -108,13 +116,45 @@ export function makeRigged(kind, o = {}) {
 function play(r, name, fade = 0.25) { const a = r.actions[name]; if (!a || r.cur === a) return; a.reset(); a.play(); if (r.cur && fade) { a.fadeIn(fade); r.cur.fadeOut(fade); } else if (r.cur) r.cur.stop(); r.cur = a; }
 
 const _q = new THREE.Quaternion(), _pq = new THREE.Quaternion(), _mq = new THREE.Quaternion(), _ax = new THREE.Vector3();
-function rotModel(r, bone, ax, ang) { if (!bone) return; r.model.getWorldQuaternion(_mq); _ax.set(...ax).applyQuaternion(_mq); bone.parent.getWorldQuaternion(_pq); _ax.applyQuaternion(_pq.invert()); _q.setFromAxisAngle(_ax, ang); bone.quaternion.premultiply(_q); }
+export function rotModel(r, bone, ax, ang) { if (!bone) return; r.model.getWorldQuaternion(_mq); _ax.set(...ax).applyQuaternion(_mq); bone.parent.getWorldQuaternion(_pq); _ax.applyQuaternion(_pq.invert()); _q.setFromAxisAngle(_ax, ang); bone.quaternion.premultiply(_q); }
 function zombiePose(r, k = 1) {
   const B = r.bones;
   rotModel(r, B.spine_01, [1, 0, 0], r.hunch * 0.6 * k); rotModel(r, B.spine_03, [1, 0, 0], r.hunch * 0.5 * k); rotModel(r, B.spine_01, [0, 0, 1], r.tilt * k);
   rotModel(r, B.neck_01, [1, 0, 0], -r.hunch * 0.7 * k);
   rotModel(r, B.upperarm_l, [1, 0, 0], -r.arm * k); rotModel(r, B.upperarm_r, [1, 0, 0], -(r.arm + r.armSkew) * k);
   rotModel(r, B.lowerarm_l, [1, 0, 0], -0.25 * k); rotModel(r, B.lowerarm_r, [1, 0, 0], -0.35 * k);
+}
+
+// killer clowns: half-infected — a lighter hunch than the dead plus sudden shoulder/arm spasms
+function clownPose(r, u) {
+  const B = r.bones, t = performance.now() / 1000 + (u.twitch || 0), j = Math.sin(t * 7.3) * Math.sin(t * 2.9);
+  rotModel(r, B.spine_01, [1, 0, 0], r.hunch * 0.3); rotModel(r, B.neck_01, [0, 0, 1], j > 0.8 ? 0.5 : 0); rotModel(r, B.neck_01, [1, 0, 0], -0.15);
+  if (j < -0.75) { rotModel(r, B.upperarm_l, [1, 0, 0], -1.1); rotModel(r, B.lowerarm_l, [1, 0, 0], -0.9); }
+  rotModel(r, B.upperarm_r, [0, 0, 1], -0.25 - Math.max(0, j) * 0.4);
+}
+// crawler: prone, pulling itself along with the arms, head craned up (zombies and clowns that lost a leg)
+function crawlPose(r, u) {
+  const B = r.bones, m = r.model, ph = (u.ph || 0) * 1.4, dead = u.dead, k = dead ? 0 : 1;
+  m.rotation.order = 'ZYX'; m.rotation.z = dead ? -1.55 : -1.42; m.position.set(-1.05, dead ? 0.05 : 0.1, 0);
+  rotModel(r, B.neck_01, [1, 0, 0], -0.95 * k); rotModel(r, B.Head, [1, 0, 0], -0.3 * k);
+  rotModel(r, B.upperarm_l, [1, 0, 0], -(2.1 + Math.sin(ph) * 0.55) * k - 0.3); rotModel(r, B.upperarm_r, [1, 0, 0], -(2.1 - Math.sin(ph) * 0.55) * k - 0.3);
+  rotModel(r, B.lowerarm_l, [1, 0, 0], -0.5 * Math.max(0, Math.cos(ph)) * k); rotModel(r, B.lowerarm_r, [1, 0, 0], -0.5 * Math.max(0, -Math.cos(ph)) * k);
+  rotModel(r, B.spine_01, [0, 0, 1], Math.sin(ph) * 0.12 * k); rotModel(r, B.thigh_l, [1, 0, 0], 0.15); rotModel(r, B.thigh_r, [1, 0, 0], 0.15);
+}
+// final stand: sat on the stump(s), leaning back on one hand; once dead they tip over backwards
+function downPose(r, u) {
+  const B = r.bones, m = r.model, sc = m.scale.x || 1, dead = u.dead;
+  m.rotation.order = 'ZYX'; m.rotation.z = dead ? 1.35 : 0.22; m.position.set(dead ? 0.5 : 0, dead ? -0.72 * sc : -0.8 * sc, 0);
+  rotModel(r, B.upperarm_l, [1, 0, 0], 0.7); rotModel(r, B.spine_01, [1, 0, 0], 0.15);
+  if (!u.gun && !dead) { rotModel(r, B.upperarm_r, [1, 0, 0], -0.5); rotModel(r, B.lowerarm_r, [1, 0, 0], -1.2); }   // hand pressed to the wound
+  for (const n of ['thigh_l', 'thigh_r']) rotModel(r, B[n], [1, 0, 0], -1.4);
+}
+// shooting: both arms up, long gun shouldered (u.aimT is set by life.flash when they fire)
+function aimPose(r, u) {
+  const B = r.bones, k = Math.min(1, (u.aimT || 1) * 3);
+  rotModel(r, B.upperarm_r, [1, 0, 0], -1.4 * k); rotModel(r, B.upperarm_r, [0, 1, 0], -0.15 * k); rotModel(r, B.lowerarm_r, [1, 0, 0], -0.1 * k);
+  rotModel(r, B.upperarm_l, [1, 0, 0], -1.25 * k); rotModel(r, B.upperarm_l, [0, 1, 0], -0.65 * k); rotModel(r, B.lowerarm_l, [1, 0, 0], -0.35 * k);
+  rotModel(r, B.spine_03, [0, 1, 0], 0.25 * k); rotModel(r, B.neck_01, [0, 1, 0], -0.2 * k);
 }
 
 // per frame: pick idle/walk from actual motion, LOD the mixer, zombie posture on top
@@ -125,14 +165,21 @@ export function updateRigs(dt, cam) {
     const r = g.userData.rig, u = g.userData, d = Math.hypot(g.position.x - cx, g.position.z - cz);
     const lp = r.last || g.position.clone(); const sp = Math.hypot(g.position.x - lp.x, g.position.z - lp.z) / Math.max(dt, 1e-3); r.last = (r.last || new THREE.Vector3()).copy(g.position);
     r.spd = (r.spd ?? 0) * 0.85 + sp * 0.15;
-    if (u.dead) { if (r.cur !== r.actions.Death01) { play(r, 'Death01', 0.12); r.actions.Death01.timeScale = 1.15; } }
+    if (u.aimT > 0) u.aimT -= dt;
+    if (u.dead && (u.crawl || u.downed)) play(r, 'Idle_Loop', 0.1);   // already on the ground: no stand-up death fall
+    else if (u.dead) { if (r.cur !== r.actions.Death01) { play(r, 'Death01', 0.12); r.actions.Death01.timeScale = 1.15; } }
+    else if (u.downed) play(r, 'Idle_Loop');
     else if (r.spd > 2.6 && r.kind !== 'zombie') play(r, 'Jog_Fwd_Loop');
     else if (r.spd > 0.25) { play(r, 'Walk_Loop'); if (r.cur) r.cur.timeScale = r.kind === 'zombie' ? r.gait * Math.min(1.6, 0.6 + r.spd * 0.5) : Math.min(1.4, 0.5 + r.spd * 0.45); }
     else play(r, 'Idle_Loop');
     if (d > 80 && r.posed && !u.alwaysAnim) continue;                      // frozen far away (still holds its last pose)
     r.frame++; const every = d < 35 ? 1 : 3; if (r.frame % every) continue;
     r.mixer.update(dt * every);
-    if (r.kind === 'zombie') zombiePose(r, u.dead ? Math.max(0, 1 - (u.deadT || 0) * 3) : 1);
+    if (r.kind === 'zombie' && !u.crawl) zombiePose(r, u.dead ? Math.max(0, 1 - (u.deadT || 0) * 3) : 1);
+    else if (u.clown && !u.dead && !u.crawl) clownPose(r, u);
+    if (u.crawl) crawlPose(r, u); else if (u.downed) downPose(r, u); else if (r.model.rotation.z) { r.model.rotation.z = 0; r.model.position.set(0, 0, 0); }
+    if (u.gun && !u.dead && (u.aimT > 0 || u.downed)) aimPose(r, u);
+    if (u.lostBones) applyLost(u);
     r.posed = true;
   }
 }

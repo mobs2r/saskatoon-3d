@@ -43,9 +43,20 @@ export function makeClown(i = Math.floor(Math.random() * SUITS.length)) {
   if (S.hat === 'tophat') { B('Head', new THREE.CylinderGeometry(0.08, 0.08, 0.16, 10), 0x1a1a1a, [0.05, 1.86, 0], [0, 0, 0.3]); B('Head', new THREE.CylinderGeometry(0.13, 0.13, 0.01, 12), 0x1a1a1a, [0.03, 1.79, 0], [0, 0, 0.3]); }
   if (S.hat === 'cowboy') { B('Head', new THREE.CylinderGeometry(0.08, 0.1, 0.1, 10), 0x7a5a3a, [0, 1.84, 0]); B('Head', new THREE.CylinderGeometry(0.2, 0.2, 0.012, 14), 0x7a5a3a, [0, 1.79, 0]); }
   if (S.name === 'polka' || S.name === 'pagliacci') B('Head', new THREE.ConeGeometry(0.06, 0.18, 8), S.name === 'polka' ? 0x2a6ae8 : 0xf0ece4, [0.04, 1.88, -0.02], [0, 0, 0.2]);
+  // M3 costume pass: whiteface mask + painted smile arc, bow tie, big pom buttons, puffy sleeves and pantaloons, wrist/ankle frills
+  B('Head', new THREE.SphereGeometry(0.1, 10, 8).scale(0.95, 1.05, 0.5), S.name === 'hobo' ? 0xd8c8b0 : 0xf6f4f0, [0, 1.655, 0.07]);
+  B('Head', new THREE.TorusGeometry(0.045, 0.009, 4, 10, Math.PI), 0xc81010, [0, 1.62, 0.118], [0, 0, Math.PI]);   // the grin
+  for (const s of [-1, 1]) B('neck_01', new THREE.ConeGeometry(0.045, 0.09, 4).rotateZ(s * Math.PI / 2), S.ruff === 0xf4f0e8 ? 0x2a6ae8 : S.ruff, [s * 0.045, 1.46, 0.12]);
+  B('neck_01', new THREE.SphereGeometry(0.022, 6, 4), 0x1a1a1a, [0, 1.46, 0.125]);
+  for (let k = 0; k < 3; k++) B('spine_02', new THREE.SphereGeometry(0.034, 8, 6), [0xe8e020, 0x2a6ae8, 0xd81818][(k + i) % 3], [0, 1.02 + k * 0.13, 0.165]);
+  for (const [bn, x] of [['upperarm_l', 0.3], ['upperarm_r', -0.3]]) B(bn, new THREE.SphereGeometry(0.1, 8, 6).scale(1.5, 0.95, 0.95), S.coat, [x, 1.4, 0]);
+  for (const [bn, x] of [['thigh_l', 0.11], ['thigh_r', -0.11]]) B(bn, new THREE.SphereGeometry(0.13, 8, 6).scale(1, 1.6, 1), S.pants, [x, 0.72, 0]);
+  for (const [bn, x] of [['lowerarm_l', 0.66], ['lowerarm_r', -0.66]]) for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; B(bn, new THREE.ConeGeometry(0.03, 0.06, 4), S.ruff, [x, 1.42 + Math.cos(a) * 0.05, Math.sin(a) * 0.05], [0, 0, x > 0 ? -Math.PI / 2 : Math.PI / 2]); }
+  for (const [bn, x] of [['calf_l', 0.1], ['calf_r', -0.1]]) for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; B(bn, new THREE.ConeGeometry(0.03, 0.06, 4), S.ruff, [x + Math.cos(a) * 0.065, 0.16, Math.sin(a) * 0.065], [Math.PI, 0, 0]); }
+  if (S.name === 'hobo') for (const s of [-1, 1]) B('spine_02', new THREE.BoxGeometry(0.03, 0.42, 0.01), 0x8a2a22, [s * 0.09, 1.15, 0.165]);   // suspenders
   // big shoes + gloves
-  for (const [bn, s] of [['foot_l', 1], ['foot_r', -1]]) if (g.userData.rig.bones[bn]) B(bn, new THREE.BoxGeometry(0.13, 0.08, 0.36), [0xd81818, 0x1a1a1a, 0xe8e020][i % 3], [s * 0.1, 0.05, 0.1]);
-  for (const s of ['hand_l', 'hand_r']) B(s, new THREE.SphereGeometry(0.05, 6, 4), 0xf4f4f0, [s === 'hand_l' ? 0.75 : -0.75, 1.42, 0.0]);
+  for (const [bn, s] of [['foot_l', 1], ['foot_r', -1]]) if (g.userData.rig.bones[bn]) { const c = [0xd81818, 0x1a1a1a, 0xe8e020][i % 3]; B(bn, new THREE.BoxGeometry(0.14, 0.09, 0.42), c, [s * 0.1, 0.05, 0.13]); B(bn, new THREE.SphereGeometry(0.08, 8, 6).scale(1, 0.7, 1), c, [s * 0.1, 0.07, 0.33]); }
+  for (const s of ['hand_l', 'hand_r']) { B(s, new THREE.SphereGeometry(0.065, 8, 6), 0xf4f4f0, [s === 'hand_l' ? 0.76 : -0.76, 1.42, 0.0]); B(s, new THREE.CylinderGeometry(0.06, 0.07, 0.07, 8).rotateZ(Math.PI / 2), 0xf4f4f0, [s === 'hand_l' ? 0.69 : -0.69, 1.42, 0.0]); }
   g.userData.clown = true; g.userData.suit = S.name; return g;
 }
 
@@ -78,7 +89,7 @@ export function buildClowns({ life, player, ground, MS }) {
         // barks: laughing / screaming when the player is near
         if ((u.barkT -= dt) <= 0 && dp < 30) { u.barkT = 4 + Math.random() * 7; const L = LAUGH[Math.floor(Math.random() * LAUGH.length)]; laughSfx(Math.max(0.15, 1 - dp / 30), L.startsWith('AAA') || L.includes('STOP')); if (dp < 18) MS?.pop?.(`CLOWN: "${L}"`, '#d83a3a'); }
         // lunge-bite: inside 3 m they drop the gun and leap at you
-        if (dp < 3.2 && !player.driving && !window.__TITLE) { u.lungeT -= dt; if (u.lungeT <= 0) { u.lungeT = 1.6; const k = Math.min(1, 1.6 / Math.max(0.5, dp)); u.x += (P.x - u.x) * k * 0.7; u.y += (P.y - u.y) * k * 0.7; if (dp < 1.8) { life.hurt(12, 'Bitten by a killer clown'); laughSfx(0.8, true); } } }
+        if (dp < 3.2 && !player.driving && !window.__TITLE) { u.lungeT -= dt; if (u.lungeT <= 0) { u.lungeT = 1.6; const k = Math.min(1, 1.6 / Math.max(0.5, dp)) * (u.crawl ? 0.3 : 1); u.x += (P.x - u.x) * k * 0.7; u.y += (P.y - u.y) * k * 0.7; if (dp < 1.8) { life.hurt(12, 'Bitten by a killer clown', u.crawl ? 'leg' : null); laughSfx(0.8, true); } } }
         // feeding: no target and a fresh corpse within 14 m → go crouch on it and tear (heals them a little)
         else if (dp > 25) { const corpse = life.npcs.find(c => c !== m && c.userData.dead && !c.userData.eaten && Math.hypot(c.userData.x - u.x, c.userData.y - u.y) < 14) || life.zombies.find(z => z.userData.dead && Math.hypot(z.userData.x - u.x, z.userData.y - u.y) < 14);
           if (corpse) { const cu = corpse.userData, d = Math.hypot(cu.x - u.x, cu.y - u.y); if (d > 0.9) { u.x += (cu.x - u.x) / d * 1.5 * dt; u.y += (cu.y - u.y) / d * 1.5 * dt; m.rotation.y = Math.atan2(cu.y - u.y, cu.x - u.x); }
