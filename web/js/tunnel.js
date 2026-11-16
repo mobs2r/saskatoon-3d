@@ -18,21 +18,37 @@ import { uvBox } from './uvbox.js';
 const T = { yc: 445, w: 6, x0: -622, x1: -590, xW: -646, xE: -562, F: 10.4, clear: 3.2, GE: 14.3, GW: 12.8, roof: 14.0 };
 const Y0 = T.yc - T.w / 2, Y1 = T.yc + T.w / 2;              // 442 / 448: inner wall faces (grid rows)
 const CAPW = 2;                                               // retaining-wall thickness = one heightfield cell
-export function tunnelProfile(x) {                            // walking surface along the corridor (absolute height)
-  if (x >= T.x0 && x <= T.x1) return T.F;
-  if (x > T.x1) return T.F + (T.GE - T.F) * Math.min(1, (x - T.x1) / (T.xE - T.x1));
-  return T.F + (T.GW - T.F) * Math.min(1, (T.x0 - x) / (T.x0 - T.xW));
-}
 // is (x,y) inside the corridor footprint (pits + tunnel), optionally including the wall caps (m = margin)
 export function inTunnelZone(x, y, m = 0, caps = true) { const e = caps ? CAPW : 0; return x > T.xW - m && x < T.xE + m && y > Y0 - e - m && y < Y1 + e + m; }
 export function inTunnelBox(x, y, h) { return x > T.x0 - 0.6 && x < T.x1 + 0.6 && y > Y0 - 0.2 && y < Y1 + 0.2 && h < T.F + T.clear + 0.2; }
-// wall-cap top (absolute) at x on side s (-1 south, +1 north); needs the post-carve ground (cap rows are never carved)
-function capZ(gAt, x, s) { const ya = s < 0 ? Y0 - CAPW : Y1 + CAPW, yb = s < 0 ? Y0 - CAPW - 2 : Y1 + CAPW + 2; return Math.max(gAt(x, ya), gAt(x, yb) - 0.25, tunnelProfile(x) + 0.35) + 0.1; }
-const railXs = (xa, xb) => { const out = []; for (let x = xa; x <= xb + 1e-6; x += 2) out.push(x); return out; };
+// Entrances (user ref t324u, 115 11th St E): compact SWITCHBACK wheelchair ramp + STAIRCASE in each pit, pedestrian/board only.
+// Lanes across the pit (south→north): B = upper ramp leg (grade at the portal end, exits south onto the curved sidewalk),
+// A = lower leg (tunnel floor at the portal → turn landing at the far end), S = stairs (floor → grade at the far end, exits there).
+const LB = [Y0, Y0 + 1.9], D1 = [Y0 + 1.9, Y0 + 2.2], LA = [Y0 + 2.2, Y0 + 4.1], D2 = [Y0 + 4.1, Y0 + 4.4], LS = [Y0 + 4.4, Y1];
+export function tunnelProfile() { return T.F; }               // pit floor (heightfield carve level)
+export function sideGeo(dir) {
+  const px = dir > 0 ? T.x1 : T.x0, L = dir > 0 ? T.xE - T.x1 : T.x0 - T.xW, G = dir > 0 ? T.GE : T.GW, F = T.F, mid = (F + G) / 2;
+  const tA = L - 2.4, tE = L - 0.4, nS = Math.ceil((G - F) / 0.17), uS1 = L - 4, uS0 = uS1 - nS * 0.3;
+  const hA = (u) => u <= 4 ? F : u >= tA ? mid : F + (mid - F) * (u - 4) / (tA - 4);
+  const hB = (u) => u <= 4 ? G : u >= tA ? mid : G + (mid - G) * (u - 4) / (tA - 4);
+  const hS = (u) => u <= uS0 ? F : u >= uS1 ? G : F + (G - F) * (u - uS0) / (uS1 - uS0);
+  const X = (u) => px + dir * u, U = (x) => (x - px) * dir;
+  const d1 = (u) => hB(u) + 0.1, d2 = (u) => Math.max(hS(u), hA(u)) + 0.1;
+  const brk = (a, b) => { const s = new Set([a, b]); for (let u = Math.ceil(a / 2) * 2; u < b; u += 2) s.add(u); for (const k of [0.5, 4, tA, tE, uS0, uS1, L - 4]) if (k > a && k < b) s.add(k); return [...s].sort((p, q) => p - q); };
+  return { dir, px, L, G, F, mid, tA, tE, nS, uS0, uS1, hA, hB, hS, X, U, d1, d2, brk };
+}
+const sideOf = (x) => x > T.x1 - 0.01 ? sideGeo(1) : x < T.x0 + 0.01 ? sideGeo(-1) : null;
+// wall-cap top (absolute) at x on side s (-1 south, +1 north): never below grade, ≥ 35 cm over the lane beside it (flush at the south exit)
+function capZ(gAt, x, s) { const ya = s < 0 ? Y0 - CAPW : Y1 + CAPW, yb = s < 0 ? Y0 - CAPW - 2 : Y1 + CAPW + 2, g = Math.max(gAt(x, ya), gAt(x, yb) - 0.25), d = sideOf(x); if (!d) return g + 0.1;
+  const u = d.U(x); return Math.max(g, s < 0 ? d.hB(u) + (u < 4 ? 0 : 0.35) : d.hS(u) + 0.35) + 0.1; }
 export function tunnelRails(gAt) {
   const out = [];
-  for (const [xa, xb] of [[T.xW, T.x0], [T.x1, T.xE]]) for (const s of [-1, 1]) {
-    const y = s < 0 ? Y0 - 0.15 : Y1 + 0.15; out.push(['rail_abs', railXs(xa, xb).map(x => [x, y, capZ(gAt, x, s) + 1.0])]);
+  for (const dir of [1, -1]) { const d = sideGeo(dir), P = (u0, u1, y, f) => d.brk(u0, u1).map(u => [d.X(u), y, f(u)]);
+    out.push(['rail_abs', P(3.8, d.L, Y0 - 0.15, u => capZ(gAt, d.X(u), -1) + 1.0)]);
+    out.push(['rail_abs', P(0, d.L, Y1 + 0.15, u => capZ(gAt, d.X(u), 1) + 1.0)]);
+    out.push(['rail_abs', P(0.6, d.tA - 0.2, (D1[0] + D1[1]) / 2, u => d.d1(u) + 0.95)]);
+    out.push(['rail_abs', P(0.6, d.L - 0.2, (D2[0] + D2[1]) / 2, u => d.d2(u) + 0.95)]);
+    const ze = Math.max(gAt(d.X(d.L), Y0), d.mid + 0.35) + 0.1 + 1.0; out.push(['rail_abs', [[d.X(d.L - 0.2), Y0, ze], [d.X(d.L - 0.2), D2[1], ze]]]);
   }
   for (const y of [Y0 + 0.12, Y1 - 0.12]) out.push(['rail_abs', [[T.x0 + 0.8, y, T.F + 0.85], [T.x1 - 0.8, y, T.F + 0.85]]]);   // wall handrails inside
   return out;
@@ -40,7 +56,7 @@ export function tunnelRails(gAt) {
 export function carveTunnel(ground) {
   const H = ground.H, saved = new Map(), st = ground.step, gw = ground.w;
   const idx = (x, y) => Math.round((y - ground.y0) / st) * gw + Math.round((x - ground.x0) / st);
-  const cols = []; for (let x = T.xW; x <= T.xE + 1e-6; x += st) cols.push(x);
+  const cols = []; for (let x = T.xW + st; x <= T.xE - st + 1e-6; x += st) cols.push(x);   // far columns stay at grade (end walls sit on them)
   const rows = []; for (let y = Y0; y <= Y1 + 1e-6; y += st) rows.push(y);
   // permanent fill: the LiDAR still has the old switchback pit just outside the new walls — bring it back to grade
   for (const x of cols) { const s = H[idx(x, Y0 - 6)], n = H[idx(x, Y1 + 6)];
@@ -50,12 +66,11 @@ export function carveTunnel(ground) {
   T.roof = roof; T.F = Math.min(11.0, roof - T.clear - 0.5);
   const avg = (x) => { let s = 0; for (const y of rows) s += H[idx(x, y)]; return s / rows.length; };
   T.GE = avg(T.xE); T.GW = avg(T.xW);
-  const apply = () => { for (const x of cols) for (const y of rows) { const k = idx(x, y); if (!saved.has(k)) saved.set(k, H[k]); H[k] = tunnelProfile(x) - 0.06; } };
+  const apply = () => { for (const x of cols) for (const y of rows) { const k = idx(x, y); if (!saved.has(k)) saved.set(k, H[k]); H[k] = T.F - 0.06; } };
   apply();
   // restore only under the freeway (the motorway ribbons drape at grade); the pits stay carved so footways sink under the ramp slab
   return { restore() { for (const [k, v] of saved) { const x = ground.x0 + (k % gw) * st; if (x >= T.x0 && x <= T.x1) H[k] = v; } }, recarve: apply, saved, T };
 }
-const rampPl = (xa, xb, y0, y1) => ({ minx: Math.min(xa, xb), maxx: Math.max(xa, xb), miny: y0, maxy: y1, h(x, y) { return x >= this.minx && x <= this.maxx && y >= y0 && y <= y1 ? tunnelProfile(x) : null; } });
 const flatPl = (x0, x1, y0, y1, z) => ({ minx: Math.min(x0, x1), maxx: Math.max(x0, x1), miny: y0, maxy: y1, h(x, y) { return x >= this.minx && x <= this.maxx && y >= y0 && y <= y1 ? z : null; } });
 const fnPl = (x0, x1, y0, y1, f) => ({ minx: x0, maxx: x1, miny: y0, maxy: y1, h(x, y) { return x >= x0 && x <= x1 && y >= y0 && y <= y1 ? f(x, y) : null; } });
 // clear foreign colliders out of the corridor: drop what stands in the open pits, lift what crosses the tunnel onto the deck
@@ -165,26 +180,53 @@ export function buildTunnel({ scene, ground, col, saved, T: TX, DAY, terrainMat 
     DAY?.addLight({ pos: V(px + o * 2, T.yc, T.F + 2.4), col: new THREE.Color(0.7, 0.66, 0.55), r: 8, k: () => 0.35 + 0.65 * (DAY.n || 0) });
   }
 
-  // ---- 3. ramps: one straight slab per side, flush with grade at the mouth; retaining walls (2 m caps), railings ----
-  for (const [xa, xb, dir] of [[T.x1, T.xE, 1], [T.xW, T.x0, -1]]) {
-    // slab: per 2 m (grid) piece, top exactly on the profile so the heightfield underneath (profile − 6 cm) never shows
-    for (let x = xa; x < xb - 1e-6; x += 2) wedge(x, x + 2, Y0, Y1, tunnelProfile(x), tunnelProfile(x + 2), Math.min(tunnelProfile(x), tunnelProfile(x + 2)) - 0.35, floorM);
-    own(rampPl(xa, xb, Y0, Y1));
-    // painted centre line + a few slip-strip grooves (so the slope reads)
-    for (let x = xa + 1; x < xb - 1; x += 3) { const z = tunnelProfile(x + 0.75) + 0.012, ang = Math.atan2(tunnelProfile(x + 1.5) - tunnelProfile(x), 1.5); const s = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.12), new THREE.MeshBasicMaterial({ color: 0xc8b25a, transparent: true, opacity: 0.55, depthWrite: false })); s.position.copy(V(x + 0.75, T.yc, z)); s.rotation.set(-Math.PI / 2, 0, 0); s.rotateOnWorldAxis(new THREE.Vector3(0, 0, 1), ang); s.renderOrder = 2; grp.add(s); }
-    for (const s of [-1, 1]) { const y0 = s < 0 ? Y0 - CAPW : Y1, y1 = s < 0 ? Y0 : Y1 + CAPW, yr = s < 0 ? Y0 - 0.15 : Y1 + 0.15;
-      for (let x = xa; x < xb - 1e-6; x += 2) { const za = capZ(gAt, x, s), zb = capZ(gAt, x + 2, s), zbot = Math.min(tunnelProfile(x), tunnelProfile(x + 2)) - 0.4;
-        wedge(x, x + 2, y0, y1, za - 0.1, zb - 0.1, zbot, block);                                        // split-face block wall
-        wedge(x - (dir < 0 && x === xa ? 0.04 : 0), x + 2 + (dir > 0 && x + 2 >= xb - 1e-6 ? 0.04 : 0), y0 - (s < 0 ? 0.05 : 0.04), y1 + (s > 0 ? 0.05 : 0.04), za, zb, Math.min(za, zb) - 0.1, cap);   // concrete cap (walkable, ledge-able)
-        col.addSeg([x, yr], [x + 2, yr], { zTop: Math.max(za, zb) + 1.0, kind: 'rail', thin: true });
-        // pipe railing on the cap's inner edge
-        pipe([x, yr, za + 1.0], [x + 2, yr, zb + 1.0]); pipe([x, yr, za + 0.5], [x + 2, yr, zb + 0.5], 0.02); pipe([x, yr, za], [x, yr, za + 1.0], 0.025);
-      }
-      own(fnPl(xa, xb, y0, y1, (x) => { const i = Math.floor((x - xa) / 2), x0 = xa + i * 2; const za = capZ(gAt, x0, s), zb = capZ(gAt, x0 + 2, s); return za + (zb - za) * (x - x0) / 2; }));
-      pipe([xb, yr, capZ(gAt, xb, s)], [xb, yr, capZ(gAt, xb, s) + 1.0], 0.025);
-    }
-    // mouth: low bollards keep the line readable but leave a 4 m car gap
-    const mx = dir > 0 ? xb - 0.4 : xa + 0.4; for (const yy of [Y0 + 0.5, Y1 - 0.5]) { box(0.2, 0.2, 0.9, M(0xe8c020), mx, yy, tunnelProfile(mx) + 0.45); col.addCircle(mx, yy, 0.14, { zTop: tunnelProfile(mx) + 0.9, kind: 'pole' }); }
+  // ---- 3. entrances: switchback ramp (2 legs + landings) + staircase per pit, retaining walls with caps, pipe railings ----
+  const wallC = M(0x9c968c, TX?.concrete);
+  const chainTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); g.strokeStyle = 'rgba(150,152,150,1)'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, 32); g.lineTo(32, 0); g.lineTo(64, 32); g.lineTo(32, 64); g.closePath(); g.stroke(); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; })();
+  const chainM = new THREE.MeshBasicMaterial({ map: chainTex, transparent: true, alphaTest: 0.4, side: THREE.DoubleSide, color: 0xb0b2ae });
+  const quad = (a, b, c, e, m, us = 1, vs = 1) => { const P = [a, b, c, e].map(p => V(...p)); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([...P[0].toArray(), ...P[1].toArray(), ...P[2].toArray(), ...P[0].toArray(), ...P[2].toArray(), ...P[3].toArray()], 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, us, 0, us, vs, 0, 0, us, vs, 0, vs], 2)); grp.add(new THREE.Mesh(g, m)); };
+  const hazTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { g.fillStyle = (i + j) % 2 ? '#111' : '#f0c418'; g.fillRect(i * 16, j * 16, 16, 16); } return new THREE.CanvasTexture(c); })();
+  for (const dir of [1, -1]) {
+    const d = sideGeo(dir), { X, L, F, G } = d;
+    // u-range piece → wedge in world x (handles west mirroring)
+    const piece = (u0, u1, y0, y1, h0, h1, zb, m) => { const xa = X(u0), xb = X(u1); if (xa < xb) wedge(xa, xb, y0, y1, h0, h1, zb, m); else wedge(xb, xa, y0, y1, h1, h0, zb, m); };
+    const run = (u0, u1, y0, y1, h, m, base = F - 0.35) => { const b = d.brk(u0, u1); for (let i = 0; i < b.length - 1; i++) piece(b[i], b[i + 1], y0, y1, h(b[i]), h(b[i + 1]), Math.min(base, h(b[i]) - 0.35, h(b[i + 1]) - 0.35), m); };
+    const pl = (u0, u1, y0, y1, h) => { const xa = Math.min(X(u0), X(u1)), xb = Math.max(X(u0), X(u1)); own(fnPl(xa, xb, y0, y1, (x) => h(d.U(x)))); };
+    const segs = (u0, u1, y, top, kind = 'rail') => { const b = d.brk(u0, u1); for (let i = 0; i < b.length - 1; i++) col.addSeg([X(b[i]), y], [X(b[i + 1]), y], { zTop: Math.max(top(b[i]), top(b[i + 1])), kind, thin: true }); };
+    const rails = (u0, u1, y, top, posts = true) => { const b = d.brk(u0, u1); for (let i = 0; i < b.length - 1; i++) { const a = [X(b[i]), y, top(b[i])], c = [X(b[i + 1]), y, top(b[i + 1])]; pipe(a, c); pipe([a[0], y, a[2] - 0.45], [c[0], y, c[2] - 0.45], 0.02); }
+      if (posts) for (let u = u0; u <= u1 + 1e-6; u += 1.5) pipe([X(u), y, top(u) - 0.95], [X(u), y, top(u)], 0.025); };
+    // lane B (upper leg + top landing at the portal, exits south) — starts at the head-wall face
+    run(0.5, d.tA, LB[0], LB[1], d.hB, floorM); pl(0.5, d.tA, LB[0], LB[1], d.hB);
+    box(0.5, D1[1] - Y0, F + T.clear + 0.35, conc, X(0.25), (Y0 + D1[1]) / 2, (F - 0.35 + F + T.clear) / 2);   // pier under the head wall beside the landing (no void in the mouth corner)
+    for (const u of [0, 0.5]) col.addSeg([X(u), Y0], [X(u), D1[1]], { zTop: T.roof + 0.6, zBot: F - 1, kind: 'wall' });
+    // turn landing (A + B + divider strip) and lane A (lower leg from the tunnel floor)
+    run(d.tA, d.tE, LB[0], LA[1], () => d.mid, floorM); pl(d.tA, d.tE, LB[0], LA[1], () => d.mid);
+    run(0, d.tA, LA[0], LA[1], d.hA, floorM); pl(0, d.tA, LA[0], LA[1], d.hA);
+    // lane S: floor, stairs (individual treads, physics = smooth slope), top landing open at the far end
+    run(0, d.uS0, LS[0], LS[1], () => F, floorM); run(d.uS1, L, LS[0], LS[1], () => G, floorM); pl(0, L, LS[0], LS[1], d.hS);
+    for (let k = 0; k < d.nS; k++) { const u0 = d.uS0 + k * 0.3, z = F + (G - F) * (k + 1) / d.nS; piece(u0, u0 + 0.3, LS[0], LS[1], z, z, F - 0.35, k % 2 ? floorM : cap); }
+    // dividers (solid, capped) + pipe rails; chain-link on the stair side
+    run(0.5, d.tA, D1[0], D1[1], d.d1, conc); segs(0.5, d.tA, (D1[0] + D1[1]) / 2, u => d.d1(u) + 0.95); rails(0.6, d.tA - 0.2, (D1[0] + D1[1]) / 2, u => d.d1(u) + 0.95);
+    run(0, L, D2[0], D2[1], d.d2, conc); segs(0, L, (D2[0] + D2[1]) / 2, u => d.d2(u) + 0.95); rails(0.6, L - 0.2, (D2[0] + D2[1]) / 2, u => d.d2(u) + 0.95);
+    { const b = d.brk(Math.max(0.6, d.uS0 - 0.6), Math.min(L - 0.2, d.uS1 + 0.6)), y = (D2[0] + D2[1]) / 2 + 0.06; for (let i = 0; i < b.length - 1; i++) { const u0 = b[i], u1 = b[i + 1], z0 = d.d2(u0), z1 = d.d2(u1), w = Math.abs(u1 - u0); quad([X(u0), y, z0], [X(u1), y, z1], [X(u1), y, z1 + 0.93], [X(u0), y, z0 + 0.93], chainM, w / 0.12, 0.93 / 0.12); } }
+    // far-end retaining wall across the turn landing (lanes B + A); the stairs lane stays open to grade
+    { const ze = Math.max(gAt(X(L), Y0), d.mid + 0.35) + 0.1; piece(d.tE, L, Y0, D2[1], ze, ze, d.mid - 0.4, wallC); piece(d.tE - 0.02, L + 0.02, Y0 - 0.02, D2[1] + 0.02, ze + 0.08, ze + 0.08, ze - 0.02, cap);
+      col.addSeg([X(L - 0.2), Y0], [X(L - 0.2), D2[1]], { zTop: ze + 1.0, kind: 'rail', thin: true }); pipe([X(L - 0.2), Y0, ze + 1.0], [X(L - 0.2), D2[1], ze + 1.0]); pipe([X(L - 0.2), Y0, ze + 0.55], [X(L - 0.2), D2[1], ze + 0.55], 0.02); for (let y = Y0; y <= D2[1] + 1e-6; y += 1.5) pipe([X(L - 0.2), y, ze], [X(L - 0.2), y, ze + 1.0], 0.025); }
+    // side retaining walls (2 m caps hide the heightfield seam); south rail opens at the ramp top (u 0.5–3.8) onto the sidewalk
+    for (const s of [-1, 1]) { const y0 = s < 0 ? Y0 - CAPW : Y1, y1 = s < 0 ? Y0 : Y1 + CAPW, yr = s < 0 ? Y0 - 0.15 : Y1 + 0.15, cz = (u) => capZ(gAt, X(u), s);
+      const b = d.brk(0, L); for (let i = 0; i < b.length - 1; i++) { const u0 = b[i], u1 = b[i + 1], za = cz(u0), zb = cz(u1);
+        piece(u0, u1, y0, y1, za - 0.1, zb - 0.1, Math.min(za, zb) - 0.1 - (s < 0 ? Math.max(G - F, 2) + 1 : Math.max(G - F, 2) + 1), wallC);
+        piece(u0 - (i === 0 ? 0 : 0), u1 + (i === b.length - 2 ? 0.04 : 0), y0 - (s < 0 ? 0.05 : 0.04), y1 + (s > 0 ? 0.05 : 0.04), za, zb, Math.min(za, zb) - 0.1, cap); }
+      pl(0, L, y0, y1, cz);
+      { const yo = s < 0 ? Y0 - CAPW : Y1 + CAPW; for (let i = 0; i < b.length - 1; i++) col.addSeg([X(b[i]), yo], [X(b[i + 1]), yo], { zTop: Math.max(cz(b[i]), cz(b[i + 1])), kind: 'wall' }); }   // outer face (where the yard sits below the cap)
+      const open = (u) => s < 0 && u > 0.45 && u < 3.85;
+      for (let i = 0; i < b.length - 1; i++) { const u0 = b[i], u1 = b[i + 1]; if (open(u0) || open(u1) || (s < 0 && u0 < 3.8 && u1 > 0.5)) continue; col.addSeg([X(u0), yr], [X(u1), yr], { zTop: Math.max(cz(u0), cz(u1)) + 1.0, kind: 'rail', thin: true }); }
+      rails(s < 0 ? 3.8 : 0, L, yr, u => cz(u) + 1.0); }
+    for (const s of [-1, 1]) { const y0 = s < 0 ? Y0 - CAPW : Y1, y1 = s < 0 ? Y0 : Y1 + CAPW; col.addSeg([X(L), y0], [X(L), y1], { zTop: capZ(gAt, X(L), s), kind: 'wall' }); }
+    // bollard in the south opening (keeps cars off the landing), hazard checker on the wall at the stair foot, grey utility box
+    { const u = 2.15, x = X(u); box(0.2, 0.2, 0.9, M(0xe8c020), x, Y0 - 0.8, capZ(gAt, x, -1) + 0.45); col.addCircle(x, Y0 - 0.8, 0.14, { zTop: capZ(gAt, x, -1) + 0.9, kind: 'pole' }); }
+    { const hm = new THREE.MeshBasicMaterial({ map: hazTex }); box(0.6, 0.03, 0.6, hm, X(Math.max(1.5, d.uS0 - 1.2)), Y1 - 0.02, F + 1.5); }
+    if (dir < 0) { box(0.6, 0.45, 1.2, M(0x8a8e8c, TX?.steel), -627.6, 438.9, gOrig(-627.6, 438.9) + 0.6); col.addBox(-627.6, 438.9, 0.6, 0.45, 0, { zTop: gOrig(-627.6, 438.9) + 1.2, kind: 'box' }); }
   }
   // ---- sound walls: tall tan split-face block with grey square pilasters on a concrete base (both sides of the freeway) ----
   const wallRun = (x, ya, yb, h = 4.0) => { for (let y = ya; y < yb; y += 3.2) { const y2 = Math.min(yb, y + 3.2), z = gOrig(x, (y + y2) / 2); box(0.3, y2 - y, 0.5, concD, x, (y + y2) / 2, z + 0.25); panel(0.25, y2 - y, h - 0.5, x, (y + y2) / 2, z + 0.5 + (h - 0.5) / 2); box(0.45, 0.45, h + 0.15, pil, x, y, z + (h + 0.15) / 2); box(0.58, 0.58, 0.1, cap, x, y, z + h + 0.2); box(0.32, y2 - y, 0.08, cap, x, (y + y2) / 2, z + h + 0.04); col.addSeg([x, y], [x, y2], { zTop: z + h, zBot: z - 0.6, kind: 'wall' }); } };
