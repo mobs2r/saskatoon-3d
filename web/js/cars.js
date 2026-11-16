@@ -39,14 +39,14 @@ export async function buildCars(ground, colliders, extra = []) {
   grp.userData.drivable = data.cars.filter(c => c.drive && c.m !== 'sps_cvpi').map(c => {
     const P = protos[c.m], g = new THREE.Group(), pm = psxMaterial({ vertexColors: true });
     if (P.paint) { const m = new THREE.Mesh(P.paint, pm); m.material = psxMaterial({ vertexColors: true, side: THREE.DoubleSide, tint: PAINT[c.c] ?? 0xcccccc }); g.add(m); }
-    if (P.detail) g.add(new THREE.Mesh(P.detail, psxMaterial({ vertexColors: true, side: THREE.DoubleSide })));
+    if (P.detail) g.add(new THREE.Mesh(P.detail, Object.assign(psxMaterial({ vertexColors: true, side: THREE.DoubleSide }), { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 })));   // QA M2: GLB detail parts sit coplanar on the paint shell
     g.add(coreMesh(DIM[c.m]));
     g.traverse(o => o.frustumCulled = false); grp.add(g); return { c, g, dim: DIM[c.m] };
   });
   for (const [m, list] of Object.entries(byModel)) {
     const P = protos[m], [L, W] = DIM[m];
     const mk = (geo, mat, n) => { const im = new THREE.InstancedMesh(geo, mat, n); im.frustumCulled = false; grp.add(im); return im; };
-    const ic = mk(coreGeo(DIM[m]), psxMaterial({ tint: 0x161618 }), list.length), ip = P.paint && mk(P.paint, psxMaterial({ vertexColors: true, side: THREE.DoubleSide }), list.length), id = P.detail && mk(P.detail, psxMaterial({ side: THREE.DoubleSide, vertexColors: true }), list.length);
+    const ic = mk(coreGeo(DIM[m]), psxMaterial({ tint: 0x161618 }), list.length), ip = P.paint && mk(P.paint, psxMaterial({ vertexColors: true, side: THREE.DoubleSide }), list.length), id = P.detail && mk(P.detail, Object.assign(psxMaterial({ side: THREE.DoubleSide, vertexColors: true }), { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }), list.length);
     const lit = list.filter(c => c.lights);
     const ir = P.red && lit.length && mk(P.red, flashMat(true), lit.length), ib = P.blue && lit.length && mk(P.blue, flashMat(false), lit.length);
     let li = 0;

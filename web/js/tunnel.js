@@ -110,7 +110,7 @@ function panelTex(k) { if (_panel[k]) return _panel[k]; const W = 320, H = 352, 
   g.fillStyle = '#5e564c'; g.fillRect(0, 0, W, H);
   const bh = 20, bw = 40;   // 0.2 x 0.4 m blocks at 100 px/m
   for (let r = 0; r * bh < H; r++) for (let x = -(r % 2) * bw / 2; x < W; x += bw) {
-    const y = H - (r + 1) * bh, v = 0.84 + rnd() * 0.2 + (rnd() < 0.04 ? 0.12 : 0); g.fillStyle = `rgb(${196 * v | 0},${174 * v | 0},${138 * v | 0})`; g.fillRect(x + 1.5, y + 1.5, bw - 3, bh - 3);
+    const y = H - (r + 1) * bh, v = 0.84 + rnd() * 0.2 + (rnd() < 0.04 ? 0.12 : 0); g.fillStyle = `rgb(${158 * v | 0},${128 * v | 0},${98 * v | 0})`; g.fillRect(x + 1.5, y + 1.5, bw - 3, bh - 3);
     for (let n = 0; n < 60; n++) { const a = rnd() * 0.3; g.fillStyle = rnd() < 0.55 ? `rgba(70,56,40,${a})` : `rgba(250,238,214,${a})`; g.fillRect(x + 2 + rnd() * (bw - 5), y + 2 + rnd() * (bh - 5), 1 + rnd() * 3, 1 + rnd() * 2); }
     g.fillStyle = 'rgba(255,246,226,0.22)'; g.fillRect(x + 1.5, y + 1.5, bw - 3, 2); g.fillStyle = 'rgba(40,30,22,0.35)'; g.fillRect(x + 1.5, y + bh - 3.5, bw - 3, 2); }
   for (let i = 0; i < 9; i++) { const x = rnd() * W, w = 6 + rnd() * 18, L = 60 + rnd() * 200, gr = g.createLinearGradient(0, 0, 0, L); gr.addColorStop(0, 'rgba(50,44,36,0.45)'); gr.addColorStop(1, 'rgba(50,44,36,0)'); g.fillStyle = gr; g.fillRect(x, 0, w, L); }
@@ -123,7 +123,7 @@ export function buildTunnel({ scene, ground, col, saved, T: TX, DAY, terrainMat 
   const gOrig = (x, y) => { const st = ground.step, i = Math.round((x - ground.x0) / st), j = Math.round((y - ground.y0) / st), k = j * ground.w + i; return saved.has(k) ? saved.get(k) : ground.at(x, y); };
   const gAt = (x, y) => ground.at(x, y);
   const M = (c, map) => psxMaterial(map ? { map, tint: c } : { tint: c });
-  const conc = M(0xa8a49c, TX?.concrete), concD = M(0x77736c, TX?.concrete), floorM = M(0x8e8a82, TX?.concrete), rail = M(0x8a9096, TX?.steel), pil = M(0xa09e98, TX?.concrete), inner = M(0x8c887f, TX?.concrete), innerF = M(0x6a665f, TX?.concrete), cap = M(0xc4c0b8, TX?.concrete), block = M(0xffffff, blockTex());
+  const conc = M(0xa8a49c, TX?.concrete), concD = M(0x77736c, TX?.concrete), floorM = M(0x8e8a82, TX?.concrete), rail = M(0x8a9096, TX?.steel), pil = M(0x4e4036, TX?.concrete), inner = M(0x8c887f, TX?.concrete), innerF = M(0x6a665f, TX?.concrete), cap = M(0xc4c0b8, TX?.concrete), block = M(0xffffff, blockTex());
   const panelM = [0, 1, 2].map(k => psxMaterial({ map: panelTex(k), frost: true })); let pk = 0;
   const panel = (sx, sy, sz, x, y, z, ry = 0) => { const b = new THREE.Mesh(new THREE.BoxGeometry(sx, sz, sy), panelM[(pk++ * 7 + 3) % 3]); b.position.copy(V(x, y, z)); b.rotation.y = ry; grp.add(b); return b; };
   const box = (sx, sy, sz, m, x, y, z, ry = 0) => { const b = new THREE.Mesh(uvBox(sx, sy, sz, 2), m); b.position.copy(V(x, y, z)); b.rotation.y = ry; grp.add(b); return b; };
@@ -231,8 +231,14 @@ export function buildTunnel({ scene, ground, col, saved, T: TX, DAY, terrainMat 
   // ---- sound walls: tall tan split-face block with grey square pilasters on a concrete base (both sides of the freeway) ----
   const wallRun = (x, ya, yb, h = 4.0) => { for (let y = ya; y < yb; y += 3.2) { const y2 = Math.min(yb, y + 3.2), z = gOrig(x, (y + y2) / 2); box(0.3, y2 - y, 0.5, concD, x, (y + y2) / 2, z + 0.25); panel(0.25, y2 - y, h - 0.5, x, (y + y2) / 2, z + 0.5 + (h - 0.5) / 2); box(0.45, 0.45, h + 0.15, pil, x, y, z + (h + 0.15) / 2); box(0.58, 0.58, 0.1, cap, x, y, z + h + 0.2); box(0.32, y2 - y, 0.08, cap, x, (y + y2) / 2, z + h + 0.04); col.addSeg([x, y], [x, y2], { zTop: z + h, zBot: z - 0.6, kind: 'wall' }); } };
   wallRun(-593.6, 400, 520); wallRun(-619.8, 392, 432);
+  // Street View (sv_targets/tun_*): black-and-yellow checkered hazard diamond on the sound wall facing the cul-de-sac approach
+  { const hm = new THREE.MeshBasicMaterial({ map: hazTex, side: THREE.DoubleSide }), d = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.62), hm), z = gOrig(-620.2, 428.5);
+    d.position.copy(V(-619.98, 428.5, z + 2.3)); d.rotation.set(0, -Math.PI / 2, Math.PI / 4, 'YXZ'); grp.add(d); }
   // west: the wall curves around the end of the cul-de-sac, then a weathered grey privacy fence with a lattice top along the back yard
   { const cx = -628.5, cy = 434, r = 8.8; let prev = null; for (let a = 0; a <= Math.PI * 0.95; a += Math.PI / 10) { const x = cx + Math.cos(a) * r, y = cy - Math.sin(a) * r * 0 + Math.sin(-a) * 0 + (a < Math.PI / 2 ? -Math.sin(a) * r : -Math.sin(a) * r); if (prev) { const z = gOrig(x, y), mxp = (x + prev[0]) / 2, myp = (y + prev[1]) / 2, len = Math.hypot(x - prev[0], y - prev[1]), ang = Math.atan2(y - prev[1], x - prev[0]); const seg = panel(len, 0.25, 3.5, mxp, myp, z + 2.0, ang); col.addSeg(prev, [x, y], { zTop: z + 4, kind: 'wall' }); box(0.45, 0.45, 3.9, pil, x, y, z + 1.95); box(0.58, 0.58, 0.1, cap, x, y, z + 3.95); box(len, 0.32, 0.08, cap, mxp, myp, z + 3.79, ang); box(len, 0.34, 0.5, concD, mxp, myp, z + 0.25, ang); } prev = [x, y]; } }
+  // QA vs Street View: the curve ended in a lone pilaster with a 7 m gap to the yard fence; close it with the same grey privacy fence
+  { const wood = M(0x8a8478), lat = M(0x9a948a), a = [-637.2, 432.6], b = [-637.5, 425.5], n = 3; for (let i = 0; i < n; i++) { const t0 = i / n, t1 = (i + 1) / n, x0 = a[0] + (b[0] - a[0]) * t0, y0 = a[1] + (b[1] - a[1]) * t0, x1 = a[0] + (b[0] - a[0]) * t1, y1 = a[1] + (b[1] - a[1]) * t1, mx = (x0 + x1) / 2, my = (y0 + y1) / 2, z = gOrig(mx, my), L = Math.hypot(x1 - x0, y1 - y0), ang = Math.atan2(y1 - y0, x1 - x0);
+      box(L, 0.06, 1.55, wood, mx, my, z + 0.78, ang); box(L, 0.04, 0.35, lat, mx, my, z + 1.75, ang); box(0.1, 0.1, 2.0, wood, x1, y1, gOrig(x1, y1) + 1.0); col.addSeg([x0, y0], [x1, y1], { zTop: z + 1.9, kind: 'fence' }); } }
   { const wood = M(0x8a8478), lat = M(0x9a948a); for (let x = -637.5; x > -660; x -= 2.4) { const z = gOrig(x, 425.5); box(2.4, 0.06, 1.55, wood, x - 1.2, 425.5, z + 0.78); box(2.4, 0.04, 0.35, lat, x - 1.2, 425.5, z + 1.75); box(0.1, 0.1, 2.0, wood, x, 425.5, z + 1.0); col.addSeg([x, 425.5], [x - 2.4, 425.5], { zTop: z + 1.9, kind: 'fence' }); } }
   // ---- east end dressing (Apr 2009): wooden power pole + lines, utility box, street lamp, rusty dumpster, blue bin ----
   { const z = gOrig(-576, 440), wood = M(0x5a4632);

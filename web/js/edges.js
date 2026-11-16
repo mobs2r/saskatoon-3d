@@ -96,7 +96,7 @@ export function buildEdges({ scene, S, ground, col, life, cars, player }) {
   inst(new THREE.PlaneGeometry(0.9, 0.56), signM, signs, ([x, y, z, ang], M) => { e.set(0, ang, 0); q.setFromEuler(e); M.compose(V(x, y, z), q, one); });
 
   // wreck pileups: burned-out 2007 shells (shared car models, scorched), jerseys in front, a tipped city bus at Broadway
-  const P = cars?.userData.protos || {}, burnt = psxMaterial({ vertexColors: true, tint: 0x3a3430 }), burnt2 = psxMaterial({ vertexColors: true, tint: 0x2a2624 }), rust = psxMaterial({ vertexColors: true, tint: 0x6a3a22 });
+  const P = cars?.userData.protos || {}, burnt = psxMaterial({ vertexColors: true, tint: 0x3a3430 }), burnt2 = Object.assign(psxMaterial({ vertexColors: true, tint: 0x2a2624 }), { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }), rust = psxMaterial({ vertexColors: true, tint: 0x6a3a22 });
   const shell = (m, x, y, yaw, tilt, roll, mat) => { const pr = P[m]; if (!pr) return; const g = new THREE.Group(); if (pr.paint) g.add(new THREE.Mesh(pr.paint, mat)); if (pr.detail) g.add(new THREE.Mesh(pr.detail, burnt2)); const z = ground.at(x, y); g.position.copy(V(x, y, z - 0.12)); g.rotation.set(0, 0, 0); g.quaternion.setFromEuler(new THREE.Euler(roll, yaw, tilt, 'YXZ')); g.traverse(o => o.frustumCulled = false); grp.add(g); };
   const MODELS = ['sunfire', 'civic', 'caravan', 'crownvic', 'silverado', 'f150'];
   for (const w of wrecks) {

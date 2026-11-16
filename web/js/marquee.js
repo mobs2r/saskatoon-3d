@@ -214,11 +214,14 @@ export function buildMarquee({ scene, ground, col, life, missions: MS, player, I
   for (const [x0, y0, x1, y1] of [[245, 362.3, 288, 362.3], [245, 377.4, 288, 377.4], [244.8, 362.3, 244.8, 377.4], [287.8, 362.3, 287.8, 377.4]]) { const L = Math.hypot(x1 - x0, y1 - y0), a = Math.atan2(y1 - y0, x1 - x0); RB(L, 0.3, 0.9, psxMaterial({ tint: 0x6a5a4a }), (x0 + x1) / 2, (y0 + y1) / 2, roofZ, a); col.addBox((x0 + x1) / 2, (y0 + y1) / 2, L, 0.3, a, { zTop: roofZ + 0.9, kind: 'wall', zBot: roofZ - 0.4 }); }
   // tarp camp (A-frame tarps on poles), mattresses, crates, barrel fires, string lanterns
   for (const [x, y, a] of [[258, 372, 0], [266, 366, 0.2], [274, 373.5, -0.1]]) { for (const s of [-1, 1]) { const t = RB(4.2, 0.04, 2.2, rm.tarp, x - Math.sin(a) * s * 0.9, y + Math.cos(a) * s * 0.9, roofZ + 0.1, a); t.rotation.x = s * 0.6; }
-    RB(4.4, 0.08, 0.08, rm.wood, x, y, roofZ + 1.9, a); RB(1.9, 0.9, 0.18, psxMaterial({ tint: 0x8a7a6a }), x + 0.6, y, roofZ, a); RB(0.6, 0.6, 0.6, rm.wood, x - 2.6, y + 0.4, roofZ, a); }
+    RB(4.4, 0.08, 0.08, rm.wood, x, y, roofZ + 1.9, a); RB(1.9, 0.9, 0.18, psxMaterial({ tint: 0x8a7a6a }), x + 0.6, y, roofZ, a); RB(0.6, 0.6, 0.6, rm.wood, x - 2.6, y + 0.4, roofZ, a);
+    col.addBox(x, y, 4.3, 1.9, a, { zTop: roofZ + 1.95, zBot: roofZ - 0.4, kind: 'prop' }); col.addBox(x - 2.6 * Math.cos(a) - 0.4 * Math.sin(a), y - 2.6 * Math.sin(a) + 0.4 * Math.cos(a), 0.6, 0.6, a, { zTop: roofZ + 0.6, zBot: roofZ - 0.4, kind: 'prop' }); }   // QA M2: tents + crates were walk-through
   const fires = []; for (const [x, y] of [[262, 368.5], [270, 371]]) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.85, 10), rm.barrel); b.position.copy(V(x, y, roofZ + 0.42)); R.add(b); const f = new THREE.Mesh(new THREE.ConeGeometry(0.25, 0.6, 6), rm.fire); f.position.copy(V(x, y, roofZ + 1.1)); R.add(f); fires.push(f); col.addCircle(x, y, 0.32, { zTop: roofZ + 0.85, kind: 'prop' }); }
-  for (let k = 0; k < 14; k++) { const l = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 4), rm.lamp); l.position.copy(V(250 + k * 2.6, 369.9 + Math.sin(k * 0.9) * 0.4, roofZ + 2.3 - Math.abs(Math.sin(k * 0.8)) * 0.25)); R.add(l); }
+  { const pts = []; for (let k = 0; k < 14; k++) { const l = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 4), rm.lamp); l.position.copy(V(250 + k * 2.6, 369.9 + Math.sin(k * 0.9) * 0.4, roofZ + 2.3 - Math.abs(Math.sin(k * 0.8)) * 0.25)); R.add(l); pts.push(l.position.clone().add(new THREE.Vector3(0, 0.07, 0))); }
+    pts.unshift(V(245.2, 369.9, roofZ + 2.4)); pts.push(V(287.6, 369.9, roofZ + 2.4)); R.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x1a1a1a })));   // QA M2: lanterns hang on a cord (were floating)
+    for (const xx of [245.2, 287.6]) RB(0.06, 0.06, 2.45, rm.wood, xx, 369.9, roofZ); }
   // sniper perch on the Broadway parapet (sandbags) + a plank bridge across to the Una Pizza roof and a ladder to the lane
-  for (let k = 0; k < 5; k++) RB(0.9, 0.45, 0.22, rm.sand, 245.8, 366 + k * 0.92, roofZ + 0.9);
+  for (let k = 0; k < 5; k++) RB(0.9, 0.45, 0.22, rm.sand, 245.0, 366 + k * 0.92, roofZ + 0.9);   // QA M2: on the parapet (were floating 1 m inboard)
   for (let k = 0; k < 6; k++) RB(0.28, 3.4, 0.05, rm.wood, 255.2 + k * 0.3, 378.9, roofZ - 0.05);
   col.addPlatform(boxPlatform(256, 378.9, 1.8, 3.4, 0, roofZ)); col.addPlatform(boxPlatform(257.5, 394.5, 25, 28.5, 0, roofZ));
   RB(25, 28.5, 0.04, psxMaterial({ tint: 0x4a4a46 }), 257.5, 394.5, roofZ - 0.02);

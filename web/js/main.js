@@ -124,7 +124,7 @@ async function main() {
   resize(); addEventListener('resize', resize);
 
   const scene = new THREE.Scene();
-  const SKY = buildSky(T); scene.add(SKY); window.__scene = scene; window.__cam = camera; window.__camera = camera;
+  const SKY = buildSky(T); scene.add(SKY); window.__QA = { renderer, SKY, PSX, rtCtor: THREE.WebGLRenderTarget }; window.__scene = scene; window.__cam = camera; window.__camera = camera;
   scene.fog = new THREE.Fog(0xb4b8bc, 10, 125);   // built-in fog for the few unlit (MeshBasic) props/signs, synced to the PSX fog every frame
   penthousePad(S, ground); const TUNH = carveTunnel(ground); const [fb0, fb1, fb2, fb3] = S.play.bounds; const terrain = ground.mesh(terrainMaterial(T, meta), [fb0 - 120, fb1 - 120, fb2 + 120, fb3 + 120]); scene.add(terrain);
   TUNH.restore(); S.grind = S.grind.filter(([, pts]) => !pts.some(q => inTunnelZone(q[0], q[1], 0.3, false))); S.grind.push(...tunnelRails((x, y) => ground.at(x, y)), ...militaryRails(S));   // roads/props drape at grade; re-carved for physics after the world is built
