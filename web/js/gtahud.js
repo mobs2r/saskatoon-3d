@@ -41,7 +41,7 @@ const AREAS = (S) => {
     if (Math.hypot(x + 458, y - 300) < 28) return 'The Penthouse';
     if (Math.hypot(x + 712, y + 862) < 22) return 'Pelican Market';
     if (x > -615 && x < -570 && y > 595 && y < 820 && z > 15.2) return 'Kestrel Base — Buckwold Bridge';
-    if (x > -660 && x < -560 && y > 425 && y < 470) return '11th St E Pedestrian Tunnel';
+    if (x > -660 && x < -556 && y > 425 && y < 470) return '11th St E Tunnel';
     if (zoneAt(x, y) === 'camp' && Math.hypot(x + 452, y - 300) > 70) return 'Lane Watch Camp';
     if (S._bwcx && y > -36 && y < 540 && Math.abs(x - S._bwcx(y)) < 15.5) return 'Broadway';   // on Broadway (not the cross street it happens to be nearest)
     const n = near(x, y); if (n) return n;

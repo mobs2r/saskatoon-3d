@@ -5,7 +5,7 @@ import { EyeFX } from './eyefx.js';
 import { buildCutSets } from './cutsets.js';
 import { makeDay } from './daynight.js';
 import { makeGtaHud } from './gtahud.js';
-import { carveTunnel, buildTunnel, tunnelRails, TUNNEL_REPLACES } from './tunnel.js';
+import { carveTunnel, buildTunnel, tunnelRails, TUNNEL_REPLACES, TUNNEL, inTunnelZone, inTunnelBox } from './tunnel.js';
 import { buildTomHortons, TOM_REPLACES } from './tomhortons.js';
 import { buildMilitary, militaryRails, militaryCars, bridgeFns } from './military.js';
 import { buildClutter } from './clutter.js';
@@ -127,7 +127,12 @@ async function main() {
   const SKY = buildSky(T); scene.add(SKY); window.__scene = scene; window.__cam = camera; window.__camera = camera;
   scene.fog = new THREE.Fog(0xb4b8bc, 10, 125);   // built-in fog for the few unlit (MeshBasic) props/signs, synced to the PSX fog every frame
   penthousePad(S, ground); const TUNH = carveTunnel(ground); const [fb0, fb1, fb2, fb3] = S.play.bounds; const terrain = ground.mesh(terrainMaterial(T, meta), [fb0 - 120, fb1 - 120, fb2 + 120, fb3 + 120]); scene.add(terrain);
-  TUNH.restore(); S.grind.push(...tunnelRails((x, y) => ground.at(x, y)), ...militaryRails(S));   // roads/props drape at grade; re-carved for physics after the world is built
+  TUNH.restore(); S.grind = S.grind.filter(([, pts]) => !pts.some(q => inTunnelZone(q[0], q[1], 0.3, false))); S.grind.push(...tunnelRails((x, y) => ground.at(x, y)), ...militaryRails(S));   // roads/props drape at grade; re-carved for physics after the world is built
+  { // 11th St E tunnel: foot/cycle paths stop at the ramp walls (the ramp slab is the path) — split them around the corridor
+    const out = []; for (const r of S.roads) { if (!['footway', 'path', 'cycleway', 'steps', 'pedestrian'].includes(r.k) || !r.pts.some(q => inTunnelZone(q[0], q[1], 0.5))) { out.push(r); continue; }
+      let run = [], hr = []; const flush = () => { if (run.length >= 2) out.push({ ...r, pts: run, h: r.h ? hr : r.h }); run = []; hr = []; };
+      r.pts.forEach((q, i) => { if (inTunnelZone(q[0], q[1], 0.5)) flush(); else { run.push(q); if (r.h) hr.push(r.h[i]); } }); flush(); }
+    S.roads = out; }
   // far prairie skirt beyond the data region (fogged)
   const skirt = new THREE.Mesh(new THREE.RingGeometry(2600, 9000, 32, 1).rotateX(-Math.PI / 2).translate(-170, 26, 0), psxMaterial({ map: T.grass_dormant, tint: 0xb0a890 }));
   skirt.material.uniforms.uUvScale.value.set(400, 400); scene.add(skirt);
@@ -153,7 +158,7 @@ async function main() {
     await Promise.all(['elm', 'ash', 'poplar', 'shrub'].map(async sp => { treeProtos[sp] = await Promise.all([0, 1, 2].map(async k => { const g = await gl.loadAsync(`models/trees/bare_${sp}_${k}.glb`); const gs = []; g.scene.updateMatrixWorld(true); g.scene.traverse(o => { if (o.isMesh) { const x = o.geometry.clone().applyMatrix4(o.matrixWorld); for (const a of Object.keys(x.attributes)) if (!['position', 'normal', 'uv'].includes(a)) x.deleteAttribute(a); gs.push(x); } }); return mergeGeometries(gs); })); }));
   } catch (e) { console.warn('trees', e); treeProtos = null; }
   // 11th St E tunnel: keep trees out of the ramp pits; the west (115 11th St E) end gets the huge old spruce + a big bare elm (2013/14 refs)
-  S.trees = S.trees.filter(t => !(t[0] > -638 && t[0] < -574 && t[1] > 440 && t[1] < 451));
+  
   { // no tree may poke through any bridge deck: drop trees within half-width + 5 m of a deck line whose deck is above the tree base
     const segs = []; for (const b of S.bridges || []) for (let i = 0; i < b.pts.length - 1; i++) segs.push([b.pts[i], b.pts[i + 1], (b.w || 10) / 2 + 5]);
     S.trees = S.trees.filter(t => { for (const [a, c, hw] of segs) { const dx = c[0] - a[0], dy = c[1] - a[1], L = dx * dx + dy * dy || 1; let u = ((t[0] - a[0]) * dx + (t[1] - a[1]) * dy) / L; if (u < 0 || u > 1) continue;
@@ -163,9 +168,10 @@ async function main() {
   // Penthouse frontage (user layout photos): one big bare boulevard elm at the Y-split, a tall spruce in the lawn left of the entrance
   S.trees = S.trees.filter(t => !(t[0] > -478 && t[0] < -438 && t[1] > 296 && t[1] < 313) && !(Math.abs(t[0] + 445.9) < 0.5 && Math.abs(t[1] - 315.2) < 0.5));
   S.trees.push([-445.9, 315.6, ground.at(-445.9, 315.6), 'elm', 1.45, 250], [-446.0, 304.5, ground.at(-446.0, 304.5), 'spruce', 1.3, 90]);
-  S.trees.push([-640.0, 452.0, ground.at(-640, 452), 'spruce', 1.75, 20], [-642.5, 448.5, ground.at(-642.5, 448.5), 'spruce', 1.35, 140], [-641.5, 438.5, ground.at(-641.5, 438.5), 'elm', 1.3, 75]);
+  S.trees.push([-640.0, 452.0, ground.at(-640, 452), 'spruce', 1.75, 20], [-649.5, 439.5, ground.at(-649.5, 439.5), 'spruce', 1.35, 140], [-641.5, 438.5, ground.at(-641.5, 438.5), 'elm', 1.3, 75]);
   // satellite canopy infill (tools/sat_trees.py): cul-de-sac / tunnel back yards and the wooded slope at the Sask Cres underpass
   try { for (const [x, y, sp, sc, rot] of await fetch('data/sat_trees.json').then(r => r.json())) S.trees.push([x, y, ground.at(x, y), sp, sc, rot]); } catch (e) { console.warn('sat_trees', e); }
+  S.trees = S.trees.filter(t => !inTunnelZone(t[0], t[1], 1.2));   // 11th St E tunnel: nothing grows in the ramps or on the wall caps
   const trees = buildTrees(S, T, col, playBox, treeProtos, treeCards); scene.add(trees);
   scene.add(buildRiver(S, T));
   try { const P = await fetch('data/parkour.json').then(r => r.json());
@@ -197,7 +203,7 @@ async function main() {
   const flakeTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 16; const x = c.getContext('2d'), gr = x.createRadialGradient(8, 8, 0, 8, 8, 8); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.45, 'rgba(245,248,252,0.8)'); gr.addColorStop(1, 'rgba(240,244,250,0)'); x.fillStyle = gr; x.fillRect(0, 0, 16, 16); const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter; return t; })();
   const flur = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(fp, 3)), new THREE.PointsMaterial({ color: 0xf2f4f8, map: flakeTex, size: 0.09, sizeAttenuation: true, transparent: true, depthWrite: false, opacity: 0.85, fog: false }));
   flur.frustumCulled = false; flur.renderOrder = 5; scene.add(flur);
-  const inTunnel = (x, y, h) => x > -622 && x < -590 && y > 444.6 && y < 449 && h < 14.2;
+  const inTunnel = (x, y, h) => inTunnelBox(x, y, h);
 
   // ---------- grind lines (real curbs, OSM stairs handrails, OSM benches, jersey barriers, pier plinths) ----------
   const glines = [], gcell = 6, ggrid = new Map(), gk = (i, j) => i * 73856093 ^ j * 19349663;
@@ -368,7 +374,7 @@ async function main() {
 
   let MS = null; try { MS = new Missions({ scene, camera, player, ground, col }); window.__MS = MS; } catch (e) { console.warn('missions', e); }
   const DAY = makeDay({ PSX, sky: SKY, post, Q, sunDir, save: MS?.S }); window.__DAY = DAY; if (window.__pinFog) { DAY.fogPinned = true; PSX.uniforms.uFog.value.set(...window.__pinFog); } for (const L of (PH?.litLights || [])) DAY.addLight({ ...L, k: () => DAY.n || 0 }); for (const L of (BWY?.lights || [])) DAY.addLight({ ...L, k: () => DAY.n || 0 });
-  TUNH.recarve(); try { buildTunnel({ scene, ground, col, saved: TUNH.saved, T, DAY }); } catch (e) { console.warn('tunnel', e); }
+  TUNH.recarve(); try { buildTunnel({ scene, ground, col, saved: TUNH.saved, T, DAY, terrainMat: terrain.children[0]?.material }); } catch (e) { console.warn('tunnel', e); }
   let LIFE = null; try { LIFE = new Life({ scene, S, ground, col, player, missions: MS, camera }); MS.life = LIFE; LIFE.respawn = () => { VEH?.driving && VEH.exit(); PH?.state.inside && PH.exit(player); spawnAt(); }; window.__LIFE = LIFE; } catch (e) { console.warn('life', e); }
   let GH = null; try { GH = makeGtaHud({ S, player, life: LIFE, missions: MS, PH, DAY, ui, camera }); window.__GH = GH; } catch (e) { console.warn('gtahud', e); }
   let PEL = null; try { PEL = buildPelican({ scene, ground, DAY }); } catch (e) { console.warn('pelican', e); }
@@ -378,7 +384,7 @@ async function main() {
       for (let i = Math.floor((x0 - 1) / cell); i <= Math.floor((x1 + 1) / cell); i++) for (let j = Math.floor((y0 - 1) / cell); j <= Math.floor((y1 + 1) / cell); j++) { const k = i + ',' + j; (bgrid.get(k) || bgrid.set(k, []).get(k)).push(f); } }
     const inPoly = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, yi] = P[i], [xj, yj] = P[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
     const skip = (x, y) => { for (const [dx, dy] of [[0, 0], [0.8, 0], [-0.8, 0], [0, 0.8], [0, -0.8]]) for (const f of bgrid.get(Math.floor((x + dx) / cell) + ',' + Math.floor((y + dy) / cell)) || []) if (inPoly(x + dx, y + dy, f)) return true;
-      return (x > -500 && x < -420 && y > 270 && y < 330) || (x > -660 && x < -570 && y > 425 && y < 470) || !!tomAt(x, y, 30) || (x > -615 && x < -570 && y > 560 && y < 840); };
+      return (x > -500 && x < -420 && y > 270 && y < 330) || (x > -660 && x < -556 && y > 425 && y < 470) || inTunnelZone(x, y, 1) || !!tomAt(x, y, 30) || (x > -615 && x < -570 && y > 560 && y < 840); };
     const CL = buildClutter({ scene, S, ground, col, T, skip }); window.__CLUTTER = CL.counts; console.log('clutter', JSON.stringify(CL.counts));
   } catch (e) { console.warn('clutter', e); }
   try { window.__MIL = buildMilitary({ scene, S, col, life: LIFE, makePerson, DAY, T }); } catch (e) { console.warn('military', e); }
@@ -421,6 +427,9 @@ async function main() {
     if (PH?.state.inside || window.__INT?.inside || CAP.CINE.active || fixedCam || window.__POST || c.x > 3000) return;
     const g = terrainAt(c.x, -c.z);
     if (c.y < g + 0.25 && !inTunnel(c.x, -c.z, c.y)) { c.y = world.surface(c.x, -c.z, g + 2) + 0.4; if (cam.cur) cam.cur.y = c.y; }
+    // 11th St E tunnel: keep the chase cam under the ceiling and between the walls while the player is inside
+    { const pz = VEH?.driving ? (VEH.active?.z ?? player.z) : player.z, px = VEH?.driving ? (VEH.active?.x ?? player.p.x) : player.p.x, py = VEH?.driving ? (VEH.active?.y ?? player.p.y) : player.p.y;
+      if (inTunnelBox(px, py, pz) || (inTunnelBox(c.x, -c.z, c.y - 1) && pz < TUNNEL.F + 2)) { const top = TUNNEL.F + TUNNEL.clear - 0.25, y0 = TUNNEL.yc - TUNNEL.w / 2 + 0.3, y1 = TUNNEL.yc + TUNNEL.w / 2 - 0.3; if (c.x > TUNNEL.x0 - 4 && c.x < TUNNEL.x1 + 4) { if (c.y > top) c.y = top; const cy = -c.z; if (cy < y0) c.z = -y0; else if (cy > y1) c.z = -y1; if (cam.cur) { cam.cur.y = c.y; cam.cur.z = c.z; } } } }
   }
   let frameErrs = 0;
   function frame() {
@@ -634,9 +643,9 @@ function setupShot(name, player, cam, S, ground, PH) {
     rec2: () => { const k = window.__SETS.keys.recPan[1]; window.__SETS.show('rec'); return { pos: V(k.pos[0], k.pos[1], k.pos[2]), look: V(k.look[0], k.look[1], k.look[2]), frames: 20 }; },
     nightsky: () => ({ pos: at(-466.5, 302.5, 17.5), look: at(-760, 640, 95), frames: 40 }),
     hud: () => ({ pos: at(-495, 596, 2.6), look: at(-505, 608, 1.4), frames: 30, hud: true }),
-    tunnelE: () => ({ pos: at(-575.6, 448.4, 1.8), look: V(-596, 446.8, 12.4), frames: 40 }),
-    tunnelW: () => ({ pos: at(-636.8, 448.4, 1.8), look: V(-616, 446.8, 12.4), frames: 40 }),
-    tunnelIn: () => ({ pos: V(-584.5, 446.8, 12.7), look: V(-615, 446.8, 12.4), frames: 40 }),
+    tunnelE: () => ({ pos: at(-566, 445, 2.2), look: V(-600, 445, TUNNEL.F + 1.4), frames: 40 }),
+    tunnelW: () => ({ pos: at(-643, 445, 2.2), look: V(-612, 445, TUNNEL.F + 1.4), frames: 40 }),
+    tunnelIn: () => ({ pos: V(-588, 445.6, TUNNEL.F + 1.8), look: V(-618, 445, TUNNEL.F + 1.3), frames: 40 }),
     culdesac: () => ({ pos: at(-627.5, 437.5, 1.7), look: at(-650, 419, 2.2), frames: 40 }),
     culdesac2: () => ({ pos: at(-640.0, 437.0, 1.7), look: at(-622, 432, 1.6), frames: 40 }),
     tomh: () => ({ pos: at(221, -88, 2.2), look: at(247, -106, 2.8), frames: 50 }),
