@@ -1,0 +1,7 @@
+node_modules/
+.venv/
+data/raw/
+assets_src/
+shots/
+.DS_Store
+*.log
