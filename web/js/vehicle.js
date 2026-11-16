@@ -116,13 +116,14 @@ export class Vehicle {
     const sgn = Math.sign(this.v);
     const pw = this.dead ? 0 : (this.hp < 30 ? 0.6 : 1);
     const ICE = 1;   // 0 = dry, 1 = packed snow/ice (Saskatoon, late November)
-    if (thr > 0) this.v += (this.v < -0.3 ? 14 - ICE * 6 : 6.5 * pw - ICE * 1.2) * thr * dt;
+    const TU = this.tune || {}, eng = 1 + (TU.eng || 0) * 0.22, tg = 1 + (TU.tire || 0) * 0.25;
+    if (thr > 0) this.v += (this.v < -0.3 ? 14 - ICE * 6 : 6.5 * pw * eng - ICE * 1.2 / tg) * thr * dt;
     else if (thr < 0) this.v += (this.v > 0.3 ? -14 + ICE * 6 : -4) * -thr * dt;
     else this.v -= sgn * Math.min(Math.abs(this.v), (1.2 + Math.abs(this.v) * 0.05) * dt);
     if (hand) this.v -= sgn * Math.min(Math.abs(this.v), 9 * dt);
-    this.v = Math.max(-7, Math.min(26, this.v));
+    this.v = Math.max(-7, Math.min(26 * Math.sqrt(eng), this.v));
     const maxSteer = 0.6 / (1 + Math.abs(this.v) / 14), want = -ax.x * maxSteer; this.steer += (want - this.steer) * Math.min(1, dt * 6);
-    const grip = hand ? 0.55 : (7 - ICE * 4.6) * (thr > 0.5 && Math.abs(this.v) < 9 ? 0.8 : 1);
+    const grip = hand ? 0.55 : (7 - ICE * 4.6) * tg * (thr > 0.5 && Math.abs(this.v) < 9 ? 0.8 : 1);
     lat *= Math.exp(-grip * dt);
     const yrT = this.v * Math.tan(this.steer) / this.wb * (hand && Math.abs(this.v) > 6 ? 1.7 : 1); this.yr = (this.yr || 0) + (yrT - (this.yr || 0)) * Math.min(1, dt * (10 - ICE * 6));
     this.vel.x = fx0 * this.v + fy0 * lat; this.vel.y = fy0 * this.v - fx0 * lat;   // world velocity before the body turns: it slides
@@ -162,7 +163,7 @@ export class Vehicle {
     if (this.v > 19) this.v = 19;   // loaded: tops out lower
     for (const w of t.g.userData.wheels || []) w.rotation.z -= this.v * dt / 0.33;
   }
-  damage(n) { this.hp = Math.max(0, this.hp - n); if (this.hp <= 0 && !this.dead) { this.dead = true; this.player.pop?.('ENGINE DEAD', 2); } }
+  damage(n) { n *= 1 / (1 + (this.tune?.arm || 0) * 0.45); this.hp = Math.max(0, this.hp - n); if (this.hp <= 0 && !this.dead) { this.dead = true; this.player.pop?.('ENGINE DEAD', 2); } }
   // zombies (and hostile NPCs) in the bumper's path get knocked flying (ragdoll); a little speed and paint lost each time
   runOver(x, y) {
     const L = window.__LIFE, sp = Math.abs(this.v); if (!L || sp < 3.5) return; const c = Math.cos(this.yaw), s = Math.sin(this.yaw), hl = this.L / 2 + 0.4, hw = this.W / 2 + 0.45;

@@ -5,6 +5,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { V, Geo, ringPlatform, boxPlatform } from './world.js';
 import { psxMaterial, PSX } from './psx.js';
+import { buildUnit } from './phunit.js';
+import { carveGarages, buildGarages, facadeHoles, GZ } from './phgarage.js';
 
 export const PENTHOUSE_ID = 1452773097;
 const STOREY = 2.8, FLOORS = 5;   // 5 storeys incl. ground (Boardwalk listing photos: ground + 4 balcony levels; elevator/stair core rises above)
@@ -44,8 +46,8 @@ function makeTextures() {
   // 1978 precast look (river-side photo): beige concrete piers + slab bands, recessed dark balconies with picket railings, aluminium windows
   // facade sheet: 4 bay variants side by side (photos: recessed balconies with different contents/blinds; one punched-window bay with an AC sleeve)
   // Apr 2009 Street View: tan/beige brick, brown-stained wood fascia bands at each balcony slab, dark picket railings
-  const brick = (g, x0, y0, w, h, rnd) => { g.fillStyle = '#b9a685'; g.fillRect(x0, y0, w, h);
-    for (let y = y0; y < y0 + h; y += 4) { const off = ((y - y0) / 4) % 2 ? 4 : 0; for (let x = x0 - off; x < x0 + w; x += 9) { const v = rnd() * 22 - 11; g.fillStyle = `rgb(${206 + v | 0},${186 + v | 0},${148 + v | 0})`; g.fillRect(Math.max(x0, x), y, Math.min(8, x0 + w - x), 3); } } };
+  const brick = (g, x0, y0, w, h, rnd) => { g.fillStyle = '#b6ad9b'; g.fillRect(x0, y0, w, h);
+    for (let y = y0; y < y0 + h; y += 4) { const off = ((y - y0) / 4) % 2 ? 4 : 0; for (let x = x0 - off; x < x0 + w; x += 9) { const v = rnd() * 22 - 11; g.fillStyle = `rgb(${212 + v | 0},${203 + v | 0},${184 + v | 0})`; g.fillRect(Math.max(x0, x), y, Math.min(8, x0 + w - x), 3); } } };
   const fascia = (g, x0, y0, w, h, rnd) => { g.fillStyle = '#5e3f26'; g.fillRect(x0, y0, w, h); for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(${rnd() < 0.5 ? '30,18,8' : '140,100,60'},0.25)`; g.fillRect(x0 + rnd() * w, y0 + rnd() * h, 10 + rnd() * 40, 1); } };
   const bay = (g, X, kind, rnd) => {
     const W = 256, h = 128;
@@ -85,10 +87,10 @@ function makeTextures() {
   TX.sign = canvasTex(512, 32, (g, w, h) => { g.fillStyle = '#232426'; g.fillRect(0, 0, w, h); g.fillStyle = '#eef0f2'; g.font = '22px Questrial'; g.textBaseline = 'middle'; g.fillText('penthouse apartments', 150, 17);
     g.fillStyle = '#2f6fc0'; g.fillRect(14, 7, 18, 18); g.fillStyle = '#fff'; g.fillRect(18, 11, 10, 3); g.fillRect(18, 16, 10, 3); g.fillRect(18, 21, 10, 2); g.font = '13px Questrial'; g.fillStyle = '#9fb8d8'; g.fillText('BOREDWALK', 38, 17); }, false);   // parody landlord mark (plank stack) + wordmark
   TX.plate10 = canvasTex(128, 32, (g, w, h) => { g.fillStyle = '#1c1c1e'; g.fillRect(0, 0, w, h); g.fillStyle = '#d8dadc'; g.font = '18px Questrial'; g.textBaseline = 'middle'; g.fillText('10th St. E', 22, 17); }, false);
-  TX.rear = canvasTex(1024, 128, (g, w, h) => { g.fillStyle = '#b8a07a'; g.fillRect(0, 0, w, h);
-    for (let y = 0; y < h; y += 16) for (let x = 0; x < w; x += 16) { const v = ((x * 7 + y * 13) % 9) * 3; g.fillStyle = `rgb(${190 + v},${166 + v},${128 + v})`; g.fillRect(x + 1, y + 1, 14, 14); }
+  TX.rear = canvasTex(1024, 128, (g, w, h) => { g.fillStyle = '#b4ab98'; g.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 16) for (let x = 0; x < w; x += 16) { const v = ((x * 7 + y * 13) % 9) * 3; g.fillStyle = `rgb(${206 + v},${199 + v},${180 + v})`; g.fillRect(x + 1, y + 1, 14, 14); }
     for (let b = 0; b < 4; b++) { const x0 = b * 256 + 18, ww = 220; g.fillStyle = '#2a2c30'; g.fillRect(x0, 34, ww, 42); g.fillStyle = '#8a8e90'; g.fillRect(x0 - 2, 32, ww + 4, 3); g.fillRect(x0 - 2, 76, ww + 4, 4);
-      for (let k = 0; k < 5; k++) { const px = x0 + k * 44; if ((b * 5 + k) % 4 === 1) { g.fillStyle = '#e8b868'; g.fillRect(px + 2, 36, 40, 38); } else { g.fillStyle = '#3a4048'; g.fillRect(px + 2, 36, 40, 38); g.fillStyle = 'rgba(200,210,220,0.18)'; g.fillRect(px + 4, 38, 14, 34); } g.fillStyle = '#9a9ea0'; g.fillRect(px, 34, 3, 42); } } });
+      for (let k = 0; k < 5; k++) { const px = x0 + k * 44; if ((b * 5 + k) % 4 === 1) { g.fillStyle = '#d6d0bf'; g.fillRect(px + 2, 36, 40, 22); g.fillStyle = '#3a4048'; g.fillRect(px + 2, 58, 40, 16); } else { g.fillStyle = '#3a4048'; g.fillRect(px + 2, 36, 40, 38); g.fillStyle = 'rgba(200,210,220,0.18)'; g.fillRect(px + 4, 38, 14, 34); } g.fillStyle = '#9a9ea0'; g.fillRect(px, 34, 3, 42); } } });
   TX.stops = canvasTex(64, 16, (g, w, h) => { for (let i = 0; i < 8; i++) { g.fillStyle = i % 2 ? '#d8b020' : '#1a1a1a'; g.fillRect(i * 8, 0, 8, h); } });
   TX.block = canvasTex(128, 128, (g, w) => { g.fillStyle = '#6a6c6c'; g.fillRect(0, 0, w, w); for (let r = 0; r < 4; r++) for (let c = 0; c < 2; c++) { const v = 128 + ((r * 7 + c * 13) % 5) * 6; g.fillStyle = `rgb(${v},${v + 1},${v + 1})`; g.fillRect(c * 64 + 1, r * 32 + 1, 62, 30); for (let k = 0; k < 40; k++) { g.fillStyle = `rgba(0,0,0,${0.05 + (k % 3) * 0.03})`; g.fillRect(c * 64 + 2 + (k * 29) % 60, r * 32 + 2 + (k * 17) % 28, 2, 2); } } });   // grey stacked-bond concrete block
   TX.skirt = canvasTex(64, 64, (g, w) => { for (let i = 0; i < 8; i++) { g.fillStyle = i % 2 ? '#8e9294' : '#a8acae'; g.fillRect(i * 8, 0, 8, w); g.fillStyle = '#6e7274'; g.fillRect(i * 8, 0, 1, w); } });   // grey vertical-rib privacy skirt
@@ -136,6 +138,7 @@ export function penthousePad(S, ground) {
     // forecourt in front of the doors: blend to the entrance grade
     const dx = Math.max(0, Math.abs(x - ex) - 5), dy = y - ENT.y; if (dy > 0 && dy < 12 && dx < 4) { const w = (1 - dx / 4) * (1 - Math.max(0, dy - 6) / 6); G.H[k] += (fl - G.H[k]) * w; }
   }
+  carveGarages(G, G.at(ex, ENT.y + 2.5) + 0.15);   // south side: two drivable garages (phgarage.js)
 }
 
 export async function buildPenthouse(S, ground, T, col, scene) {
@@ -145,7 +148,7 @@ export async function buildPenthouse(S, ground, T, col, scene) {
   let gmin = 1e9; for (const p of ring) gmin = Math.min(gmin, ground.at(p[0], p[1]));
   const gLow = gmin; gmin = ground.at((ENT.x0 + ENT.x1) / 2, ENT.y + 2.5);   // storeys measured from the entrance grade (10th St side)
   const top = gmin + FLOORS * STOREY + 0.9, base = Math.min(gLow, gmin) - 0.5;
-  const litL = [];
+  const litL = []; const HOLES = facadeHoles();
   const fl = gmin + 0.15;            // ground-floor slab
   const shell = new THREE.Group(), walls = new Geo(), walls2 = new Geo(), walls3 = new Geo(), wallsS = new Geo(), roof = new Geo(true), par = new Geo();
   let carSeg = null, api_cars = [];
@@ -157,6 +160,13 @@ export async function buildPenthouse(S, ground, T, col, scene) {
     const pip = (x, y) => { let c = false; for (let a2 = 0, b2 = ring.length - 1; a2 < ring.length; b2 = a2++) { const [xa, ya] = ring[a2], [xb, yb] = ring[b2]; if ((ya > y) !== (yb > y) && x < (xb - xa) * (y - ya) / (yb - ya) + xa) c = !c; } return c; };
     const mxs = (p[0] + q[0]) / 2, mys = (p[1] + q[1]) / 2, nxs = (q[1] - p[1]) / L, nys = -(q[0] - p[0]) / L, outS = pip(mxs + nxs * 0.4, mys + nys * 0.4) ? -nys : nys;
     const southAny = outS < -0.7 && L > 5, south = southAny && Math.max(p[0], q[0]) < -460;   // west block alley side: tan tile + ribbon windows; east wing keeps the balcony facade   // alley side: tan square-tile cladding with ribbon windows (rear ref)
+    // garage mouths / doors / half-sunk openings cut out of this edge (phgarage.facadeHoles)
+    const holeQuad = (a, c, z0, z1) => { const la = Math.hypot(c[0] - a[0], c[1] - a[1]), ux = (c[0] - a[0]) / la, uy = (c[1] - a[1]) / la, hs = [];
+      for (const [hx0, hy0, hx1, hy1, hz0, hz1] of HOLES) { const d0 = Math.abs((hx0 - a[0]) * uy - (hy0 - a[1]) * ux), d1 = Math.abs((hx1 - a[0]) * uy - (hy1 - a[1]) * ux); if (d0 > 0.7 || d1 > 0.7) continue;
+        let t0 = (hx0 - a[0]) * ux + (hy0 - a[1]) * uy, t1 = (hx1 - a[0]) * ux + (hy1 - a[1]) * uy; if (t0 > t1) [t0, t1] = [t1, t0]; t0 = Math.max(0, t0); t1 = Math.min(la, t1); if (t1 - t0 > 0.05) hs.push([t0, t1, hz0, hz1]); }
+      if (!hs.length) return quad(a, c, z0, z1); hs.sort((m, n) => m[0] - n[0]); const P = (t) => [a[0] + ux * t, a[1] + uy * t]; let sx = 0;
+      for (const [t0, t1, hz0, hz1] of hs) { if (t0 > sx) quad(P(sx), P(t0), z0, z1); if (hz0 > z0) quad(P(t0), P(t1), z0, hz0); quad(P(t0), P(t1), hz1, z1); sx = Math.max(sx, t1); }
+      if (sx < la) quad(P(sx), c, z0, z1); };
     const quad = (a, c, z0, z1) => { const la = Math.hypot(c[0] - a[0], c[1] - a[1]); const nb = Math.max(1, Math.round(la / 6.5)), G = la < 13 ? walls3 : walls;
       for (let f = -1; f <= FLOORS; f++) {   // one band per storey so rows differ (sheet alternates, bay offset shifts)
         const za = Math.max(z0, gmin + f * STOREY), zb = Math.min(z1, gmin + (f + 1) * STOREY); if (zb <= za + 0.01) continue;
@@ -165,7 +175,7 @@ export async function buildPenthouse(S, ground, T, col, scene) {
       } };
     if (isRear) { const dir = Math.sign(q[0] - p[0]), A1 = [dir > 0 ? REAR.x0 : REAR.x1, p[1]], B1 = [dir > 0 ? REAR.x1 : REAR.x0, p[1]]; quad(p, A1, base, top); quad(A1, B1, fl + 2.7, top); quad(A1, B1, base, fl); quad(B1, q, base, top); continue; }
     if (southAny && Math.min(p[0], q[0]) > -458.5 && L > 20) { quad(p, q, fl + 2.75, top); carSeg = [p, q]; continue; }   // east wing alley side: open carport bays at grade (2013 rear ref + satellite)
-    if (!isEnt) { quad(p, q, base, top); continue; }
+    if (!isEnt) { holeQuad(p, q, base, top); continue; }
     // split: [p .. x0] full, [x0..x1] above 3.1 m only, [x1 .. q] full  (ring runs east->west or west->east)
     const dir = Math.sign(q[0] - p[0]), xa = dir > 0 ? ENT.x0 : ENT.x1, xb = dir > 0 ? ENT.x1 : ENT.x0;
     const lerpY = x => p[1] + (q[1] - p[1]) * (x - p[0]) / (q[0] - p[0]);
@@ -187,7 +197,7 @@ export async function buildPenthouse(S, ground, T, col, scene) {
   shell.add(new THREE.Mesh(walls.build(), psxMaterial({ map: TX.facade, frost: true })), new THREE.Mesh(roof.build(), psxMaterial({ map: T.roofs, cell: true, atlas: [2, 2], side: THREE.DoubleSide })));
   // balconies: slab + railing every floor on the long north/south walls (exterior detail, reads as the real slab block)
   const bal = new Geo(), rail = new Geo(), railT = new Geo(), dk2 = new Geo();
-  for (let f = 1; f < FLOORS; f++) for (const [x0, x1, y, s] of [[-503, -467, 303.6, 1], [-454, -406, 295.9, 1], [-454, -406, 274.6, -1]]) {
+  for (let f = 1; f < FLOORS; f++) for (const [x0, x1, y, s] of [[-503, -467, 303.6, 1], [-454, -406, 295.9, 1], [-454, -406, 274.6, -1], [-487.6, -468.6, 282.4, -1]]) {
     for (let x = x0; x < x1; x += 6.5) { const z = gmin + f * STOREY; bal.box(x + 2.6, z - 0.08, -(y + s * 0.7), 5.2, 0.16, 1.4);
       if (s > 0) { rail.box(x + 2.6, z + 1.0, -(y + s * 1.38), 5.2, 0.05, 0.05); for (let k = 0; k < 6; k++) rail.box(x + 0.2 + k * 1.0, z + 0.5, -(y + s * 1.38), 0.04, 1.0, 0.04); }
       else { railT.box(x + 2.6, z + 1.02, -(y + s * 1.38), 5.2, 0.06, 0.07); railT.box(x + 2.6, z + 0.1, -(y + s * 1.38), 5.2, 0.05, 0.05); for (let k = 0; k <= 40; k++) railT.box(x + 0.0 + k * 0.13, z + 0.56, -(y + s * 1.38), 0.025, 0.9, 0.025);   // tan vertical-picket railing (2013 rear ref)
@@ -210,8 +220,8 @@ export async function buildPenthouse(S, ground, T, col, scene) {
     let flatY = null; const slab = (xa, xb, ya, yb) => { for (let y = ya; y < yb - 1e-3; y += 2) { const y2 = Math.min(yb, y + 2); for (let x = xa; x < xb - 1e-3; x += 2) { const x2 = Math.min(xb, x + 2);
       ag.quad(V(x, y, z(x, y)), V(x2, y, z(x2, y)), V(x2, y2, z(x2, y2)), V(x, y2, z(x, y2)), [x / 6, y / 6, x2 / 6, y / 6, x2 / 6, y2 / 6, x / 6, y2 / 6]); } } };
     slab(-522, -457.8, 269.4, 274.7); slab(-457.8, -404, 268.4, 272.4);  /* paved right down to the alley edge (satellite) */ slab(-495, -457.8, 274.7, 282.8); slab(-464.8, -457.8, 282.8, 284.3); flatY = 272.4; slab(-457.8, -404, 272.4, 281.0); flatY = null;   // carport floor: flat at the lot grade
-    for (let x = -492.5; x < -466; x += 2.7) ln.box(x, z(x, 279) + 0.01, -279.2, 0.1, 0.02, 5.0);          // nose-in stalls against the west block
-    const am = new THREE.Mesh(ag.build(), psxMaterial({ map: T.asphalt_old || T.asphalt })); am.material.polygonOffset = true; am.material.polygonOffsetFactor = -1; am.material.polygonOffsetUnits = -1; shell.add(am);
+    for (let x = -487.1; x < -466; x += 2.7) ln.box(x, z(x, 279) + 0.01, -279.2, 0.1, 0.02, 5.0);          // nose-in stalls against the west block
+    const am = new THREE.Mesh(ag.build(), psxMaterial({ map: T.concrete, tint: 0xa9a7a1 }));   // 2019 refs: pale weathered lot paving am.material.polygonOffset = true; am.material.polygonOffsetFactor = -1; am.material.polygonOffsetUnits = -1; shell.add(am);
     shell.add(new THREE.Mesh(ln.build(), psxMaterial({ tint: 0xd8b830 }))); }
   // ---------- rear drive-through bay (8110a547 ref): upper floors span the footprint notch; flat concrete soffit beam with blue signs ----------
   { const nx0 = -464.8, nx1 = -457.9, ny0 = 275.6, ny1 = 284.3, z0 = fl + 2.75, up = new Geo(), sof = new Geo(), rf = new Geo(true);
@@ -233,6 +243,7 @@ export async function buildPenthouse(S, ground, T, col, scene) {
     for (const kk of [cars[5][0], cars[9][0]]) INBAY.add(kk);   // two bays occupied (2013 ref shows a couple under the slab)
     for (let k = 0; k <= nb; k++) { const x = p[0] + k * bw, y = yAt(x), z = gzc(x); cg.box(x, (z + fl + 2.75) / 2, -(y + 0.25), 0.45, fl + 2.75 - z, 0.45); col.addBox(x, y + 0.25, 0.45, 0.45, 0, { zTop: fl + 2.75 }); }
     for (let k = 0; k < nb; k++) { const x = p[0] + (k + 0.5) * bw, y = yAt(x), z = gzc(x);
+      if (Math.abs(x - GZ.E.doorX) < bw / 2 && (GZ.E.doorX = x)) { for (const sx of [-1, 1]) dk.box(x + sx * (bw / 4 + 0.29), (z + fl + 2.6) / 2, -(y + D), bw / 2 - 0.58, fl + 2.6 - z, 0.1); dk.box(x, (z + 2.15 + fl + 2.6) / 2, -(y + D), bw, fl + 2.6 - z - 2.15, 0.1); } else
       dk.box(x, (z + fl + 2.6) / 2, -(y + D), bw, fl + 2.6 - z, 0.1);                         // dark back wall of the bay
       dk.box(x, fl + 2.62, -(y + D / 2), bw, 0.06, D);                                       // soffit
       for (const s2 of [-1, 1]) yl.box(x + s2 * bw / 2, z + 0.02, -(y + (D - 5.4) / 2), 0.1, 0.02, D + 5.4);   // yellow stall lines: open stalls south of the slab edge + the bay
@@ -451,41 +462,11 @@ export async function buildPenthouse(S, ground, T, col, scene) {
   // ---------- 5th-floor NW corner unit (blank, editable) ----------
   const uz = gmin + 4 * STOREY + 0.2;   // 5th floor slab
   const U = new THREE.Group(); U.visible = false; scene.add(U);
-  const ug = { floor: new Geo(), wall: new Geo(), ceil: new Geo(), cab: new Geo(), steel: new Geo(), counter: new Geo(), base: new Geo() };
   const { x0, x1, y0, y1 } = UNIT, plat = uz + 0.42;   // raised kitchen/dining platform (east third)
   const kx = x1 - 4.2;
-  ug.floor.quad(V(x0, y0, uz), V(kx, y0, uz), V(kx, y1, uz), V(x0, y1, uz), [0, 0, (kx - x0) / 1.2, 0, (kx - x0) / 1.2, (y1 - y0) / 1.2, 0, (y1 - y0) / 1.2]);
-  ug.floor.quad(V(kx, y0, plat), V(x1, y0, plat), V(x1, y1 - 1.6, plat), V(kx, y1 - 1.6, plat), [0, 0, 3.5, 0, 3.5, 5, 0, 5]);
-  ug.base.quad(V(kx, y0, uz), V(kx, y1 - 1.6, uz), V(kx, y1 - 1.6, plat), V(kx, y0, plat), [0, 0, 1, 0, 1, 1, 0, 1]);
   const BAL = { y0: y1 - 1.6, y1: y1 };          // recessed balcony across the NE end of the unit, facing the river (north)
-  ug.floor.quad(V(kx, BAL.y0, uz - 0.05), V(x1, BAL.y0, uz - 0.05), V(x1, BAL.y1, uz - 0.05), V(kx, BAL.y1, uz - 0.05), [0, 0, 3, 0, 3, 1.3, 0, 1.3]);
   const H = 2.45;
-  ug.ceil.quad(V(x0, y1, uz + H), V(x1, y1, uz + H), V(x1, y0, uz + H), V(x0, y0, uz + H), [0, 0, (x1 - x0) / 0.6, 0, (x1 - x0) / 0.6, (y1 - y0) / 0.6, 0, (y1 - y0) / 0.6]);
-  const uwall = (a, c, z0 = uz, z1 = uz + H) => { const la = Math.hypot(c[0] - a[0], c[1] - a[1]); ug.wall.quad(V(a[0], a[1], z0), V(c[0], c[1], z0), V(c[0], c[1], z1), V(a[0], a[1], z1), [0, 0, la, 0, la, 1, 0, 1]); ug.base.quad(V(a[0], a[1], z0), V(c[0], c[1], z0), V(c[0], c[1], z0 + 0.12), V(a[0], a[1], z0 + 0.12), [0, 0, la, 0, la, 1, 0, 1]); };
-  uwall([x1, y0], [x0, y0]); uwall([x1, y1 - 1.6], [x1, y0]);           // south (entry corridor side), east party wall
-  // west wall: big living-room window (river/downtown to the NW) + AC sleeve
-  uwall([x0, y0], [x0, y0 + 2.0]); uwall([x0, y1 - 0.6], [x0, y1]); uwall([x0, y0 + 2.0], [x0, y1 - 0.6], uz, uz + 0.75); uwall([x0, y0 + 2.0], [x0, y1 - 0.6], uz + 2.15, uz + H);
-  // north wall: window for the living room, sliding balcony door on the kitchen side
-  uwall([x0, y1], [x0 + 0.6, y1]); uwall([x0 + 0.6, y1], [kx - 0.4, y1], uz, uz + 0.75); uwall([x0 + 0.6, y1], [kx - 0.4, y1], uz + 2.15, uz + H); uwall([kx - 0.4, y1], [kx, y1]);
-  uwall([kx, BAL.y0], [kx + 0.3, BAL.y0]); uwall([kx + 2.2, BAL.y0], [x1, BAL.y0]); uwall([kx + 0.3, BAL.y0], [kx + 2.2, BAL.y0], plat + 2.05, uz + H);
-  // L-shaped kitchen on the raised platform: light wood-grain flat cabinets, laminate counter, stainless appliances, peninsula
-  ug.cab.box(x1 - 0.32, plat + 0.45, -(y0 + 2.4), 0.62, 0.9, 3.4); ug.cab.box(x1 - 1.6, plat + 0.45, -(y0 + 0.32), 2.0, 0.9, 0.62);
-  ug.cab.box(x1 - 0.2, plat + 1.85, -(y0 + 2.4), 0.36, 0.75, 3.4);
-  ug.counter.box(x1 - 0.32, plat + 0.92, -(y0 + 2.4), 0.66, 0.04, 3.4); ug.counter.box(x1 - 1.6, plat + 0.92, -(y0 + 0.32), 2.0, 0.04, 0.66);
-  ug.cab.box(kx + 0.5, plat + 0.45, -(y0 + 2.2), 0.6, 0.9, 1.8); ug.counter.box(kx + 0.5, plat + 0.92, -(y0 + 2.2), 0.75, 0.04, 2.0);   // peninsula
-  ug.steel.box(x1 - 0.38, plat + 0.9, -(y0 + 4.4), 0.75, 1.8, 0.8);    // fridge
-  ug.steel.box(x1 - 0.32, plat + 0.45, -(y0 + 1.25), 0.62, 0.9, 0.76); ug.steel.box(x1 - 0.3, plat + 1.6, -(y0 + 1.25), 0.4, 0.35, 0.76);   // stove + OTR microwave
-  ug.steel.box(x1 - 2.2, plat + 0.43, -(y0 + 0.31), 0.6, 0.86, 0.6);  // dishwasher
-  // white metal railing along the platform edge with a step down to the living room
-  for (let yy = y0 + 0.2; yy < y1 - 1.7; yy += 0.11) ug.base.box(kx + 0.03, plat + 0.45, -yy, 0.02, 0.9, 0.02);
-  ug.base.box(kx + 0.03, plat + 0.92, -(y0 + (y1 - 1.6 - y0) / 2 + 0.3), 0.05, 0.05, y1 - 1.6 - y0 - 1.6);
-  ug.base.box(kx - 0.2, uz + 0.21, -(y0 + 0.6), 0.4, 0.42, 0.9);   // step (gap in the railing near the entry)
-  // through-wall AC + baseboard heater + drum lights + track light
-  ug.base.box(x0 + 0.15, uz + 0.45, -(y0 + 1.2), 0.3, 0.45, 0.75); ug.base.box(x0 + 0.06, uz + 0.12, -(y0 + 3.5), 0.12, 0.2, 2.5);
-  ug.base.box((x0 + kx) / 2, uz + H - 0.06, -((y0 + y1) / 2), 0.4, 0.1, 0.4); ug.steel.box(x1 - 1.6, uz + H - 0.05, -(y0 + 2.2), 0.06, 0.06, 2.4);
-  const um = { floor: psxMaterial({ map: TX.vinyl, side: THREE.DoubleSide, tint: 0x9a9a98 }), wall: psxMaterial({ map: TX.white, side: THREE.DoubleSide }), ceil: psxMaterial({ map: TX.ceil, side: THREE.DoubleSide }),
-    cab: psxMaterial({ map: TX.wood }), steel: psxMaterial({ map: TX.steel }), counter: psxMaterial({ map: TX.tile, tint: 0x9a9690 }), base: psxMaterial({ map: TX.white, tint: 0xf4f4f0 }) };
-  for (const k in ug) { const gg = ug[k].build(); if (gg) U.add(new THREE.Mesh(gg, um[k])); }
+  const UNITX = buildUnit({ U, UNIT, uz, plat, kx, H, BAL, col });   // cozy 2007 one-bedroom, baked lamp light (phunit.js)
   // window glass (clear-ish with frost at the corners) + balcony railing (frosted glass panels, steel cap)
   const wglass = (cx, cy, w, h, z, ry) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), frostGlass(0xe8eff2, 0.08)); m.position.copy(V(cx, cy, z)); m.rotation.y = ry; m.renderOrder = 3; U.add(m); };
   wglass(x0, (y0 + 2.0 + y1 - 0.6) / 2, (y1 - 0.6) - (y0 + 2.0), 1.4, uz + 1.45, Math.PI / 2); wglass((x0 + 0.6 + kx - 0.4) / 2, y1, kx - 0.4 - x0 - 0.6, 1.4, uz + 1.45, 0);
@@ -546,6 +527,8 @@ export async function buildPenthouse(S, ground, T, col, scene) {
     remove(px, py) { const i = api.nearest(px, py); if (i < 0) return false; U.remove(items[i].obj); items.splice(i, 1); save(); return true; },
     pickUp(px, py) { const i = api.nearest(px, py); if (i < 0) return false; ed.cat = CATALOG.indexOf(items[i].name); ed.rot = items[i].rot; U.remove(items[i].obj); items.splice(i, 1); save(); return true; },
   };
+  try { const GAR = buildGarages({ scene, ground, col, TX, T }); api.garLights = GAR.lights; } catch (e) { console.warn('garages', e); }
+  api.unitx = UNITX;
   api.lit = lit; api.litLights = litL; api.cars = api_cars;
   return api;
 }

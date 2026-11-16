@@ -46,6 +46,8 @@ import { buildTitle } from './title.js';
 import { Easter } from './easter.js';
 import { makeCapture } from './replay.js';
 import { buildPenthouse, penthousePad, PENTHOUSE_ID } from './penthouse.js';
+import { garagePersist } from './phgarage.js';
+import { buildVladBays } from './vladbays.js';
 
 const Q = new URLSearchParams(location.search);
 const SHOT = Q.get('shot'), STEP = Q.has('step'), FIXED = Q.has('fixed') || STEP, FPS = +(Q.get('fps') || 30);
@@ -373,7 +375,13 @@ async function main() {
   }
 
   let MS = null; try { MS = new Missions({ scene, camera, player, ground, col }); window.__MS = MS; } catch (e) { console.warn('missions', e); }
-  const DAY = makeDay({ PSX, sky: SKY, post, Q, sunDir, save: MS?.S }); window.__DAY = DAY; if (window.__pinFog) { DAY.fogPinned = true; PSX.uniforms.uFog.value.set(...window.__pinFog); } for (const L of (PH?.litLights || [])) DAY.addLight({ ...L, k: () => DAY.n || 0 }); for (const L of (BWY?.lights || [])) DAY.addLight({ ...L, k: () => DAY.n || 0 });
+  const DAY = makeDay({ PSX, sky: SKY, post, Q, sunDir, save: MS?.S }); window.__DAY = DAY; if (window.__pinFog) { DAY.fogPinned = true; PSX.uniforms.uFog.value.set(...window.__pinFog); } for (const L of (PH?.litLights || [])) DAY.addLight({ ...L, k: () => DAY.n || 0 }); for (const L of (PH?.garLights || [])) DAY.addLight({ ...L, k: L.night ? () => DAY.n || 0 : () => 1 });
+  for (const L of (PH?.unitx?.LAMPS || []).slice(0, 4)) DAY.addLight({ pos: L.p, col: L.c.clone().multiplyScalar(0.8), r: L.rad, k: () => (PH.state.inside ? 1 : 0) });
+  if (PH?.unitx) addEventListener('keydown', (e) => { if (e.code !== 'KeyT' || e.repeat || !PH.state.inside) return; const bd = PH.unitx.bed; if (Math.hypot(player.p.x - bd.x, player.p.y - bd.y) > 1.9) return; e.stopImmediatePropagation(); sleepInUnit(); }, true);
+  function sleepInUnit() { if (PH._sleeping) return; PH._sleeping = true; let f = document.getElementById('sleepfade'); if (!f) { f = document.createElement('div'); f.id = 'sleepfade'; f.style.cssText = 'position:fixed;inset:0;background:#000;opacity:0;transition:opacity 1.2s;pointer-events:none;z-index:50;display:flex;align-items:center;justify-content:center;color:#d8d0c0;font:600 28px Questrial,sans-serif;letter-spacing:4px'; document.body.appendChild(f); }
+    f.textContent = 'zzz'; requestAnimationFrame(() => (f.style.opacity = '1'));
+    setTimeout(() => { const from = DAY.h, h = from < 6 ? 8 : from >= 20 ? 8 + 24 : from + 6; DAY.set(h % 24); if (LIFE) { LIFE.hp = 100; LIFE.dead = false; } player.cripple = {}; player.stam = 1; player.winded = false; window.dispatchEvent(new CustomEvent('exhibit-sleep', { detail: { from, to: DAY.h } }));
+      f.textContent = 'Rested · ' + DAY.clock(); setTimeout(() => { f.style.opacity = '0'; PH._sleeping = false; player.pop?.('Slept it off: full health, injuries mended', 3); }, 1100); }, 1300); } for (const L of (BWY?.lights || [])) DAY.addLight({ ...L, k: () => DAY.n || 0 });
   TUNH.recarve(); try { buildTunnel({ scene, ground, col, saved: TUNH.saved, T, DAY, terrainMat: terrain.children[0]?.material }); } catch (e) { console.warn('tunnel', e); }
   let LIFE = null; try { LIFE = new Life({ scene, S, ground, col, player, missions: MS, camera }); MS.life = LIFE; LIFE.respawn = () => { VEH?.driving && VEH.exit(); PH?.state.inside && PH.exit(player); spawnAt(); }; window.__LIFE = LIFE; } catch (e) { console.warn('life', e); }
   let GH = null; try { GH = makeGtaHud({ S, player, life: LIFE, missions: MS, PH, DAY, ui, camera }); window.__GH = GH; } catch (e) { console.warn('gtahud', e); }
@@ -407,6 +415,8 @@ async function main() {
   let EYES = null; try { EYES = new EyeFX({ camera, rt }); EYES.lists = [() => MS?.zombies || [], () => LIFE?.zombies || []]; EYES.hordes = () => LIFE?.hordes || []; EYES.hordeEye = LIFE?.hordeGeo?.userData?.eye; EYES.resize(IW, IH); window.__EYES = EYES; } catch (e) { console.warn('eyes', e); }
   let EGG = null; try { EGG = new Easter({ scene, ground, player, missions: MS }); window.__EGG = EGG; } catch (e) { console.warn('easter', e); }
   let VEH = null; try { VEH = new VehicleManager({ scene, ground, col, player, input, cars: CARS }); window.__VEH = VEH; } catch (e) { console.warn('vehicle', e); }
+  try { garagePersist(VEH); } catch (e) { console.warn('garage persist', e); }
+  try { const VB = buildVladBays({ scene, col, ground, GAS: GAS_SITES[0], VEH, life: LIFE, player }); if (VB) { for (const L of VB.lights) DAY.addLight({ ...L, k: () => 1 }); (window.__TICKS ||= []).push(dt => VB.update(dt)); window.__VB = VB; } } catch (e) { console.warn('vlad bays', e); }
   let EDGES = null; try { EDGES = buildEdges({ scene, S, ground, col, life: LIFE, cars: CARS, player }); window.__EDGES = EDGES; } catch (e) { console.warn('edges', e); }
   let TRAF = null; try { TRAF = new Traffic({ scene, S, ground, col, player, cars: CARS, life: LIFE, veh: VEH }); window.__TRAF = TRAF; } catch (e) { console.warn('traffic', e); }
   const CAP = makeCapture({ input, ground }); window.__REC = CAP.REC; window.__REPLAY = CAP.REPLAY; window.__CINE = CAP.CINE;
@@ -450,6 +460,7 @@ async function main() {
       PEL?.update(post.material.uniforms.uNight.value); BWY?.update(post.material.uniforms.uNight.value);
       if (PH && PH.lit) PH.lit.visible = post.material.uniforms.uNight.value > 0.35;
       if (PH) { if (PH.update(player, dt, clock.elapsedTime) === 'enter' && !CAP.CINE.active) SETS.play('hall', CAP.CINE); if (PH.state.inside && ed.on) PH.ghostAt(player.p.x, player.p.y, player.yaw); }
+      if (PH?.state.inside && PH.unitx) { PH.unitx.update(dt, clock.elapsedTime, 1 - (DAY?.n || 0)); const bd = PH.unitx.bed, near = Math.hypot(player.p.x - bd.x, player.p.y - bd.y) < 1.9; if (near && !PH._bedHint) { player.pop?.('T — sleep (heal + mend injuries)', 2.5); } PH._bedHint = near; }
     }
     if (VEH?.driving && (!fixedCam || fixedCam.follow)) VEH.updateCamera(camera, SHOT ? 1 / 30 : dt, input.takeLook());
     else if (TITLE?.active) { TITLE.update(SHOT ? 1 / 30 : dt); TITLE.camera(camera); }
