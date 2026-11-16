@@ -7,6 +7,7 @@ import { TOM_SITES, tomAt } from './tomhortons.js';
 
 // ---------- weapons + ammo ----------
 const WT = [
+  [/frost/i, 'frost', 'rifle', 5, 15],   // Frost's Rifle: Peter Frost's scoped bolt-action (unique reward) — 5-round internal mag, scarce reserve
   [/skate/i, 'board', 'skateboard'], [/hockey/i, 'melee', 'hockey'], [/bat\b/i, 'melee', 'baseball-bat'], [/crowbar/i, 'melee', 'crowbar'], [/machete/i, 'melee', 'machete'],
   [/revolver|magnum/i, 'revolver', 'revolver', 6, 36], [/uzi|smg|mac-?10/i, 'smg', 'uzi', 32, 128], [/lmg|machine/i, 'lmg', 'machine-gun', 100, 200],
   [/\bAR\b|ak|assault|carbine/i, 'ar', 'ak47', 30, 120], [/rifle|\.30|hunting/i, 'rifle', 'rifle', 5, 30], [/shotgun|sawed/i, 'shotgun', 'sawed-off-shotgun', 2, 24],
@@ -23,9 +24,10 @@ export function useRound(P, pop) {
   const W = weaponInfo(P); if (!W.clip) return true; const a = W.ammo, t = performance.now();
   if (P.reloadUntil > t) return false;
   if (a.clip <= 0) { if (a.res > 0) { const n = Math.min(W.clip, a.res); a.res -= n; a.clip = n; P.reloadUntil = t + 1100; pop('Reloading…', '#ffd040'); } else pop('Out of ammo — loot zombies for rounds', '#ff9040'); return false; }
+  if (W.key === 'frost') { if (P.boltUntil > t) return false; P.boltUntil = t + 1350; setTimeout(() => window.__sfxBolt?.(), 420); }   // slow bolt cycling
   a.clip--; return true;
 }
-window.__weaponInfo = weaponInfo;
+window.__weaponInfo = weaponInfo; window.__weaponOf = weaponOf;
 
 const AREAS = (S) => {
   // named segments for nearest-street lookup (bridges first so the deck wins over streets below)
@@ -108,8 +110,10 @@ export function makeGtaHud({ S, player, life, missions, PH, DAY, ui, camera }) {
   // ---------- points of interest ----------
   const pois = () => {
     const L = [];
-    for (const m of missions?.markers || []) { const d = m.userData.def; if (d && m.visible !== false) L.push({ x: d.start[0], y: d.start[1], c: '#f0c020', t: 'M', n: d.title }); }
+    for (const m of missions?.markers || []) { const d = m.userData.def; if (d && m.visible !== false) L.push(d.type === 'stranger' ? { x: d.start[0], y: d.start[1], c: '#e8e8e8', t: '?', n: `${d.giver}: ${d.title}` } : { x: d.start[0], y: d.start[1], c: '#f0c020', t: 'M', n: d.title }); }   // Strangers & Freaks: '?' blip
     for (const n of life?.npcs || []) if (n.userData.role === 'vendor') L.push({ x: n.userData.x, y: n.userData.y, c: '#4aa0ff', t: '$', n: n.userData.vendor?.sign });
+    for (const z of missions?.zombies || []) { const u = z.userData; if (u.essential && !u.dead) L.push({ x: u.x, y: u.y, c: '#ff2a1a', t: 'X', n: 'Target' }); }   // essential mission targets
+    { const c = (missions?.cps || []).find(c => c.visible); if (c) L.push({ x: c.userData.x, y: c.userData.y, c: '#ffd040', t: '•', n: 'Checkpoint' }); }
     for (const s of TOM_SITES) L.push({ x: s.x, y: s.y, c: '#c8102e', t: 'T', n: 'Tom Hortons' });
     L.push({ x: -713, y: -862, c: '#8cc4ec', t: 'M', n: 'Pelican Market' });
     if (PH?.entrance) L.push({ x: PH.entrance.x, y: PH.entrance.y, c: '#e8e6de', t: 'P', n: 'The Penthouse' });
@@ -128,7 +132,7 @@ export function makeGtaHud({ S, player, life, missions, PH, DAY, ui, camera }) {
     rg.translate(R, R); rg.rotate(camYaw - Math.PI / 2); rg.scale(sc, sc); rg.drawImage(map, -mx(P.x), -my(P.y)); rg.restore();
     const toR = (x, y) => { const dx = (x - P.x) / MPP * 0.75, dy = -(y - P.y) / MPP * 0.75, a = camYaw - Math.PI / 2, c = Math.cos(a), s = Math.sin(a); return [R + dx * c - dy * s, R + dx * s + dy * c]; };
     const edge = (q) => { const dx = q[0] - R, dy = q[1] - R, d = Math.hypot(dx, dy); return d > R - 10 ? [R + dx / d * (R - 10), R + dy / d * (R - 10)] : q; };
-    for (const p of pois()) { const q = toR(p.x, p.y), dd = Math.hypot(q[0] - R, q[1] - R); if (dd < R - 6 || p.t === 'M' || p.t === 'T') { const e = edge(q); blip(rg, e[0], e[1], p.c, p.t, 6); } }
+    for (const p of pois()) { const q = toR(p.x, p.y), dd = Math.hypot(q[0] - R, q[1] - R); if (dd < R - 6 || p.t === 'M' || p.t === '?' || p.t === 'T' || p.t === 'X' || p.t === '•') { const e = edge(q); blip(rg, e[0], e[1], p.c, p.t, 6); } }
     if (api.waypoint) { const e = edge(toR(api.waypoint.x, api.waypoint.y)); rg.fillStyle = '#ff40c0'; rg.strokeStyle = '#000'; rg.lineWidth = 2; rg.beginPath(); rg.moveTo(e[0], e[1] - 8); rg.lineTo(e[0] + 7, e[1]); rg.lineTo(e[0], e[1] + 8); rg.lineTo(e[0] - 7, e[1]); rg.closePath(); rg.fill(); rg.stroke();
       if (Math.hypot(api.waypoint.x - P.x, api.waypoint.y - P.y) < 8) { api.waypoint = null; } }
     arrow(rg, R, R, -(player.yaw - camYaw) - Math.PI / 2, 8);
@@ -136,7 +140,7 @@ export function makeGtaHud({ S, player, life, missions, PH, DAY, ui, camera }) {
   }
 
   // ---------- full-screen map (M) ----------
-  const gm = document.createElement('div'); gm.id = 'gmap'; gm.innerHTML = `<canvas></canvas><div class="ttl">SPOOFATOON</div><div class="leg">
+  const gm = document.createElement('div'); gm.id = 'gmap'; gm.innerHTML = `<canvas></canvas><div class="ttl">EXHiBiT</div><div class="leg">
     <div><b style="background:#fff;border-radius:50%"></b>You</div><div><b style="background:#f0c020;border-radius:50%"></b>Mission</div><div><b style="background:#4aa0ff;border-radius:50%"></b>Vendor</div>
     <div><b style="background:#c8102e;border-radius:50%"></b>Tom Hortons</div><div><b style="background:#e8e6de;border-radius:50%"></b>The Penthouse</div><div><b style="background:#50dc5a;border-radius:50%"></b>Survivor camp</div>
     <div><b style="background:#ff40c0"></b>Waypoint</div><div><b style="background:rgba(80,220,90,.5)"></b>Safe zone</div><div><b style="background:rgba(240,200,60,.5)"></b>Sparse dead</div><div><b style="background:rgba(230,50,40,.55)"></b>Heavy dead</div><div><b style="background:#3a3c40"></b>Not mapped yet</div></div>

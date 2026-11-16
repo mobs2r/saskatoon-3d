@@ -118,14 +118,22 @@ export function obb(ring) {
 // ---------- buildings ----------
 const HOUSE_CELLS = [0, 0, 1, 1, 2, 3, 4, 5, 6, 6, 7, 7, 8, 10, 11, 9];
 export function buildBuildings(S, ground, T, colliders, playBox, skip = new Set()) {
-  const walls = new Geo(true), roofs = new Geo(true), footprints = [];
+  const walls = new Geo(true, true), roofs = new Geo(true, true), footprints = [];
+  // 2007 Buena Vista / Nutana house stock: every house gets its own siding/stucco tint and shingle colour (no two neighbours alike),
+  // multiplied over the facade atlas cell, so the same cell reads as a different house.
+  const HPAL = [[1, 1, 1], [1, 0.96, 0.84], [0.93, 0.97, 0.88], [0.86, 0.92, 1], [1, 0.9, 0.82], [0.95, 0.9, 0.86], [0.84, 0.86, 0.8], [1, 0.94, 0.94], [0.9, 0.84, 0.76], [0.96, 0.98, 0.92], [0.8, 0.84, 0.9], [1, 0.98, 0.9], [0.88, 0.78, 0.7], [0.92, 0.92, 0.96]];
+  const RPAL = [[1, 1, 1], [0.7, 0.66, 0.62], [0.55, 0.55, 0.58], [0.85, 0.7, 0.6], [0.62, 0.7, 0.62], [0.75, 0.55, 0.5], [0.9, 0.88, 0.84], [0.5, 0.5, 0.52]];
+  const WHITE = new THREE.Color(1, 1, 1);
   for (const b of S.buildings) {
     let ring = b.f; if (ring.length < 3 || skip.has(b.id)) continue;
     let A = 0; for (let i = 0; i < ring.length; i++) { const p = ring[i], q = ring[(i + 1) % ring.length]; A += p[0] * q[1] - q[0] * p[1]; }
     if (A < 0) ring = ring.slice().reverse();
     let gmin = 1e9, gmax = -1e9; for (const p of ring) { const g = ground.at(p[0], p[1]); gmin = Math.min(gmin, g); gmax = Math.max(gmax, g); }
     const r = hash(b.id); const base = gmin - 0.5; let top = gmin + b.e + (b.k === 'house' ? 0.5 : 0);
-    let cell, vs = 3.0;
+    let cell, vs = 3.0; const hz = hash(b.id * 13 + 5), jt = 0.94 + hash(b.id * 31 + 1) * 0.08;
+    const TO = S.tint?.[b.id];   // per-building colour override (alley2013.js: the '715' beige garage, the green garage, the old grey house)
+    const WC = TO ? new THREE.Color(TO[0]) : b.k === 'house' || b.k === 'garage' ? new THREE.Color(...HPAL[Math.floor(hz * HPAL.length)].map(v => Math.min(1, v * jt))) : WHITE;
+    const RC = TO?.[1] != null ? new THREE.Color(TO[1]) : b.k === 'house' || b.k === 'garage' ? new THREE.Color(...RPAL[Math.floor(hash(b.id * 17 + 9) * RPAL.length)]) : WHITE;
     switch (b.k) {
       case 'house': cell = HOUSE_CELLS[Math.floor(r * HOUSE_CELLS.length)]; break;
       case 'garage': case 'shed': cell = [0, 1, 2, 3, 4, 5, 11][Math.floor(r * 7)]; vs = 14; break;
@@ -143,13 +151,13 @@ export function buildBuildings(S, ground, T, colliders, playBox, skip = new Set(
     for (let i = 0; i < ring.length; i++) {
       const p = ring[i], q = ring[(i + 1) % ring.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (L < 0.2) continue;
       const u1 = Math.max(1, Math.round(L / bay)) * (L / bay > 0.6 ? 1 : 0.5);
-      walls.quad(V(p[0], p[1], base), V(q[0], q[1], base), V(q[0], q[1], top), V(p[0], p[1], top), [0, (base - gmin) / vs, u1, (base - gmin) / vs, u1, (top - gmin) / vs, 0, (top - gmin) / vs], cell);
+      walls.quad(V(p[0], p[1], base), V(q[0], q[1], base), V(q[0], q[1], top), V(p[0], p[1], top), [0, (base - gmin) / vs, u1, (base - gmin) / vs, u1, (top - gmin) / vs, 0, (top - gmin) / vs], cell, WC);
     }
     const rc = b.k === 'landmark' ? 2 : (!pitched ? 3 : Math.floor(hash(b.id * 7 + 3) * 3));
     if (!pitched) {
       const contour = ring.map(p => new THREE.Vector2(p[0], p[1]));
       let tris; try { tris = THREE.ShapeUtils.triangulateShape(contour, []); } catch (e) { tris = []; }
-      for (const t of tris) { const [a, c, d] = t.map(k => ring[k]); roofs.triangle(V(a[0], a[1], top), V(c[0], c[1], top), V(d[0], d[1], top), [a[0] / 6, a[1] / 6, c[0] / 6, c[1] / 6, d[0] / 6, d[1] / 6], rc); }
+      for (const t of tris) { const [a, c, d] = t.map(k => ring[k]); roofs.triangle(V(a[0], a[1], top), V(c[0], c[1], top), V(d[0], d[1], top), [a[0] / 6, a[1] / 6, c[0] / 6, c[1] / 6, d[0] / 6, d[1] / 6], rc, RC); }
     } else {
       const o = ob; if (o) {
         const ov = 0.4, L = o.hu + ov, Wd = o.hv + ov, rise = Math.tan(b.p * Math.PI / 180) * o.hv, R = top + rise;
@@ -157,16 +165,16 @@ export function buildBuildings(S, ground, T, colliders, playBox, skip = new Set(
         const sl = Math.hypot(Wd, rise) / 4;
         if (b.r === 'hip' && L > Wd) {
           const rl = L - Wd;
-          roofs.quad(P(-L, -Wd, top - 0.15), P(L, -Wd, top - 0.15), P(rl, 0, R), P(-rl, 0, R), [0, 0, 2 * L / 4, 0, (L + rl) / 4, sl, (L - rl) / 4, sl], rc);
-          roofs.quad(P(L, Wd, top - 0.15), P(-L, Wd, top - 0.15), P(-rl, 0, R), P(rl, 0, R), [0, 0, 2 * L / 4, 0, (L + rl) / 4, sl, (L - rl) / 4, sl], rc);
-          roofs.triangle(P(L, -Wd, top - 0.15), P(L, Wd, top - 0.15), P(rl, 0, R), [0, 0, 2 * Wd / 4, 0, Wd / 4, sl], rc);
-          roofs.triangle(P(-L, Wd, top - 0.15), P(-L, -Wd, top - 0.15), P(-rl, 0, R), [0, 0, 2 * Wd / 4, 0, Wd / 4, sl], rc);
+          roofs.quad(P(-L, -Wd, top - 0.15), P(L, -Wd, top - 0.15), P(rl, 0, R), P(-rl, 0, R), [0, 0, 2 * L / 4, 0, (L + rl) / 4, sl, (L - rl) / 4, sl], r, RC);
+          roofs.quad(P(L, Wd, top - 0.15), P(-L, Wd, top - 0.15), P(-rl, 0, R), P(rl, 0, R), [0, 0, 2 * L / 4, 0, (L + rl) / 4, sl, (L - rl) / 4, sl], r, RC);
+          roofs.triangle(P(L, -Wd, top - 0.15), P(L, Wd, top - 0.15), P(rl, 0, R), [0, 0, 2 * Wd / 4, 0, Wd / 4, sl], r, RC);
+          roofs.triangle(P(-L, Wd, top - 0.15), P(-L, -Wd, top - 0.15), P(-rl, 0, R), [0, 0, 2 * Wd / 4, 0, Wd / 4, sl], r, RC);
         } else {
-          roofs.quad(P(-L, -Wd, top - 0.15), P(L, -Wd, top - 0.15), P(L, 0, R), P(-L, 0, R), [0, 0, 2 * L / 4, 0, 2 * L / 4, sl, 0, sl], rc);
-          roofs.quad(P(L, Wd, top - 0.15), P(-L, Wd, top - 0.15), P(-L, 0, R), P(L, 0, R), [0, 0, 2 * L / 4, 0, 2 * L / 4, sl, 0, sl], rc);
+          roofs.quad(P(-L, -Wd, top - 0.15), P(L, -Wd, top - 0.15), P(L, 0, R), P(-L, 0, R), [0, 0, 2 * L / 4, 0, 2 * L / 4, sl, 0, sl], r, RC);
+          roofs.quad(P(L, Wd, top - 0.15), P(-L, Wd, top - 0.15), P(-L, 0, R), P(L, 0, R), [0, 0, 2 * L / 4, 0, 2 * L / 4, sl, 0, sl], r, RC);
           const gv = (top - gmin) / vs, rv = (R - gmin) / vs;
-          walls.triangle(P(o.hu, -o.hv, top), P(o.hu, o.hv, top), P(o.hu, 0, R), [0, gv, 2 * o.hv / bay, gv, o.hv / bay, rv], cell);
-          walls.triangle(P(-o.hu, o.hv, top), P(-o.hu, -o.hv, top), P(-o.hu, 0, R), [0, gv, 2 * o.hv / bay, gv, o.hv / bay, rv], cell);
+          walls.triangle(P(o.hu, -o.hv, top), P(o.hu, o.hv, top), P(o.hu, 0, R), [0, gv, 2 * o.hv / bay, gv, o.hv / bay, rv], cell, WC);
+          walls.triangle(P(-o.hu, o.hv, top), P(-o.hu, -o.hv, top), P(-o.hu, 0, R), [0, gv, 2 * o.hv / bay, gv, o.hv / bay, rv], cell, WC);
         }
       }
     }
@@ -177,8 +185,8 @@ export function buildBuildings(S, ground, T, colliders, playBox, skip = new Set(
     }
   }
   const out = new THREE.Group();
-  const wm = psxMaterial({ map: T.facades, cell: true, atlas: [4, 4], frost: true });
-  const rm = psxMaterial({ map: T.roofs, cell: true, atlas: [2, 2], snow: 0.45, side: THREE.DoubleSide });
+  const wm = psxMaterial({ map: T.facades, cell: true, atlas: [4, 4], frost: true, vertexColors: true });
+  const rm = psxMaterial({ map: T.roofs, cell: true, atlas: [2, 2], snow: 0.45, side: THREE.DoubleSide, vertexColors: true });
   const wg = walls.build(), rg = roofs.build();
   out.add(new THREE.Mesh(wg, wm), new THREE.Mesh(rg, rm));
   out.children.forEach(m => m.frustumCulled = false);
@@ -311,7 +319,9 @@ export function buildBridges(S, ground, T, colliders, walkable) {
       for (let i = 0; i < pts.length; i++) pts[i].z += dropAt(cum[i]);
       // barricade + BRIDGE OUT at the south (Victoria Ave) end
       const a0 = pts[0], a1 = pts[3], ang = Math.atan2(a1.y - a0.y, a1.x - a0.x), bx = a0.x + Math.cos(ang) * 6, by = a0.y + Math.sin(ang) * 6;
-      conc.box(bx, a0.z + 0.45, -by, 0.6, 0.9, 7.6, ang, undefined, 0.5); colliders?.addBox(bx, by, 0.6, 7.8, ang, { zTop: a0.z + 2.2, kind: 'wall' });
+      // Victoria stays walkable (user): the barricade leaves a 1.4 m pedestrian gap on the upstream side
+      const gx = Math.cos(ang + Math.PI / 2) * 1.1, gy = Math.sin(ang + Math.PI / 2) * 1.1;
+      conc.box(bx + gx, a0.z + 0.45, -(by + gy), 0.6, 0.9, 5.4, ang, undefined, 0.5); colliders?.addBox(bx + gx, by + gy, 0.6, 5.6, ang, { zTop: a0.z + 1.0, kind: 'jersey' });
       b.__collapsed = { bx, by, z: a0.z, ang };
     } const w = truss ? 8.0 : (b.w + (b.k === 'foot' ? 0.6 : 1.4));
     const thick = truss ? 0.7 : (b.k === 'foot' ? 0.6 : 1.5);
@@ -337,7 +347,7 @@ export function buildBridges(S, ground, T, colliders, walkable) {
       conc.quad(dn(al), dn(cl), dn(cr), dn(ar), [0, 0, 1, 0, 1, 1, 0, 1]);
       conc.quad(dn(ar), dn(cr), cr, ar, [0, 0, L / 3, 0, L / 3, thick / 3, 0, thick / 3]);
       conc.quad(dn(cl), dn(al), al, cl, [0, 0, L / 3, 0, L / 3, thick / 3, 0, thick / 3]);
-      if (!truss) { // parapet walls
+      if (!truss && b.n !== 'Broadway Bridge') { // parapet walls (Broadway Bridge: open balustrade on the outer edges only, bwnorth.js)
         const up = v => v.clone().add(new THREE.Vector3(0, 0.85, 0));
         conc.quad(ar, cr, up(cr), up(ar), [0, 0, L / 3, 0, L / 3, .3, 0, .3]); conc.quad(cl, al, up(al), up(cl), [0, 0, L / 3, 0, L / 3, .3, 0, .3]);
         conc.quad(up(cr), cr, ar, up(ar), [0, 0, 0, 0, 0, 0, 0, 0]); conc.quad(up(al), al, cl, up(cl), [0, 0, 0, 0, 0, 0, 0, 0]);
@@ -630,7 +640,7 @@ export class Colliders {
   surfaceAt(x, y, zMax, ground) {
     let h = ground.at(x, y); if (!this.pgrid) return h;
     const a = this.pgrid.get(this._key(Math.floor(x / this.cell), Math.floor(y / this.cell))); if (!a) return h;
-    for (const pl of a) { if (x < pl.minx || x > pl.maxx || y < pl.miny || y > pl.maxy) continue; const z = pl.h(x, y); if (z != null && z <= zMax && z > h) h = z; }
+    for (const pl of a) { if (pl.off || x < pl.minx || x > pl.maxx || y < pl.miny || y > pl.maxy) continue; const z = pl.h(x, y); if (z != null && z <= zMax && z > h) h = z; }
     return h;
   }
   _skip(o, feetZ, step) { return o.zTop <= feetZ + step || o.zBot > feetZ + 1.9; }   // zBot: obstacles up on a deck don't block the road underneath

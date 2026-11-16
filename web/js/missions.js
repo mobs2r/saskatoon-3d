@@ -7,11 +7,18 @@ import { V } from './world.js';
 import { Dialogue } from './dialogue.js';
 const KEY = 'saskatoon07.campaign.v1';
 export const FACTIONS = {
-  lanewatch: { name: 'Lane Watch', turf: 'Buena Vista camp', color: '#e8c040' },
-  marquee: { name: 'Marquee Guild', turf: 'Broadway (behind the horde)', color: '#7aa0d8' },
-  midway: { name: 'Midway Kings', turf: 'the fairgrounds', color: '#c86a4a' },
+  lanewatch: { name: 'Lane Watch', turf: 'Kestrel base · the Penthouse · Buena Vista south of 8th, west of Victoria', color: '#e8c040', blurb: 'Neighbourhood militia. Works with Task Force Kestrel, takes the army\'s rifles and rations, and doesn\'t ask questions. Kills the dead and the clowns, keeps its streets clean.' },
+  marquee: { name: 'The Omerta', turf: 'Broadway Theatre & the Broadway rooftops', color: '#7aa0d8', blurb: 'Anarchists in pinstripes and greasepaint. They bombed the Traffic Bridge, they prey on civilians, and they swear the army is hiding the truth about the plague. Evil, not insane.' },
+  midway: { name: 'Midway Furs', turf: "Stan's & Sports on Tap, by the Exhibition (friendly fursuit clan)", color: '#e88ad0', blurb: 'Fursuiters who refused to leave. Friendly, loyal, and surprisingly good with a crossbow against clowns and the dead.' },
+  clowns: { name: 'Killer Clowns', turf: 'the Exhibition midway (half-infected, hostile)', color: '#d83a3a', hostile: true, blurb: 'Half-infected, fighting the virus and losing. Armed, laughing, and they eat the dead. No sympathy, no deals.' },
   wheatbelt: { name: 'Wheatbelt Co-op', turf: 'the grain farlands', color: '#8ab070' },
   saltline: { name: 'Saltline', turf: 'the coast', color: '#a0a0b0' },
+  // vendor factions: every store chain keeps its own trust meter (vendors.js)
+  v_guns: { name: 'Bridge City Arms', turf: 'gun stores', color: '#9aa0a8', vendor: true },
+  v_skate: { name: 'Veen Skate Supply', turf: 'skate shops (a Klaus Veen joint)', color: '#b070ff', vendor: true },
+  v_golf: { name: 'Golf USA', turf: 'golf & sports (a Klaus Veen joint)', color: '#4ab06a', vendor: true },
+  v_tom: { name: 'Tom Hortons', turf: 'coffee & donuts', color: '#c8302a', vendor: true },
+  v_063: { name: '0.63', turf: 'convenience stores', color: '#f08020', vendor: true },
   kestrel: { name: 'Task Force Kestrel', turf: 'Buckwold Bridge deck (military base of operations)', color: '#7a8a4a' },   // fictional military unit; hostile once provoked
 };
 export const Save = {
@@ -58,16 +65,27 @@ export function makeZombie() {
 
 export class Missions {
   constructor({ scene, camera, player, ground, col, hud }) {
-    Object.assign(this, { scene, camera, player, ground, col, hud }); this.dlg = new Dialogue(); this.S = Save.load(); this.S.inv ??= {}; if (this.S.loadout) Object.assign(player.loadout, this.S.loadout);
+    Object.assign(this, { scene, camera, player, ground, col, hud }); this.dlg = new Dialogue(); this.S = Save.load(); this.S.inv ??= {}; for (const k of Object.keys(FACTIONS)) this.S.rep[k] ??= (k === 'midway' ? 10 : 0); if (this.S.loadout) Object.assign(player.loadout, this.S.loadout);
     this.active = null; this.markers = []; this.zombies = []; this.cps = []; this.ray = new THREE.Raycaster(); this.lastTrick = -9; this.t = 0;
     this.ui = document.createElement('div'); this.ui.id = 'mission'; document.body.appendChild(this.ui);
     this.cross = document.createElement('div'); this.cross.id = 'cross'; document.body.appendChild(this.cross);
     this.screen = document.createElement('div'); this.screen.id = 'mscreen'; document.body.appendChild(this.screen);
-    this.defs = [LANE_WATCH_1]; this.FACTIONS = FACTIONS; this.repTier = repTier;
+    this.defs = [LANE_WATCH_1, LANE_WATCH_2]; this.FACTIONS = FACTIONS; this.repTier = repTier;
     for (const d of this.defs) this.addMarker(d);
+    this.gate = () => { for (const m of this.markers) { const d = m.userData.def, ok = (!d.requires || this.S.done[d.requires]) && !(d.once && this.S.done[d.id]) && !d.hidden?.(this); if (!this.active) m.visible = ok; m.userData.npc.visible = true; } };
     window.addEventListener('mousedown', (e) => { if (e.button === 0 && !this.dlg.active && !this.blocking && !this.player.driving && !this.player.paused && (this.active?.armed || (!this.active && this.S.done.lw1_bins_night))) this.fire(); });
     window.addEventListener('keydown', (e) => { if (this.screen.style.display === 'block' && (e.code === 'Space' || e.code === 'Enter')) { this.screen.style.display = 'none'; } });
   }
+  // permanent-choice gate (e.g. the Omerta's contract on Peter Frost): Y accepts, N walks away
+  askConfirm(d) {
+    this.confirming = d; this.showScreen(`<h1 style="color:#ff5040">PERMANENT CHOICE</h1><h2>${d.title}</h2><p>${d.confirm}</p><p class="k">Y — accept the contract · N — walk away</p>`);
+    const P = this.player, back = () => { const dx = P.p.x - d.start[0], dy = P.p.y - d.start[1], L = Math.hypot(dx, dy) || 1; P.p.x = d.start[0] + dx / L * 3; P.p.y = d.start[1] + dy / L * 3; };
+    const k = (e) => { if (e.code === 'KeyY') { removeEventListener('keydown', k, true); this.screen.style.display = 'none'; this.confirming = null; this.start(d); }
+      else if (e.code === 'KeyN' || e.code === 'Escape') { removeEventListener('keydown', k, true); this.screen.style.display = 'none'; back(); setTimeout(() => this.confirming = null, 500); } };
+    addEventListener('keydown', k, true);
+  }
+  save() { Save.save(this.S); }
+  addDef(d) { this.defs.push(d); this.addMarker(d); }
   give(item) {
     const where = this.player.giveItem(item);
     if (where === 'bag') { this.S.inv[item] = (this.S.inv[item] || 0) + 1; this.pop(`${item} → bag (both slots full — Tab)`); }
@@ -76,18 +94,21 @@ export class Missions {
   }
   get blocking() { return this.dlg.active || this.screen.style.display === 'block'; }
   addMarker(d) {
-    const [x, y] = d.start, z = this.ground.at(x, y);
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 2.4, 20, 1, true), new THREE.MeshBasicMaterial({ color: 0xf0c020, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false }));
+    const [x, y] = d.start, z = d.startZ ?? this.ground.at(x, y);
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 2.4, 20, 1, true), new THREE.MeshBasicMaterial({ color: d.type === 'stranger' ? 0xe8e8e8 : 0xf0c020, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false }));
     m.position.copy(V(x, y, z + 1.2)); m.userData.def = d; this.scene.add(m); this.markers.push(m);
+    if (d.npcObj) { m.userData.npc = d.npcObj; if (d.markerScale) m.scale.setScalar(d.markerScale); return; }   // setpiece-owned giver (e.g. Peter Frost in his rocking chair)
     let npc;   // Darlene: retired dispatcher, red parka, grey hair, navy toque
-    if (npcReady()) { npc = makeRigged('civ', { coat: 0x8a2a22, hairc: 0xa8a8a0, skin: 0xe8c4ac, hatc: 0x2a4a8a, backpack: false }); npc.traverse(o => { if (o.isMesh) o.userData.npc = null; }); npc.userData.npc = true; }
+    if (npcReady()) { npc = makeRigged('civ', Object.assign({ coat: 0x8a2a22, hairc: 0xa8a8a0, skin: 0xe8c4ac, hatc: 0x2a4a8a, backpack: false }, d.look || {})); npc.traverse(o => { if (o.isMesh) o.userData.npc = null; }); npc.userData.npc = true; }
     else { npc = makeZombie(); npc.userData.npc = true; npc.traverse(o => { if (o.isMesh && o.material.color?.getHex() === 0x7d8a72) o.material = new THREE.MeshBasicMaterial({ color: 0xd8b8a0 }); });
     const ud = npc.userData; ud.armL.rotation.z = -1.3; ud.armR.rotation.z = -1.3; ud.armL.position.set(0.04, 1.15, 0.29); ud.armR.position.set(0.04, 1.15, -0.29); }
-    npc.position.copy(V(x + 1.8, y + 0.6, z)); npc.rotation.y = Math.PI; this.scene.add(npc); m.userData.npc = npc;
+    if (d.npcAt) { npc.position.copy(V(d.npcAt[0], d.npcAt[1], this.ground.at(d.npcAt[0], d.npcAt[1]))); npc.rotation.y = d.npcAt[2]; } else { npc.position.copy(V(x + 1.8, y + 0.6, z)); npc.rotation.y = Math.PI; } this.scene.add(npc); m.userData.npc = npc;
   }
   start(d) {
+    // 'coming soon' jobs: the giver talks (story), then the job is parked until its content update ships; marker stays, nothing is started
+    if (d.comingSoon) { this.markers.forEach(m => m.visible = false); const P = this.player; this.dlg.play(d.briefing, () => { this.pop(d.comingSoon, '#ffd21a'); const a = Math.atan2(P.p.y - d.start[1], P.p.x - d.start[0]) || 0; P.p.x = d.start[0] + Math.cos(a) * 2.6; P.p.y = d.start[1] + Math.sin(a) * 2.6; this.markers.forEach(m => m.visible = true); }); return; }
     if (d.time != null) window.__DAY?.set(d.time);   // missions can pin a time of day
-    this.active = { d, step: -1, score: 0, t0: this.t, bites: 0, lames: 0, tshots: 0, armed: false, objT: 0 };
+    this._lastD = d; this.active = { d, step: -1, score: 0, t0: this.t, bites: 0, lames: 0, tshots: 0, armed: false, objT: 0 };
     this.markers.forEach(m => m.visible = false);
     this.dlg.play(d.briefing, () => this.nextObjective());
   }
@@ -105,13 +126,19 @@ export class Missions {
   spawnZombie(x, y, opts = {}) {
     const z = makeZombie(); z.position.copy(V(x, y, this.ground.at(x, y))); Object.assign(z.userData, { x, y, hp: 1, speed: opts.speed ?? 0.9, aggro: opts.aggro ?? 14, melee: !!opts.melee, biteT: 0, dead: false });
     if (opts.melee) z.traverse(o => { if (o.isMesh && o === z.userData.head) o.material = new THREE.MeshBasicMaterial({ color: 0x8a9a6a }); });
+    // ESSENTIAL ENEMY (every mission target): only the player can kill it (NPCs never target it, cars/hordes/environment can't),
+    // it carries a red overhead marker visible through fog + a radar blip, and a failsafe puts it back at its spawn if it gets
+    // stuck, falls in the river or wanders off.
+    z.userData.essential = opts.essential !== false; z.userData.spawn = [x, y];
+    if (z.userData.essential) { const mk = new THREE.Sprite(essentialMat()); mk.scale.set(0.55, 0.7, 1); mk.position.set(0, 2.35, 0); mk.renderOrder = 999; z.add(mk); z.userData.marker = mk; }
     this.scene.add(z); this.zombies.push(z); return z;
   }
   trickActive() { return ['air', 'grind', 'manual'].includes(this.player.sub) && this.player.mode === 'skate'; }
   fire() {
     // one click = the stick up close on foot, otherwise Walt's .22 (free roam unlocks after Bins Night). Survivors can be hit too —
     // that is what provokes them (life.js).
-    const A = this.active, P = this.player, L = this.life; this.ray.setFromCamera(new THREE.Vector2(0, 0), this.camera); this.ray.far = 40;
+    if (window.__NOGUN) { this.pop('No guns in here', '#ffd21a'); return; }
+    const A = this.active, P = this.player, L = this.life; this.ray.setFromCamera(new THREE.Vector2(0, 0), this.camera); this.ray.far = /frost/i.test(P.weapon() || '') ? 140 : 40;
     const targets = [...this.zombies, ...(L ? L.zombies : [])].filter(z => !z.userData.dead), npcs = L ? L.npcs.filter(n => !n.userData.dead) : [];
     const hits = this.ray.intersectObjects([...targets, ...npcs], true);
     const pp = V(P.p.x, P.p.y, P.z + 1);
@@ -122,6 +149,8 @@ export class Missions {
     const o = hits[0].object;
     if (o.userData.npc && !o.userData.zombie) { const n = o.userData.npc, melee = n.position.distanceTo(pp) < 2.6 && P.mode === 'walk'; L.attackNpc(n, melee); return; }
     const z = o.userData.zombie, d = z.position.distanceTo(pp), amb = !!z.userData.ambient;
+    const FR = /frost/i.test(P.weapon() || '');   // Frost's Rifle: most powerful gun in the game — one-shot kills, no lameshot rule, 4 dmg on bosses
+    if (z.userData.bossHp > 1) { z.userData.bossHp -= FR ? 4 : 1; z.userData.stagger = 0.35; if (z.userData.bossHp > 0) { this.pop(`${z.userData.bossName || 'BOSS'} — ${Math.max(0, z.userData.bossHp)} HP`, '#ff8040'); return; } }
     const award = (label, pts) => { if (A && !amb) this.kill(z, label, pts); else { L.killZombie(z, 'player'); if (A) A.score += pts; else P.score += pts; this.pop(`${label} +${pts}`); } };
     if (d < 2.6 && P.mode === 'walk') { award('ZOMBIE CLICK', 250); return; }        // hockey-stick clear, up close on foot
     if (z.userData.melee) { this.pop('Up close, on foot — hockey stick!'); return; }
@@ -129,12 +158,14 @@ export class Missions {
     // two-handed long gun fired from the board: stance penalty (1 in 3 shots go wide unless you're airborne)
     const W = P.weapon() || '';
     if (P.mode === 'skate' && /\(2H\)|AR|LMG/.test(W) && P.sub !== 'air' && Math.random() < 0.33) { this.pop('Wobbly stance — shot went wide', '#ff9040'); return; }
+    if (FR && !(this.trickActive() || grace)) { award('FROST SHOT', 300); return; }
+    if (A?.d.anyShot && !(this.trickActive() || grace)) { award('HIT', 150); return; }   // missions with no trick-shot rule
     if (!(this.trickActive() || grace) && (window.__DAY?.n || 0) > 0.5 && !z.userData.hit1 && Math.random() < 0.5) { z.userData.hit1 = true; this.pop('NIGHT WALKER — hit it again', '#ff9040'); return; }   // night: ~1.5x health
     if (this.trickActive() || grace) { const mult = Math.max(1, P.comboMult); award(`TRICK SHOT ×${mult}`, 400 * mult); if (A) A.tshots++; }
     else if (A) { A.score -= 500; A.lames++; if (amb) L.killZombie(z, 'player'); else this.kill(z, 'LAMESHOT −500', 0); this.pop('LAMESHOT −500', '#ff5040'); if (A.score <= A.d.failScore) this.fail('Too many lameshots. "We don\'t do that here." — Darlene'); }
     else { P.score -= 500; L.killZombie(z, 'player'); this.pop('LAMESHOT −500 (skate score)', '#ff5040'); }
   }
-  kill(z, label, pts) { z.userData.dead = true; z.userData.deadT = 0; ragdollStart(z, this.player.p.x, this.player.p.y, /TRICK/.test(label) ? 1.4 : 0.8); if (pts) { this.active.score += pts; this.pop(`${label} +${pts}`); } }
+  kill(z, label, pts) { z.userData.dead = true; z.userData.deadT = 0; if (z.userData.onKill) { z.userData.onKill(); if (pts) { this.active.score += pts; this.pop(`${label} +${pts}`); } return; } ragdollStart(z, this.player.p.x, this.player.p.y, /TRICK/.test(label) ? 1.4 : 0.8); if (pts) { this.active.score += pts; this.pop(`${label} +${pts}`); } }
   flash() { this.cross.classList.add('fire'); setTimeout(() => this.cross.classList.remove('fire'), 80); }
   pop(t, c = '#ffd040') { const e = document.createElement('div'); e.className = 'mpop'; e.style.color = c; e.textContent = t; document.body.appendChild(e); setTimeout(() => e.remove(), 2200); }
   fail(why) {
@@ -144,24 +175,30 @@ export class Missions {
   complete() {
     const A = this.active, d = A.d, time = this.t - A.t0; this.active = null;
     const timeBonus = Math.max(0, Math.round((d.par - time) * 20)); A.score += timeBonus - A.bites * 150 + (this.player.score - A.skate0);
-    const S = this.S; S.done[d.id] = true; for (const [f, v] of Object.entries(d.rep)) S.rep[f] = Math.max(-100, Math.min(100, (S.rep[f] || 0) + v));
+    const S = this.S; S.done[d.id] = true; try { d.onComplete?.(this); } catch (e) { console.warn('onComplete', e); } for (const [f, v] of Object.entries(d.rep || {})) S.rep[f] = Math.max(-100, Math.min(100, (S.rep[f] || 0) + v));
     const b = (S.boards[d.id] ||= []); const entry = { missionId: d.id, score: A.score, time: Math.round(time), date: new Date().toISOString().slice(0, 10), name: 'YOU' };
     b.push(entry); b.sort((p, q) => q.score - p.score); S.boards[d.id] = b.slice(0, 10); Save.save(S); this.cleanup();
     const rank = S.boards[d.id].indexOf(entry) + 1;
     const rows = S.boards[d.id].slice(0, 5).map((e, i) => `<tr${e === entry ? ' class="me"' : ''}><td>${i + 1}</td><td>${e.score}</td><td>${Math.floor(e.time / 60)}:${String(e.time % 60).padStart(2, '0')}</td><td>${e.date}</td></tr>`).join('');
     this.showScreen(`<h1>MISSION COMPLETE</h1><h2>${d.title}</h2>
       <p>Score <b>${A.score}</b> (time bonus ${timeBonus}, trick shots ${A.tshots}, lameshots ${A.lames}, bites ${A.bites}) · rank #${rank}</p>
-      <p>${Object.entries(d.rep).map(([f, v]) => `<span style="color:${FACTIONS[f]?.color}">${FACTIONS[f]?.name ?? f} ${v > 0 ? '+' : ''}${v}</span> → ${S.rep[f]} (${repTier(S.rep[f])})`).join(' · ')}</p>
+      <p>${d.type === 'stranger' ? `<span style="color:#e8e8e8">? Strangers &amp; Freaks — ${d.giver}</span>` : ''}${Object.entries(d.rep || {}).map(([f, v]) => `<span style="color:${FACTIONS[f]?.color}">${FACTIONS[f]?.name ?? f} ${v > 0 ? '+' : ''}${v}</span> → ${S.rep[f]} (${repTier(S.rep[f])})`).join(' · ')}</p>
       <table><tr><th>#</th><th>Score</th><th>Time</th><th>Date</th></tr>${rows}</table><p class="k">Local leaderboard · SPACE to close</p>`);
   }
   showScreen(h) { this.screen.innerHTML = h; this.screen.style.display = 'block'; }
-  cleanup() { this.clearObjectiveObjects(); for (const z of this.zombies) this.scene.remove(z); this.zombies = []; this.markers.forEach(m => m.visible = true); this.cross.style.display = 'none'; }
+  cleanup() { try { this._lastD?.onCleanup?.(this); } catch (e) { console.warn('onCleanup', e); } this.clearObjectiveObjects(); for (const z of this.zombies) this.scene.remove(z); this.zombies = []; this.markers.forEach(m => m.visible = true); this.cross.style.display = 'none'; }
   update(dt) {
     this.t += dt; this.dlg.update(dt); const P = this.player, A = this.active;
     if (this.trickActive()) this.lastTrick = this.t;
-    for (const m of this.markers) { m.rotation.y += dt; const npc = m.userData.npc; npc.userData.head.rotation.y = Math.sin(this.t * 0.7) * 0.4; }
+    for (const m of this.markers) { m.rotation.y += dt; const npc = m.userData.npc; if (npc.userData.head) npc.userData.head.rotation.y = Math.sin(this.t * 0.7) * 0.4;
+      const d = m.userData.def; if (d.roam && !this.active && !this.dlg.active) {   // roaming giver: walk the route, pause at each point, marker follows
+        const R = m.userData.roam ??= { i: 0, wait: 2, x: d.start[0], y: d.start[1] }; const near = Math.hypot(P.p.x - R.x, P.p.y - R.y) < 4;
+        if (!near && (R.wait -= dt) <= 0) { const [tx, ty] = d.roam[R.i], dx = tx - R.x, dy = ty - R.y, L = Math.hypot(dx, dy); if (L < 0.3) { R.i = (R.i + 1) % d.roam.length; R.wait = 2 + Math.random() * 4; } else { const st = Math.min(L, 1.15 * dt); R.x += dx / L * st; R.y += dy / L * st; npc.rotation.y = Math.atan2(dy, dx); } }
+        else if (near) npc.rotation.y = Math.atan2(P.p.y - R.y, P.p.x - R.x);
+        d.start = [R.x, R.y]; const gz = this.ground.at(R.x, R.y); m.position.copy(V(R.x, R.y, gz + 1.2)); npc.position.copy(V(R.x + 0.9, R.y + 0.3, gz)); } }
     if (!A) {
-      if (!this.blocking && !P.driving && !this.life?.dead) for (const m of this.markers) { const d = m.userData.def; if (Math.hypot(P.p.x - d.start[0], P.p.y - d.start[1]) < 1.6) { if (P.mode === 'skate') { P.v = 0; } this.start(d); break; } }
+      this.gate?.();
+      if (!this.blocking && !P.driving && !this.life?.dead) for (const m of this.markers) { const d = m.userData.def; if (m.visible && Math.hypot(P.p.x - d.start[0], P.p.y - d.start[1]) < 1.6) { if (P.mode === 'skate') { P.v = 0; } if (d.confirm) { if (!this.confirming) this.askConfirm(d); } else this.start(d); break; } }
       this.ui.innerHTML = ''; return;
     }
     const o = A.d.objectives[A.step];
@@ -169,7 +206,9 @@ export class Missions {
     // zombies: shamble toward the player when close, bite on contact
     for (const z of this.zombies) {
       const u = z.userData;
-      if (u.dead) { ragdollStep(z, dt, this.ground, this.col); if (u.deadT > 6) z.visible = false; continue; }
+      if (u.dead) { if (u.static) continue; ragdollStep(z, dt, this.ground, this.col); if (u.marker) u.marker.visible = false; if (u.deadT > 6) z.visible = false; continue; }
+      if (u.static) continue;   // setpiece-owned target (e.g. Peter Frost in his chair): drawn and animated by its owner
+      if (u.essential && u.spawn) { const gz = this.ground.at(u.x, u.y); if (gz < 0.6 || Math.hypot(u.x - u.spawn[0], u.y - u.spawn[1]) > 90 || !isFinite(u.x)) { u.x = u.spawn[0]; u.y = u.spawn[1]; } if (u.marker) u.marker.scale.set(0.55 + Math.sin(this.t * 4) * 0.06, 0.7, 1); }
       const dx = P.p.x - u.x, dy = P.p.y - u.y, d = Math.hypot(dx, dy);
       if (d < u.aggro && !this.dlg.active) { const s = u.speed * dt; u.x += dx / d * s; u.y += dy / d * s; z.rotation.y = Math.atan2(dy, dx); }
       u.ph += dt * (d < u.aggro ? 5 : 1.5); u.legL.rotation.z = Math.sin(u.ph) * 0.4; u.legR.rotation.z = -Math.sin(u.ph) * 0.4; u.armL.rotation.y = Math.sin(u.ph * 0.5) * 0.2;
@@ -191,8 +230,16 @@ export class Missions {
 
 // ---------------- Lane Watch 1: "Bins Night" (demo mission) ----------------
 const ALIVE = (M) => M.zombies.filter(z => !z.userData.dead);
+let _essM = null;
+function essentialMat() {   // red downward chevron, drawn on top of everything, unfogged
+  if (_essM) return _essM; const c = document.createElement('canvas'); c.width = 64; c.height = 80; const g = c.getContext('2d');
+  g.fillStyle = '#000'; g.beginPath(); g.moveTo(4, 6); g.lineTo(60, 6); g.lineTo(32, 76); g.closePath(); g.fill(); g.fillStyle = '#ff2a1a'; g.beginPath(); g.moveTo(12, 12); g.lineTo(52, 12); g.lineTo(32, 64); g.closePath(); g.fill();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return _essM = new THREE.SpriteMaterial({ map: t, depthTest: false, depthWrite: false, fog: false, transparent: true });
+}
 export const LANE_WATCH_1 = {
-  id: 'lw1_bins_night', title: 'Lane Watch 1 — Bins Night', faction: 'lanewatch', start: [-458.9, 297.9], par: 240, timeLimit: 480, failScore: -1000,
+  id: 'lw1_bins_night', title: 'Lane Watch 1 — Bins Night', faction: 'lanewatch', start: [-452.0, 316.6], npcAt: [-450.0, 316.6, -2.3],
+  // Darlene roams 10th St (south sidewalk) instead of standing in the Penthouse entrance; her marker walks with her
+  roam: [[-461, 316.6], [-440, 316.8], [-421, 316.4], [-406, 316.2], [-421, 316.4], [-440, 316.8]], par: 240, timeLimit: 480, failScore: -1000,
   rep: { lanewatch: 15, marquee: -2 },
   briefing: [
     ['darlene', "There you are. Thursday's bins night, and nobody's put a cart out on the lane behind 10th since Monday."],
@@ -222,8 +269,60 @@ export const LANE_WATCH_1 = {
       hud(M) { return "Zombie click: step off (E), walk up and click the one by the Riches' garage"; },
       update(M) { return ALIVE(M).length === 0; } },
     { title: 'Report back to Darlene at the Penthouse',
-      lines: [['darlene', "Kid? You okay? Come back up — I'm out front under the canopy."]],
-      setup(M) { M.checkpoint(-458.9, 298.6, 3.5); },   // Darlene waits under the canopy by the door (the mission marker)
-      update(M) { const P = M.player; return Math.hypot(P.p.x + 458.9, P.p.y - 298.6) < 3.5; } },
+      lines: [['darlene', "Kid? You okay? Come back up — I'm out front by the lamp post."]],
+      setup(M) { M.checkpoint(-454.8, 305.4, 3.5); },   // Darlene waits by the lamp post on the walk, clear of the doors (the mission marker)
+      update(M) { const P = M.player; return Math.hypot(P.p.x + 454.8, P.p.y - 305.4) < 3.5; } },
   ],
 };
+
+// ---------------- Lane Watch 2: "Past Victoria" (Darlene's brother Ron) ----------------
+// The old "don't go past Victoria" warning, turned into a job. Ron Kowalchuk runs the Lane Watch post on Victoria Ave; his pickup
+// (and the Kestrel-issue radio in it) is stranded at the break on the 1907 Traffic Bridge, where the middle spans dropped into the
+// river. Ride up Victoria, get out on the standing span past the barricade, put down the three Holowaty boys (essential: Lane
+// Watch can't steal the kill), grab the radio case from the cab and get it back to Ron before dark. The ice under the break is
+// thin: go over the edge and you freeze.
+const BR = { x: -188.6, y: 681.6 };   // stranded pickup at the edge of the standing south span (S.bridges truss1907, d ≈ BL/4 − 7 m)
+export const LANE_WATCH_2 = {
+  id: 'lw2_past_victoria', title: 'Lane Watch 2 — Past Victoria', faction: 'lanewatch', anyShot: true, requires: 'lw1_bins_night', start: [-151.5, 468.0], npcAt: [-153.6, 466.6, 0.6],
+  look: { coat: 0x4a5a3a, hairc: 0x8a8478, skin: 0xe2bc9e, hatc: 0x9a2a20, backpack: false }, par: 300, timeLimit: 600, failScore: -1000,
+  rep: { lanewatch: 20, kestrel: 5 },
+  briefing: [
+    ['ron', "You're the one Darlene keeps going on about. Ron. Her brother. Older, better looking, don't tell her."],
+    ['ron', "Everybody says don't go past Victoria. I went past Victoria. Got my truck as far as the Traffic Bridge before the middle fell in the river."],
+    ['ron', "Didn't fall, mind you. Those theatre freaks on Broadway blew it. Heard them bragging about it on our channel. 'Closing the second act,' they called it."],
+    ['player', "You left it on the bridge?"],
+    ['ron', "Left it hanging off the end of the good span with the army radio still in the cab. Kestrel lent us that radio. They'll want it back."],
+    ['ron', "Holowaty boys followed me up there. They're not the Holowaty boys anymore, eh. You'll have to put them down. You, not my guys — I want it done right."],
+    ['ron', "Up Victoria, past the barricade, out to the truck. Don't go near the edge. That ice won't hold a cat."],
+  ],
+  debrief: [
+    ['ron', "That's the one. Still smells like my coffee. ...Thanks, kid. Really."],
+    ['ron', "Kestrel'll hear about this. Lane Watch looks after its own, and the army looks after the Lane Watch. Ask the quartermaster about a rifle."],
+    ['player', "The Omerta says the army made the clowns. Some kind of serum."],
+    ['ron', "The Omerta says a lot of things, usually in pinstripes. Army brings us rifles, rations and diesel. The freaks bring bombs. Not a hard choice, kid."],
+  ],
+  objectives: [
+    { title: 'Ride up Victoria Ave to the Traffic Bridge (3 checkpoints)',
+      setup(M) { M.checkpoint(-149.0, 520.0); M.checkpoint(-156.0, 572.0); M.checkpoint(-177.4, 643.5, 3.5); },
+      hud(M) { return `Up Victoria to the Traffic Bridge — checkpoint ${3 - M.cps.filter(c => c.visible).length}/3`; },
+      update(M) { const P = M.player; const c = M.cps.find(c => c.visible); if (!c) return true; if (Math.hypot(P.p.x - c.userData.x, P.p.y - c.userData.y) < c.userData.r) { c.visible = false; M.active.score += 150; M.pop('CHECKPOINT +150'); } return !M.cps.some(c => c.visible); } },
+    { title: 'Put down the three Holowaty boys on the span',
+      lines: [['ron', "(radio) That's them by the truck. Take your time. Nobody else is gonna take that shot for you."]],
+      setup(M, A) { A.armed = true; for (const [x, y] of [[-183.6, 664.8], [-185.6, 671.2], [-187.0, 676.0]]) M.spawnZombie(x, y, { aggro: 18, speed: 1.0 }); },
+      hud(M) { return `Holowaty boys (${3 - ALIVE(M).length}/3) — only your shots count`; },
+      update(M) { return ALIVE(M).length === 0; } },
+    { title: "Grab the radio case from Ron's truck",
+      setup(M) { M.checkpoint(BR.x, BR.y, 2.2); },
+      hud(M) { return "Get the radio case from the cab — careful at the edge"; },
+      update(M) { const P = M.player; if (Math.hypot(P.p.x - BR.x, P.p.y - BR.y) < 2.2) { M.pop('RADIO CASE +300'); M.active.score += 300; return true; } } },
+    { title: 'Bring the radio back to Ron on Victoria Ave',
+      lines: [['ron', "(radio) Got it? Good. Now get off that bridge — I hear more of 'em coming up the bank."]],
+      setup(M) { M.checkpoint(-151.5, 468.0, 3.5); for (const [x, y] of [[-170, 610], [-162, 590], [-150, 545]]) M.spawnZombie(x, y, { aggro: 14, essential: false }); },
+      update(M) { const P = M.player; return Math.hypot(P.p.x + 151.5, P.p.y - 468.0) < 3.5; } },
+  ],
+};
+
+// ---------------- Strangers & Freaks (no faction) ----------------
+// Reusable one-off missions from oddballs met in the world (GTA V / Red Dead style): '?' marker + radar blip, no rep with any
+// faction, played once, any clean shot counts. The giver is usually a setpiece-owned figure (def.npcObj) rather than a standing NPC.
+export function strangerMission(def) { return Object.assign({ type: 'stranger', faction: null, rep: {}, once: true, anyShot: true }, def); }

@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { npcReady, makeRigged, bakeZombie } from './npc.js';
 import { V } from './world.js';
 import { psxMaterial, tex } from './psx.js';
-import { makeZombie, Save, repTier, ragdollStart, ragdollStep } from './missions.js';
+import { makeZombie, Save, repTier, ragdollStart, ragdollStep, FACTIONS } from './missions.js';
 import { sfx, VOICES } from './dialogue.js';
 import { tomAt, TOM_MENU, TOM_VOICES, TOM_RADIUS, tomLine } from './tomhortons.js';
 
@@ -79,8 +79,8 @@ const VENDORS = [
   { sign: 'KEVLAR', item: 'Vest', price: 150, heal: 0, armor: 50, color: 0x2a3a2a, who: 'ike', lines: [["ike", "Police-surplus vests. Hundred fifty. Stops teeth better than it stops bullets, honestly."]] },
 ];
 const CIV_LINES = [
-  ["Heard the Marquee Guild's got generators running on Broadway. Lucky them.", "civ"],
-  ["Don't go past Victoria. My brother went past Victoria.", "civ"],
+  ["Heard The Omerta's got generators running on Broadway. Lucky them.", "civ"],
+  ["Darlene's brother Ron went past Victoria and came back without his truck. Go see him on Victoria Ave.", "civ"],
   ["They say the Grey Flu came in on the cannery boats. Out at the coast. Long way to walk for a cold.", "civ"],
   ["Lane Watch keeps us fed. Darlene keeps the Lane Watch. Simple as that.", "civ"],
   ["You skate? Bold. Fast is good. Fast is alive.", "civ"],
@@ -90,7 +90,9 @@ const CIV_LINES = [
   ["Night's the worst. They follow the barrel fires, I think. Or the music.", "civ"],
   ["The old truss bridge just... folded. Middle went first. Took the whole night to stop groaning.", "civ"],
 ];
-const GUARD_LINES = ["Lane Watch. Keep your head on a swivel, eh.", "Stragglers by the lanes — we've got 'em.", "Camp's quiet. Keep it that way.", "Past Victoria's not our problem. Don't make it ours."];
+const GUARD_LINES = ["Lane Watch. Keep your head on a swivel, eh.", "Stragglers by the lanes — we've got 'em.", "Camp's quiet. Keep it that way.", "Past Victoria's not our problem. Don't make it ours.",
+  "Kestrel truck came by with rations. Diesel too. Can't complain.", "Serum? Cover-up? That's conspiracy theatre, bud. Dead walk, we shoot 'em. Simple.", "See a guy in a fedora and suspenders, you tell me first, eh.",
+  "Army gave us these rifles. Don't need to know where from.", "South of 8th stays clean. That's the job.", "Freaks blew the Traffic Bridge and they want to lecture ME about the army?", "Clowns by the Ex again. Stay off the midway after dark."];
 export const CAMP_VOICES = {
   marge: { name: 'Marge (soup)', pitch: 300, speed: 30, wave: 'triangle', vary: 0.16, formant: 1300, gain: 0.15 },
   nurse: { name: 'Pat (first aid)', pitch: 360, speed: 36, wave: 'sine', vary: 0.12, formant: 1600, gain: 0.18 },
@@ -100,12 +102,28 @@ export const CAMP_VOICES = {
   guard: { name: 'Lane Watch patrol', pitch: 160, speed: 28, wave: 'sawtooth', vary: 0.1, formant: 800, gain: 0.1 },
 };
 
+// who shoots whom (hard-coded). Lane Watch is genuinely trying to clear the plague: always the dead, the The Omerta and the
+// Killer Clowns — never civilians, strangers (Peter), Kestrel, the furries, vendors or other neutrals.
+// The Omerta hunts Lane Watch and preys on civilians (terror first; they only shoot the dead or clowns in self-defence).
+// Killer Clowns and the dead attack every human (except inside Klaus Veen's club, where everyone dances).
+export const FACTION_WAR = { lanewatch: ['marquee', 'clowns'], marquee: ['civ', 'lanewatch'], clowns: ['lanewatch', 'marquee', 'midway', 'civ', 'kestrel', 'v_guns', 'v_skate', 'v_golf', 'v_tom', 'v_063'], midway: ['clowns'], kestrel: ['clowns'] };
+const PREY = { marquee: { civ: 0.55, lanewatch: 0.8 } };   // distance multipliers: lower = preferred target
+// Lane Watch turf, kept clean (fewer spawns, patrols). User: "the military base / penthouse / most of Buena Vista south of 8th St &
+// west of Victoria". OSM 'Buena Vista' (S.hoods) really is SOUTH of 8th St (y < -38) out to the river; we use the part west of
+// Victoria Ave (x < -160). Plus the Penthouse block + riverside camp ('camp' zone) and the Kestrel base at the Buckwold bridge foot.
+let BV = null; const pipT = (x, y, f) => { let c = false; for (let i = 0, j = f.length - 1; i < f.length; j = i++) if ((f[i][1] > y) !== (f[j][1] > y) && x < (f[j][0] - f[i][0]) * (y - f[i][1]) / (f[j][1] - f[i][1]) + f[i][0]) c = !c; return c; };
+export const setTurf = (S) => { const h = S?.hoods?.['Buena Vista']; BV = h ? (typeof h[0][0] === 'number' ? h : h[0]) : null; };
+export const LW_TURF = [[-660, 560, -540, 820]];   // Kestrel base / bridge foot
+export const inLWTurf = (x, y) => (BV && x < -160 && y < -38 && pipT(x, y, BV)) || zoneAt(x, y) === 'camp' || LW_TURF.some(([x0, y0, x1, y1]) => x > x0 && x < x1 && y > y0 && y < y1);
+export const factionOf = (u) => (u.role === 'civ' || u.role === 'vendor') && (!u.faction || u.faction === 'lanewatch') ? 'civ' : (u.faction || 'lanewatch');
+const TERROR = ['OMERTA: "Exit, pursued by a bullet."', 'OMERTA: "Let that be the review for the first act."', 'OMERTA: "Tell the army the audience is restless."', 'OMERTA: "The new order needs a dramatic opening, darling."'];
+const ZOMBIE_DEFENCE_ONLY = new Set(['marquee']);
 export class Life {
   constructor({ scene, S, ground, col, player, missions, camera }) {
     Object.assign(this, { scene, S, ground, col, player, MS: missions, camera });
     this.zombies = []; this.npcs = []; this.hordes = []; this.fires = []; this.lanterns = []; this.armor = 0; this.hp = 100; this.lastHurt = -99; this.t = 0; this.spawnT = 0; this.dead = false; this.warnT = 0;
     this.grp = new THREE.Group(); scene.add(this.grp);
-    this.SV = missions.S; this.SV.scrap ??= 0; this.SV.inv ??= {}; if (this.SV.cash == null) { this.SV.cash = (this.SV.scrap || 0) * 20; this.SV.scrap = 0; } this.armor = this.SV.armor || 0;   // scrap → cash ($20 per scrap, once)
+    setTurf(S); this.SV = missions.S; this.SV.scrap ??= 0; this.SV.inv ??= {}; if (this.SV.cash == null) { this.SV.cash = (this.SV.scrap || 0) * 20; this.SV.scrap = 0; } this.armor = this.SV.armor || 0;   // scrap → cash ($20 per scrap, once)
     Object.assign(VOICES, CAMP_VOICES, TOM_VOICES);
     this.ui = document.createElement('div'); this.ui.id = 'life'; document.body.appendChild(this.ui);
     this.prompt = document.createElement('div'); this.prompt.id = 'prompt'; document.body.appendChild(this.prompt);
@@ -177,7 +195,7 @@ export class Life {
     tmp?.traverse(o => { if (o.isMesh) { const gg = o.geometry.clone().applyMatrix4(o.matrixWorld); const c = new THREE.Color(o.material.color); if (o === tmp.userData.head) c.set(0x7d8a72); const n = gg.attributes.position.count, cc = new Float32Array(n * 3); for (let i = 0; i < n; i++) c.toArray(cc, i * 3); gg.setAttribute('color', new THREE.BufferAttribute(cc, 3)); geos.push(gg.toNonIndexed()); } });
     // arms forward (shamblers)
     const base = tmp ? mergeGeos(geos) : bakeZombie(); this.hordeGeo = base;   // rigged build: one posed player-model zombie, instanced
-    const mk = (name, pts, w, count, spill) => {
+    const mk = (name, pts, w, count, spill, msg) => {
       const L = []; let tot = 0; for (let i = 0; i < pts.length - 1; i++) { const d = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]); L.push(d); tot += d; }
       const im = new THREE.InstancedMesh(base, new THREE.MeshBasicMaterial({ vertexColors: true }), count); im.frustumCulled = false; this.grp.add(im);
       const ag = []; const col = new THREE.Color();
@@ -188,15 +206,17 @@ export class Life {
         ag.push({ x, y, z, yaw: Math.random() * 6.28, ph: Math.random() * 6, s: 0.92 + Math.random() * 0.16 });
         im.setColorAt(k, tmp ? col.setHSL(0.15 + Math.random() * 0.1, 0.15, 0.35 + Math.random() * 0.4) : col.setHSL(Math.random(), 0.18, 0.62 + Math.random() * 0.38));
       }
-      this.hordes.push({ name, pts, w, im, ag, spill }); this.setHorde(this.hordes[this.hordes.length - 1], 0);
+      this.hordes.push({ name, pts, w, im, ag, spill, msg }); this.setHorde(this.hordes[this.hordes.length - 1], 0);
     };
+    this.mkHorde = mk;
     for (const nm of ['Broadway Bridge', 'University Bridge']) {
       const decks = this.S.bridges.filter(b => b.n === nm); if (!decks.length) continue;
-      const d0 = decks[0].pts.map(p => [p[0], p[1], p[2]]); mk(nm, d0, (decks[0].w || 12) + 10, nm === 'Broadway Bridge' ? 420 : 300);
+      let d0 = decks[0].pts.map(p => [p[0], p[1], p[2]]); if (nm === 'Broadway Bridge') d0 = d0.slice(Math.floor(d0.length * 0.3));   // south 30% of the deck kept clear: the approach and first span are playable (drive/skate), the packed horde starts mid-river mk(nm, d0, (decks[0].w || 12) + 10, nm === 'Broadway Bridge' ? 420 : 300);
     }
     // the horde spills off the Broadway Bridge onto the north end of Broadway Ave (a soft wall across the approach)
     const bw = this.S.roads.filter(r => r.n === 'Broadway Avenue' && !r.br).flatMap(r => r.pts).filter(p => p[1] > 575 && p[1] < 652).sort((a, b) => a[1] - b[1]).map(p => [p[0], p[1]]);
-    if (bw.length >= 2) mk('Broadway approach', bw, 24, 140, true);
+    // (2009 north-end rebuild) the approach spill is gone: Broadway north of 12th is a playable street now; the horde is on the deck mid-river
+    void bw;
   }
   setHorde(h, t) {
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), s = new THREE.Vector3(), P = this.player;
@@ -240,7 +260,7 @@ export class Life {
     const P = this.player, n = this.roadPts.length; if (!n) return;
     for (let tries = 0; tries < 12; tries++) {
       const [x, y] = this.roadPts[Math.floor(Math.random() * n)], d = Math.hypot(x - P.p.x, y - P.p.y); if (d < 32 || d > 75) continue;
-      if (tomAt(x, y, TOM_RADIUS * 2)) continue; const z = zoneAt(x, y), cnt = this.zombies.filter(q => !q.userData.dead && q.userData.zone === z).length; if (cnt >= CAP[z]) continue;
+      if (tomAt(x, y, TOM_RADIUS * 2)) continue; if (this.spawnBlock?.(x, y)) continue; if (inLWTurf(x, y) && Math.random() < 0.6) continue; const z = zoneAt(x, y), cnt = this.zombies.filter(q => !q.userData.dead && q.userData.zone === z).length; if (cnt >= CAP[z]) continue;
       const g = makeZombie(), ox = (Math.random() - 0.5) * 6, oy = (Math.random() - 0.5) * 6; g.position.copy(V(x + ox, y + oy, this.ground.at(x + ox, y + oy)));
       Object.assign(g.userData, { x: x + ox, y: y + oy, zone: z, speed: z === 'heavy' ? 1.0 + Math.random() * 0.5 : 0.8, aggro: z === 'heavy' ? 18 : 13, biteT: 0, dead: false, wx: 0, wy: 0, wt: 0, ambient: true });
       this.scene.add(g); this.zombies.push(g); return;
@@ -254,13 +274,14 @@ export class Life {
     Save.save(S); this.MS.pop(t, '#7dff7a'); }
   // ---------------- damage / death ----------------
   hurt(n, why) {
+    if (window.__TITLE) return;
     if (this.dead || this.godT > this.t) return; const ab = Math.min(this.armor, n); this.armor -= ab; n -= ab; this.hp -= n; this.SV.armor = this.armor; this.lastHurt = this.t; this.MS.pop(`-${n} ${why || ''}`.trim(), '#ff5040');
     document.body.classList.add('hurt'); setTimeout(() => document.body.classList.remove('hurt'), 160);
     if (this.hp <= 0) this.die(why);
   }
-  die(why) {
+  die(why, title) {
     this.dead = true; this.hp = 0; const lost = Math.floor(this.SV.cash * 0.25); this.SV.cash -= lost; Save.save(this.SV);
-    this.wasted.innerHTML = `<h1>OVERRUN</h1><p>${why || ''}</p><p class="k">You come to on Darlene's couch at the Penthouse.${lost ? ` Lost $${lost}.` : ''}</p>`; this.wasted.style.display = 'block';
+    this.wasted.innerHTML = `<h1>${title || 'OVERRUN'}</h1><p>${why || ''}</p><p class="k">You come to on Darlene's couch at the Penthouse.${lost ? ` Lost $${lost}.` : ''}</p>`; this.wasted.style.display = 'block';
     if (this.MS.active) this.MS.fail('You went down. ' + (why || ''));
     this.onDeath?.();
     setTimeout(() => { this.wasted.style.display = 'none'; this.dead = false; this.hp = 100; this.godT = this.t + 3; this.respawn?.();
@@ -268,14 +289,16 @@ export class Life {
   }
   // ---------------- provocation ----------------
   attackNpc(n, melee) {
-    const u = n.userData; if (u.dead) return; u.hp -= melee ? 1 : 2; sfx(melee ? 'thud' : 'shot');
-    const killed = u.hp <= 0; this.repHit(killed ? -25 : -10);
-    if (killed) { u.dead = true; ragdollStart(n, this.player.p.x, this.player.p.y, melee ? 0.6 : 1); this.MS.pop(u.role === 'civ' || u.role === 'vendor' ? 'YOU KILLED A SURVIVOR' : 'YOU KILLED A LANE WATCH GUARD', '#ff5040'); }
-    for (const m of this.npcs) { const w = m.userData; if (w.dead) continue; if (Math.hypot(w.x - u.x, w.y - u.y) < 28) { if (w.role === 'guard' || w.role === 'patrol') w.hostile = true; else w.fleeT = 18; } }
+    const u = n.userData; if (u.dead || u.essential) return; u.hp -= melee ? 1 : 2; sfx(melee ? 'thud' : 'shot'); const fac = u.faction || 'lanewatch';
+    const killed = u.hp <= 0; this.repHit(killed ? -25 : -10, fac);
+    if (killed) { u.dead = true; ragdollStart(n, this.player.p.x, this.player.p.y, melee ? 0.6 : 1); this.dropLoot?.(n); this.MS.pop(fac === 'clowns' ? 'KILLER CLOWN DOWN' : fac === 'marquee' ? 'YOU KILLED AN OMERTA MEMBER' : fac === 'midway' ? 'YOU KILLED A FURRY' : u.role === 'civ' || u.role === 'vendor' ? 'YOU KILLED A SURVIVOR' : 'YOU KILLED A LANE WATCH GUARD', '#ff5040'); }
+    for (const m of this.npcs) { const w = m.userData; if (w.dead || (w.faction || 'lanewatch') !== fac) continue; if (Math.hypot(w.x - u.x, w.y - u.y) < 28) { if (w.role === 'guard' || w.role === 'patrol') w.hostile = true; else w.fleeT = 18; } }
     if (!killed) { if (u.role === 'guard' || u.role === 'patrol') u.hostile = true; else u.fleeT = 18; }
   }
-  repHit(v) { const S = this.SV; S.rep.lanewatch = Math.max(-100, Math.min(100, (S.rep.lanewatch || 0) + v)); Save.save(S); this.MS.pop(`Lane Watch ${v} → ${S.rep.lanewatch} (${repTier(S.rep.lanewatch)})`, '#e8c040'); }
-  hostileOnSight() { return (this.SV.rep.lanewatch || 0) <= -25; }
+  repHit(v, fac = 'lanewatch') { if (fac === 'clowns') return; const S = this.SV, F = FACTIONS[fac] || FACTIONS.lanewatch; S.rep[fac] = Math.max(-100, Math.min(100, (S.rep[fac] || 0) + v)); Save.save(S); this.MS.pop(`${F.name} ${v} → ${S.rep[fac]} (${repTier(S.rep[fac])})`, F.color); }
+  // per faction: Killer Clowns always shoot on sight; everyone else once your standing with them drops to -25 (the Omerta then
+  // behaves like a raider crew hunting you)
+  hostileOnSight(fac = 'lanewatch') { if (fac === 'clowns') return true; return (this.SV.rep[fac] || 0) <= -25; }
   // ---------------- talk / trade ----------------
   nearestNpc(r = 2.6) { const P = this.player; let best = null, bd = r; for (const n of this.npcs) { const u = n.userData; if (u.dead || u.hostile || u.fleeT > 0) continue; const d = Math.hypot(u.x - P.p.x, u.y - P.p.y); if (d < bd) { bd = d; best = n; } } return best; }
   key(e) {
@@ -291,6 +314,7 @@ export class Life {
     if (this.hostileOnSight()) { this.MS.dlg.play([['guard', "We know what you did. Walk away while you still can."]]); return; }
     if (u.vendor?.tom) { this.MS.dlg.play([['tom', tomLine()]], () => { this.offer = u.vendor; this.offerT = this.t; }); return; }
     if (u.role === 'vendor') { this.MS.dlg.play(u.vendor.lines, () => { this.offer = u.vendor; this.offerT = this.t; }); return; }
+    if (u.line && (u.name || u.voice)) { const L = Array.isArray(u.line) ? u.line[Math.floor(Math.random() * u.line.length)] : u.line; this.MS.dlg.play([[u.voice || 'guild', L, u.name]]); return; }   // named NPCs (e.g. The Omerta)
     if (u.role === 'guard' || u.role === 'patrol') { this.MS.dlg.play([['guard', GUARD_LINES[Math.floor(Math.random() * GUARD_LINES.length)]]]); return; }
     const L = CIV_LINES[Math.floor(Math.random() * CIV_LINES.length)]; this.MS.dlg.play([[L[1], L[0]]]);
   }
@@ -328,8 +352,12 @@ export class Life {
       if (d > 110) { this.scene.remove(z); this.zombies.splice(i, 1); continue; }
       const nb = this.night(); let mx = 0, my = 0, sp = u.speed * (1 + 0.4 * nb); const aggro = u.aggro * (1 + 0.25 * nb);   // night: 1.4x speed, 1.25x aggro range
       const safe = tomAt(P.p.x, P.p.y);   // Tom Hortons sanctuary: the dead don't aggro on anyone inside it
+      // the dead hunt ALL humans: the player first, otherwise the nearest living NPC (any faction) — except inside Klaus Veen's club
+      if (!(d < aggro && !blocking && !this.dead && !safe) && !window.__CLUB) { u.preyT = (u.preyT || 0) - dt; if (u.preyT <= 0) { u.preyT = 0.8; u.prey = null; let bd = aggro * 0.85; for (const m of this.npcs) { const w = m.userData; if (w.dead || w.static || w.zombie || factionOf(w) === 'clowns' || w.zAbs != null) continue; const e = Math.hypot(w.x - u.x, w.y - u.y); if (e < bd) { bd = e; u.prey = m; } } }
+        const m = u.prey, w = m?.userData; if (w && !w.dead) { const ex = w.x - u.x, ey = w.y - u.y, e = Math.hypot(ex, ey) || 1; mx = ex / e; my = ey / e; u.biteN = (u.biteN || 0) - dt;
+          if (e < 1.15 && u.biteN <= 0) { u.biteN = 1.0; w.fleeT = 6; if (w.essential) {} else if ((w.hp = (w.hp ?? 3) - 1) <= 0) { w.dead = true; ragdollStart(m, u.x, u.y, 0.8); this.dropLoot?.(m); u.prey = null; } } } }
       if (d < aggro && !blocking && !this.dead && !safe) { mx = dx / d; my = dy / d; if (Math.random() < dt * 0.15) sfx('moan', Math.max(0.2, 1 - d / 20)); }
-      else { u.wt -= dt; if (u.wt <= 0) { u.wt = 3 + Math.random() * 5; const a = Math.random() * 6.28; u.wx = Math.cos(a); u.wy = Math.sin(a); } mx = u.wx; my = u.wy; sp *= 0.3; }
+      else if (!(mx || my)) { u.wt -= dt; if (u.wt <= 0) { u.wt = 3 + Math.random() * 5; const a = Math.random() * 6.28; u.wx = Math.cos(a); u.wy = Math.sin(a); } mx = u.wx; my = u.wy; sp *= 0.3; }
       const p = { x: u.x + mx * sp * dt, y: u.y + my * sp * dt }; this.col.resolve(p, 0.3, this.ground.at(p.x, p.y), 0.4);
       const th = tomAt(u.x, u.y);
       if (th) { u.x += (u.x - th.s.x) / (th.d || 1) * u.speed * dt; u.y += (u.y - th.s.y) / (th.d || 1) * u.speed * dt; mx = (u.x - th.s.x); my = (u.y - th.s.y); }   // shuffle back out
@@ -348,7 +376,7 @@ export class Life {
       const near = h.ag.length && Math.hypot(h.ag[0].x - P.p.x, h.ag[0].y - P.p.y) < 600; if (near) this.setHorde(h, t);
       const { d, z } = this.hordeDist(h, P.p.x, P.p.y), onIt = d < h.w / 2 + 0.5 && (z == null || Math.abs(P.z - z) < 4);
       if (onIt && !this.dead) { this.hurt(Math.ceil(70 * dt), ''); if (this.hp <= 0) {} if (Math.random() < dt * 3) sfx('moan', 1); }
-      else if (d < h.w / 2 + 25 && t > this.warnT) { this.warnT = t + 6; this.MS.pop('TURN BACK — the bridge is a wall of the dead', '#ff7040'); sfx('moan', 0.8); }
+      else if (d < h.w / 2 + 25 && t > this.warnT) { this.warnT = t + 6; this.MS.pop(h.msg || 'TURN BACK — the bridge is a wall of the dead', '#ff7040'); sfx('moan', 0.8); }
     }
     // survivors
     const hostileAll = this.hostileOnSight();
@@ -357,14 +385,22 @@ export class Life {
       const u = n.userData; if (u.dead) { if (u.deadT < 6) ragdollStep(n, dt, this.ground, this.col); continue; }
       const dx = P.p.x - u.x, dy = P.p.y - u.y, dp = Math.hypot(dx, dy); let mx = 0, my = 0, sp = 1.3, face = null;
       const armed = u.role === 'guard' || u.role === 'patrol';
-      if (armed && (u.hostile || (hostileAll && dp < 22)) && !this.dead) {
+      if (armed && (u.hostile || (this.hostileOnSight(u.faction || 'lanewatch') && dp < 22)) && !this.dead && !window.__NOGUN) {
         face = Math.atan2(dy, dx); if (dp > 12) { mx = dx / dp; my = dy / dp; sp = 2.6; }
-        u.shotT -= dt; if (u.shotT <= 0 && dp < 18) { u.shotT = 1.3 + Math.random() * 0.4; sfx('shot', 0.8); this.flash(n); if (Math.random() < (P.driving ? 0.2 : 0.4)) this.hurt(15, u.role === 'guard' ? 'Shot by a camp guard' : 'Shot by a patrol'); }
+        u.shotT -= dt; if (u.shotT <= 0 && dp < 18) { u.shotT = 1.3 + Math.random() * 0.4; sfx(u.laser ? 'laser' : 'shot', 0.8); this.flash(n, P.p.x, P.p.y, P.z + 1.2); if (Math.random() < (P.driving ? 0.2 : 0.4)) this.hurt(15, u.role === 'guard' ? 'Shot by a camp guard' : 'Shot by a patrol'); }
       } else if (u.fleeT > 0) { u.fleeT -= dt; if (dp < 30) { mx = -dx / dp; my = -dy / dp; sp = 3.2; } }
       else if (armed) {
         // patrols: walk the route; stop and shoot any ambient zombie within 20 m
-        let tz = null, td = 20; for (const z of this.zombies) { const w = z.userData; if (w.dead) continue; const dz = Math.hypot(w.x - u.x, w.y - u.y); if (dz < td) { td = dz; tz = z; } }
-        if (tz) { face = Math.atan2(tz.userData.y - u.y, tz.userData.x - u.x); u.shotT -= dt; if (u.shotT <= 0) { u.shotT = 1.0 + Math.random() * 0.6; sfx('shot', Math.max(0.15, 1 - Math.hypot(u.x - P.p.x, u.y - P.p.y) / 90)); this.flash(n); if (Math.random() < 0.7) this.killZombie(tz, 'patrol', u, 1); } }
+        // targets: the dead, plus any NPC of a faction this one is at war with (FACTION_WAR: Lane Watch vs Omerta + clowns, ...)
+        const myF = factionOf(u), zr = ZOMBIE_DEFENCE_ONLY.has(myF) ? 6 : 20;   // the Omerta only shoots the dead when they get close
+        let tz = null, td = zr, tn = null; for (const z of this.zombies) { const w = z.userData; if (w.dead) continue; const dz = Math.hypot(w.x - u.x, w.y - u.y); if (dz < td) { td = dz; tz = z; } }
+        const war = FACTION_WAR[myF], pw = PREY[myF] || {}; if (war && !window.__NOGUN) for (const m of this.npcs) { const w = m.userData; if (m === n || w.dead || w.essential) continue; const wf = factionOf(w);
+          if (!war.includes(wf) && w.hostileTo !== n && !(wf === 'clowns' && u.hostileTo === m)) continue; if (myF === 'marquee' && wf === 'clowns' && u.hostileTo !== m) continue;
+          const dn = Math.hypot(w.x - u.x, w.y - u.y) * (pw[wf] ?? 1); if (dn < Math.min(td, 24)) { td = dn; tn = m; tz = null; } }
+        const tgt = tz || tn;
+        if (tgt) { face = Math.atan2(tgt.userData.y - u.y, tgt.userData.x - u.x); u.shotT -= dt; if (u.shotT <= 0) { u.shotT = 1.0 + Math.random() * 0.6; sfx(u.laser ? 'laser' : 'shot', Math.max(0.15, 1 - Math.hypot(u.x - P.p.x, u.y - P.p.y) / 90)); this.flash(n, tgt.userData.x, tgt.userData.y, (tgt.userData.zAbs ?? this.ground.at(tgt.userData.x, tgt.userData.y)) + 1.1);
+          if (tz) { if (Math.random() < 0.7) this.killZombie(tz, 'patrol', u, 1); } else if (Math.random() < 0.45 && (tn.userData.hp = (tn.userData.hp ?? 3) - 1) <= 0) { tn.userData.dead = true; ragdollStart(tn, u.x, u.y, 1); this.dropLoot?.(tn);
+            if (myF === 'marquee' && Math.hypot(u.x - P.p.x, u.y - P.p.y) < 30) this.MS.pop(TERROR[Math.floor(Math.random() * TERROR.length)], '#7aa0d8'); } else { tn.userData.hostileTo = n; if (factionOf(tn.userData) === 'civ') tn.userData.fleeT = 8; } } }
         else if (u.path) { const w = u.path[u.pi], ex = w[0] - u.x, ey = w[1] - u.y, de = Math.hypot(ex, ey); if (de < 1.5) { u.pi += u.dir; if (u.pi >= u.path.length || u.pi < 0) { u.dir *= -1; u.pi += 2 * u.dir; } } else { mx = ex / de; my = ey / de; sp = 1.25; } }
         else if (dp < 6) face = Math.atan2(dy, dx);
       } else if (u.wander) {
@@ -375,17 +411,22 @@ export class Life {
       if (mx || my) { const p = { x: u.x + mx * sp * dt, y: u.y + my * sp * dt }; this.col.resolve(p, 0.3, this.ground.at(p.x, p.y), 0.4); u.x = p.x; u.y = p.y; face = Math.atan2(my, mx); u.ph += dt * sp * 4; u.legL.rotation.z = Math.sin(u.ph) * 0.5; u.legR.rotation.z = -Math.sin(u.ph) * 0.5; }
       else { u.legL.rotation.z *= 0.8; u.legR.rotation.z *= 0.8; if (u.idle) { u.armL.rotation.z = -0.9 + Math.sin(t * 2 + u.ph) * 0.1; } }
       if (face != null) { let d = face - n.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); n.rotation.y += d * Math.min(1, dt * 6); }
-      n.position.copy(V(u.x, u.y, u.zAbs ?? this.ground.at(u.x, u.y))); u.head.rotation.y = Math.sin(t * 0.6 + u.ph) * 0.3;
+      n.position.copy(V(u.x, u.y, u.zFn ? u.zFn(u.x, u.y) : (u.zAbs ?? this.ground.at(u.x, u.y)))); u.head.rotation.y = Math.sin(t * 0.6 + u.ph) * 0.3;
       if (dp < 2.6 && !u.hostile && !u.fleeT && !hostileAll) talkable = n;
     }
     if (this.offer && (t - this.offerT > 12 || !talkable || talkable.userData.vendor !== this.offer)) this.offer = null;
     const S = this.SV;
     this.prompt.style.display = (talkable || this.offer) && !blocking && !P.driving ? 'block' : 'none';
-    this.prompt.innerHTML = this.offer?.menu ? `TOM HORTONS — ${this.offer.menu.map((m, i) => `${i + 1} ${m.item} ($${m.price})`).join(' · ')}` : this.offer ? `B — buy ${this.offer.item} ($${this.offer.price})` : talkable ? `T — talk${talkable.userData.role === 'vendor' ? ' / trade' : ''}` : '';
+    this.prompt.innerHTML = this.offer?.menu ? `TOM HORTONS — ${this.offer.menu.map((m, i) => `${i + 1} ${m.item} ($${m.price})`).join(' · ')}` : this.offer ? `B — buy ${this.offer.item} ($${this.offer.price})` : talkable ? `T — talk${talkable.userData.name ? ' to ' + talkable.userData.name : ''}${talkable.userData.role === 'vendor' ? ' / trade' : ''}` : '';
     const heals = VENDORS.filter(v => v.heal > 0).reduce((a, v) => a + (S.inv[v.item] || 0), 0);
     this.ui.innerHTML = heals ? `<div class="lz">H heal (${heals})</div>` : '';   // health/armor/money live in the GTA HUD (gtahud.js)
   }
-  flash(n) { const g = n.userData.gun; if (!g) return; g.material = M(0xffe080); setTimeout(() => g.material = M(0x1a1612), 70); }
+  // The Omerta lasers: a hot red beam from the muzzle to the target for a few frames (the rest fire a muzzle flash)
+  flash(n, tx, ty, tz) { const u = n.userData;
+    if (u.laser && tx != null) { const a = new THREE.Vector3(); (u.gun || n).getWorldPosition(a); if (!u.gun) a.y += 1.4; const b = V(tx, ty, tz ?? this.ground.at(tx, ty) + 1.1), d = b.clone().sub(a), L = d.length();
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, L, 4, 1, true).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff2030, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+      m.position.copy(a).addScaledVector(d, 0.5); m.lookAt(b); this.scene.add(m); setTimeout(() => { this.scene.remove(m); m.geometry.dispose(); }, 90); }
+    const g = u.gun; if (!g) return; g.material = M(0xffe080); setTimeout(() => g.material = M(0x1a1612), 70); }
 }
 const zoneLabel = (z) => z === 'camp' ? 'LANE WATCH CAMP' : z === 'sparse' ? 'BUENA VISTA · patrolled' : 'DEAD ZONE';
 function mergeGeos(list) {

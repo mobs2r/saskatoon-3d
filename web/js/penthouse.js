@@ -22,6 +22,10 @@ function canvasTex(w, h, draw, repeat = true) {
 const TX = {};
 function makeTextures() {
   const noise = (g, w, h, n, a) => { for (let i = 0; i < n; i++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '0,0,0' : '255,255,255'},${a})`; g.fillRect(Math.random() * w, Math.random() * h, 2, 1); } };
+  // grey ledgestone: thin stacked slabs of mixed greys with dark mortarless gaps (1.2 m tile)
+  TX.ledge = canvasTex(256, 256, (g, w) => { g.fillStyle = '#2a2a2a'; g.fillRect(0, 0, w, w); let y = 0; while (y < w) { const h = 6 + Math.random() * 14 | 0; let x = -Math.random() * 40;
+      while (x < w) { const L = 24 + Math.random() * 70, v = 92 + Math.random() * 70 | 0, t = Math.random() < 0.25 ? 10 : 0; g.fillStyle = `rgb(${v + t},${v + t / 2},${v - 4})`; g.fillRect(x + 1, y + 1, L - 2, h - 2);
+        g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect(x + 1, y + 1, L - 2, 1); g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(x + 1, y + h - 2, L - 2, 1); x += L; } y += h; } noise(g, w, w, 2500, 0.08); });
   // grey wood-look plank tile (photo), 60x30 cm, brushed grain
   TX.tile = canvasTex(256, 256, (g, w) => { g.fillStyle = '#b9b8b3'; g.fillRect(0, 0, w, w); for (let r = 0; r < 4; r++) { const off = (r % 2) * 128; for (let c = -1; c < 2; c++) { const v = 176 + Math.random() * 14 | 0; g.fillStyle = `rgb(${v},${v - 1},${v - 5})`; g.fillRect(off + c * 256 + 1, r * 64 + 1, 254, 62); } } for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(120,118,112,${Math.random() * 0.12})`; g.fillRect(Math.random() * w, Math.random() * w, 20 + Math.random() * 60, 1); } g.fillStyle = 'rgba(110,108,104,0.5)'; for (let r = 0; r <= 4; r++) g.fillRect(0, r * 64, w, 1); });
   // 2x2 ft acoustic ceiling tile with T-bar edge
@@ -310,8 +314,16 @@ export async function buildPenthouse(S, ground, T, col, scene) {
       wallT([[-508.3, 299.4], [-508.3, 307.8], [-495.5, 307.8], [-495.5, 305.8]], 0.7, 0.8, true);
       wallT([[-506.0, 306.8], [-496.6, 306.8]], 0.45, 0.55, true);
       const rk = rock.build(); if (rk) ent.add(new THREE.Mesh(rk, psxMaterial({ map: T.gravel || TX.conc, tint: 0x9a968c }))); }
-    // low concrete wing walls each side of the recessed entry
-    for (const wx of [ENT.x0 + 0.15, ENT.x1 + 0.45]) { white.box(wx, fl + 0.3, -(ENT.y + 1.6), 0.3, 0.6, 3.1); white.box(wx, fl + 0.62, -(ENT.y + 1.6), 0.38, 0.05, 3.12); col.addSeg([wx, ENT.y + 0.1], [wx, ENT.y + 3.1], { zTop: fl + 0.64, kind: 'ledge' }); }
+    // grey stacked-stone (ledgestone) wing walls, one each side of the recessed entry, with a precast cap; SOLID (full box collider,
+    // can't be walked or skated through, only climbed/ollied onto at 1 m)
+    { const stone = new Geo(), cap = new Geo();
+      for (const [wx, dir] of [[ENT.x0 + 0.25, -1], [ENT.x1 + 0.3, 1]]) { const y0 = ENT.y + 0.05, y1 = ENT.y + 3.2, cy = (y0 + y1) / 2, L = y1 - y0, H = 1.0, Tk = 0.45;
+        stone.box(wx, fl + H / 2 - 0.1, -cy, Tk, H + 0.2, L); cap.box(wx, fl + H + 0.04, -cy, Tk + 0.1, 0.08, L + 0.1);
+        col.addBox(wx, cy, Tk, L, 0, { zTop: fl + H + 0.08, kind: 'wall' }); col.addPlatform(boxPlatform(wx, cy, Tk, L, 0, fl + H + 0.08)); }
+      const sg = stone.build(); if (sg) { const pos = sg.attributes.position, nrm = sg.attributes.normal, uv = new Float32Array(pos.count * 2);
+          for (let i = 0; i < pos.count; i++) { const ax = Math.abs(nrm.getX(i)) > 0.5; uv[i * 2] = (ax ? pos.getZ(i) : pos.getX(i)) / 1.2; uv[i * 2 + 1] = pos.getY(i) / 1.2; }
+          sg.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); ent.add(new THREE.Mesh(sg, psxMaterial({ map: TX.ledge }))); }
+      const cg = cap.build(); if (cg) ent.add(new THREE.Mesh(cg, psxMaterial({ map: TX.conc, tint: 0xbdbcb6 }))); }
     // small galvanized handrail along the curb-end of the walk + blue 'P' parking sign post
     { const xr = SITE.cx + 0.95; pipe.beam(V(xr, SITE.sw1 + 0.2, G(xr, SITE.sw1 + 0.2) + 0.85), V(xr, SITE.curb - 0.3, G(xr, SITE.curb - 0.3) + 0.85), 0.028); for (const y of [SITE.sw1 + 0.2, SITE.curb - 0.3]) pipe.beam(V(xr, y, G(xr, y)), V(xr, y, G(xr, y) + 0.85), 0.024); }
     { const px = SITE.bR[0] + 1.6, py = 312.6, pz = G(px, py); lampG.beam(V(px, py, pz), V(px, py, pz + 2.1), 0.035); const sg = new THREE.Mesh(new THREE.PlaneGeometry(0.45, 0.6), psxMaterial({ map: TX.lot, side: THREE.DoubleSide })); sg.position.copy(V(px, py + 0.045, pz + 1.85)); ent.add(sg); col.addCircle(px, py, 0.06, { kind: 'pole' }); }

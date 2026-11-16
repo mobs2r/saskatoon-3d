@@ -20,7 +20,7 @@ export class Input {
     addEventListener('mousemove', e => {
       if (!this.locked) return;
       if (this.rmb && this.flickMode) { const c = clampLen(this.flick.x + e.movementX * 0.012, this.flick.y + e.movementY * 0.012); this.flick.x = c.x; this.flick.y = c.y; this.flick.src = 'mouse'; this.flickT = performance.now(); }
-      else { this.look.x += e.movementX; this.look.y += e.movementY; this.lookT = performance.now(); }
+      else { const o = window.__OPTS || {}, k = o.sens || 1; this.look.x += e.movementX * k; this.look.y += e.movementY * k * (o.invY ? -1 : 1); this.lookT = performance.now(); }
     });
     document.addEventListener('pointerlockchange', () => { this.locked = document.pointerLockElement === canvas; if (!this.locked) this.onUnlock?.(); });
     addEventListener('gamepadconnected', e => { this.padIndex = e.gamepad.index; this.onPad?.(e.gamepad.id); });
@@ -34,9 +34,9 @@ export class Input {
     if (gp) {
       const dz = v => !Number.isFinite(v) || Math.abs(v) < 0.15 ? 0 : v,   // odd HID devices report missing/NaN axes: treat as centred
         b = i => !!gp.buttons[i]?.pressed, tr = i => gp.buttons[i]?.value || 0;
-      this.pad = { lx: dz(gp.axes[0]), ly: dz(gp.axes[1]), rx: dz(gp.axes[2]), ry: dz(gp.axes[3]), a: b(0), b: b(1), x: b(2), y: b(3), lt: tr(6), rt: tr(7), start: b(9), back: b(8), lb: b(4), rb: b(5), l3: b(10) };
+      this.pad = { lx: dz(gp.axes[0]), ly: dz(gp.axes[1]), rx: dz(gp.axes[2]), ry: dz(gp.axes[3]), a: b(0), b: b(1), x: b(2), y: b(3), lt: tr(6), rt: tr(7), start: b(9), back: b(8), dl: b(14), dr: b(15), dd: b(13), lb: b(4), rb: b(5), l3: b(10) };
       const p = this.pad, pv = this.padPrev;
-      for (const k of ['a', 'b', 'x', 'y', 'start', 'back', 'lb', 'rb']) { if (p[k] && !pv[k]) this.edges.push({ a: 'pad_' + k }); if (!p[k] && pv[k]) this.edges.push({ a: 'padup_' + k }); }
+      for (const k of ['a', 'b', 'x', 'y', 'start', 'back', 'lb', 'rb', 'dl', 'dr', 'dd']) { if (p[k] && !pv[k]) this.edges.push({ a: 'pad_' + k }); if (!p[k] && pv[k]) this.edges.push({ a: 'padup_' + k }); }
       this.padPrev = { ...p };
       if (this.flickMode) { this.flick.x = p.rx; this.flick.y = p.ry; this.flick.src = 'pad'; }
       else { this.look.x += p.rx * 900 * dt; this.look.y += p.ry * 600 * dt; if (p.rx || p.ry) this.lookT = performance.now(); }

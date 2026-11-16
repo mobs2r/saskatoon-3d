@@ -129,7 +129,7 @@ export function updateRigs(dt, cam) {
     else if (r.spd > 2.6 && r.kind !== 'zombie') play(r, 'Jog_Fwd_Loop');
     else if (r.spd > 0.25) { play(r, 'Walk_Loop'); if (r.cur) r.cur.timeScale = r.kind === 'zombie' ? r.gait * Math.min(1.6, 0.6 + r.spd * 0.5) : Math.min(1.4, 0.5 + r.spd * 0.45); }
     else play(r, 'Idle_Loop');
-    if (d > 80 && r.posed) continue;                      // frozen far away (still holds its last pose)
+    if (d > 80 && r.posed && !u.alwaysAnim) continue;                      // frozen far away (still holds its last pose)
     r.frame++; const every = d < 35 ? 1 : 3; if (r.frame % every) continue;
     r.mixer.update(dt * every);
     if (r.kind === 'zombie') zombiePose(r, u.dead ? Math.max(0, 1 - (u.deadT || 0) * 3) : 1);
@@ -150,4 +150,13 @@ export function bakeZombie() {
   g.setIndex(sm.geometry.index); g.computeVertexNormals();
   const e = z.userData.eyeLocal[1].clone().applyMatrix4(z.userData.head.matrixWorld); g.userData.eye = [e.x, e.y, Math.abs(e.z)];
   return g;
+}
+// attach a prop to a rigged person's bone, positioned in bind-pose model space (metres, y up, +z = facing). Used for faction
+// costumes (Omerta masks/corsets/fedoras, Lane Watch helmets) and the player's wardrobe.
+export function boneProp(g, boneName, geo, m, p, rot) {
+  const r = g.userData.rig; if (!r) return null; const bone = r.bones[boneName] || r.bones.Head, model = r.model;
+  const mesh = new THREE.Mesh(geo, m); mesh.position.copy(boneLocal(bone, model, p));
+  const bm = new THREE.Matrix4().multiplyMatrices(new THREE.Matrix4().copy(model.matrixWorld).invert(), bone.matrixWorld); mesh.quaternion.setFromRotationMatrix(bm).invert();
+  if (rot) mesh.quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(...rot)));
+  bone.add(mesh); mesh.frustumCulled = false; mesh.userData.npc = g; return mesh;
 }

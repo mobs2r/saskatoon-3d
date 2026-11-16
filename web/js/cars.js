@@ -5,7 +5,10 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { psxMaterial, PSX } from './psx.js';
 import { V, boxPlatform } from './world.js';
 const PAINT = { silver: 0xa4a8ac, white: 0xe8e8e2, maroon: 0x6a1418, darkgreen: 0x1e3c2a, navy: 0x1a2440, black: 0x1a1a1c, champagne: 0xb8a888, red: 0x9a1c18 };
-const DIM = { silverado: [5.62, 2.0, 1.88], f150: [5.54, 2.0, 1.92], sunfire: [4.62, 1.73, 1.33], civic: [4.45, 1.7, 1.44], caravan: [5.1, 1.95, 1.75], crownvic: [5.38, 1.98, 1.46], sps_cvpi: [5.38, 1.98, 1.65] };
+// merged solid core (lower body + cab) so parked cars aren't hollow
+function coreGeo([L, W, H]) { return mergeGeometries([new THREE.BoxGeometry(L * 0.9, H * 0.36, W * 0.86).translate(0, H * 0.33, 0), new THREE.BoxGeometry(L * 0.42, H * 0.3, W * 0.78).translate(-L * 0.04, H * 0.66, 0)]); }
+function coreMesh(d) { return new THREE.Mesh(coreGeo(d), psxMaterial({ tint: 0x161618 })); }
+const DIM = { bus: [12.2, 2.59, 3.2], silverado: [5.62, 2.0, 1.88], f150: [5.54, 2.0, 1.92], sunfire: [4.62, 1.73, 1.33], civic: [4.45, 1.7, 1.44], caravan: [5.1, 1.95, 1.75], crownvic: [5.38, 1.98, 1.46], sps_cvpi: [5.38, 1.98, 1.65] };
 function flashMat(red) {
   return new THREE.ShaderMaterial({ uniforms: { uTime: PSX.uniforms.uTime }, vertexShader: 'void main(){ gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
     fragmentShader: `uniform float uTime; void main(){ float t = fract(uTime * 1.6 + ${red ? '0.0' : '0.5'}); float on = (t < 0.1 || (t > 0.2 && t < 0.3)) ? 1.0 : 0.06;
@@ -21,7 +24,7 @@ export async function buildCars(ground, colliders, extra = []) {
   if (/shot=lineup/.test(location.search)) data.cars = ['silverado', 'f150', 'sunfire', 'civic', 'caravan', 'crownvic', 'sps_cvpi'].map((m, i) => ({ m, x: -470 + i * 3.2, y: 200, a: 75, c: ['silver', 'maroon', 'red', 'navy', 'darkgreen', 'champagne', 'white'][i], lights: m === 'sps_cvpi' }));
   const loader = new GLTFLoader(), protos = {};
   for (const m of [...new Set(data.cars.map(c => c.m))]) {
-    const gl = await loader.loadAsync(`models/cars/${m}.glb`); gl.scene.updateMatrixWorld(true); const parts = {};
+    const gl = await loader.loadAsync(`models/${new URLSearchParams(location.search).get('carsdir') || 'cars'}/${m}.glb`); gl.scene.updateMatrixWorld(true); const parts = {};
     gl.scene.traverse(o => { if (!o.isMesh) return; const k = /^paint/.test(o.name) ? 'paint' : /^lb_red/.test(o.name) ? 'red' : /^lb_blue/.test(o.name) ? 'blue' : 'detail';
       const g = o.geometry.clone().applyMatrix4(o.matrixWorld); for (const a of Object.keys(g.attributes)) if (!['position', 'normal', 'color'].includes(a)) g.deleteAttribute(a);
       if (g.attributes.color && g.attributes.color.itemSize === 4) { const s = g.attributes.color, c3 = new Float32Array(s.count * 3); for (let i = 0; i < s.count; i++) { c3[i * 3] = s.getX(i); c3[i * 3 + 1] = s.getY(i); c3[i * 3 + 2] = s.getZ(i); } g.setAttribute('color', new THREE.BufferAttribute(c3, 3)); }
@@ -30,18 +33,20 @@ export async function buildCars(ground, colliders, extra = []) {
     protos[m] = Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, mergeGeometries(v)]));
   }
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(0, 0, 0, 'YXZ'), sprites = [];
+  const parked = []; grp.userData.parked = parked; grp.userData.PAINT = PAINT; grp.userData.protos = protos; grp.userData.DIM = DIM;
   const byModel = {}; for (const c of data.cars) if (!c.drive) (byModel[c.m] ||= []).push(c);
   // drivable cars: own (non-instanced) meshes so vehicle.js can move them; colliders are managed there too
   grp.userData.drivable = data.cars.filter(c => c.drive && c.m !== 'sps_cvpi').map(c => {
     const P = protos[c.m], g = new THREE.Group(), pm = psxMaterial({ vertexColors: true });
-    if (P.paint) { const m = new THREE.Mesh(P.paint, pm); m.material = psxMaterial({ vertexColors: true, tint: PAINT[c.c] ?? 0xcccccc }); g.add(m); }
-    if (P.detail) g.add(new THREE.Mesh(P.detail, psxMaterial({ vertexColors: true })));
+    if (P.paint) { const m = new THREE.Mesh(P.paint, pm); m.material = psxMaterial({ vertexColors: true, side: THREE.DoubleSide, tint: PAINT[c.c] ?? 0xcccccc }); g.add(m); }
+    if (P.detail) g.add(new THREE.Mesh(P.detail, psxMaterial({ vertexColors: true, side: THREE.DoubleSide })));
+    g.add(coreMesh(DIM[c.m]));
     g.traverse(o => o.frustumCulled = false); grp.add(g); return { c, g, dim: DIM[c.m] };
   });
   for (const [m, list] of Object.entries(byModel)) {
     const P = protos[m], [L, W] = DIM[m];
     const mk = (geo, mat, n) => { const im = new THREE.InstancedMesh(geo, mat, n); im.frustumCulled = false; grp.add(im); return im; };
-    const ip = P.paint && mk(P.paint, psxMaterial({ vertexColors: true }), list.length), id = P.detail && mk(P.detail, psxMaterial({ vertexColors: true }), list.length);
+    const ic = mk(coreGeo(DIM[m]), psxMaterial({ tint: 0x161618 }), list.length), ip = P.paint && mk(P.paint, psxMaterial({ vertexColors: true, side: THREE.DoubleSide }), list.length), id = P.detail && mk(P.detail, psxMaterial({ side: THREE.DoubleSide, vertexColors: true }), list.length);
     const lit = list.filter(c => c.lights);
     const ir = P.red && lit.length && mk(P.red, flashMat(true), lit.length), ib = P.blue && lit.length && mk(P.blue, flashMat(false), lit.length);
     let li = 0;
@@ -53,14 +58,17 @@ export async function buildCars(ground, colliders, extra = []) {
       const zl = (ground.at(c.x - sa * tw, c.y + ca * tw)), zrt = ground.at(c.x + sa * tw, c.y - ca * tw), z = (zf + zr) / 2 - 0.02;
       if (c.z != null) e.set(0, a, 0); else e.set(Math.atan2(zl - zrt, 2 * tw), a, Math.atan2(zf - zr, 2 * wb)); q.setFromEuler(e);   // c.z: seat flat on a paved slab (carports)
       m4.compose(V(c.x, c.y, c.z ?? z), q, new THREE.Vector3(1, 1, 1));
-      ip && (ip.setMatrixAt(i, m4), ip.setColorAt(i, new THREE.Color(PAINT[c.c] ?? 0xcccccc))); id && id.setMatrixAt(i, m4);
+      ip && (ip.setMatrixAt(i, m4), ip.setColorAt(i, new THREE.Color(PAINT[c.c] ?? 0xcccccc))); id && id.setMatrixAt(i, m4); ic.setMatrixAt(i, m4);
       if (c.lights) { ir && ir.setMatrixAt(li, m4); ib && ib.setMatrixAt(li, m4); li++;
         for (const [side, col] of [[0.42, 'rgba(255,30,20,1)'], [-0.42, 'rgba(40,90,255,1)']]) { const s = new THREE.Sprite(glowSprite(col)); s.position.copy(V(c.x - sa * side - ca * 0.1, c.y + ca * side - sa * 0.1, z + 1.62)); s.scale.set(1.8, 1.8, 1); s.userData.red = side > 0; grp.add(s); sprites.push(s);
           // coloured wash on the road around the car (additive disc draped flat), alternating with the bar
           const d = new THREE.Mesh(new THREE.CircleGeometry(5.5, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: glowSprite(col).map, color: 0xffffff, blending: THREE.AdditiveBlending, fog: false, transparent: true, depthWrite: false, opacity: 0.0, fog: false }));
           d.position.copy(V(c.x - sa * side * 2.5, c.y + ca * side * 2.5, ground.at(c.x, c.y) + 0.2)); d.userData.red = side > 0; d.userData.disc = true; grp.add(d); sprites.push(d); } }
-      colliders.addBox(c.x, c.y, L - 0.2, W - 0.1, a, { zTop: z + DIM[m][2] - 0.05, kind: 'car' });
-      colliders.addPlatform(boxPlatform(c.x, c.y, L - 0.6, W - 0.3, a, z + DIM[m][2] - 0.05));
+      const items = [], oadd = colliders._add; colliders._add = function (it, ...r) { if (!r[4]) items.push(it); return oadd.call(this, it, ...r); };
+      colliders.addBox(c.x, c.y, L - 0.2, W - 0.1, a, { zTop: (c.z ?? z) + DIM[m][2] - 0.05, kind: 'car', zBot: c.z != null ? c.z - 1.5 : undefined });
+      const plat = boxPlatform(c.x, c.y, L - 0.6, W - 0.3, a, (c.z ?? z) + DIM[m][2] - 0.05); colliders._add = oadd; colliders.addPlatform(plat);
+      // every intact car is drivable (user): vehicle.js swaps this instance for a free mesh when the player gets in
+      if (!c.lights && m !== 'sps_cvpi' && !c.wreck) parked.push({ c, i, ip, id, ic, items, plat, dim: DIM[m], proto: P });
     });
   }
   // Whelen-style double-flash: red half fires twice, then blue half twice (never both at once)

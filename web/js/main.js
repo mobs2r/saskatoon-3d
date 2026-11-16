@@ -7,7 +7,7 @@ import { makeDay } from './daynight.js';
 import { makeGtaHud } from './gtahud.js';
 import { carveTunnel, buildTunnel, tunnelRails, TUNNEL_REPLACES } from './tunnel.js';
 import { buildTomHortons, TOM_REPLACES } from './tomhortons.js';
-import { buildMilitary, militaryRails } from './military.js';
+import { buildMilitary, militaryRails, militaryCars, bridgeFns } from './military.js';
 import { buildClutter } from './clutter.js';
 import { cleanFences } from './fencefix.js';
 import { tomAt } from './tomhortons.js';
@@ -22,8 +22,20 @@ import { buildCars } from './cars.js';
 import { Missions } from './missions.js';
 import { buildUnderpass } from './underpass.js';
 import { buildBroadway, broadwayPrep } from './broadway.js';
+import { buildChurches, buildBwSite } from './bw2009x.js';
 import { Life, makePerson } from './life.js';
-import { Vehicle } from './vehicle.js';
+import { VehicleManager, tickSmoke } from './vehicle.js';
+import { Traffic } from './traffic.js';
+import { buildEdges } from './edges.js';
+import { buildVictoria } from './victoria.js';
+import { Interiors } from './interiors.js';
+import { buildMarquee } from './marquee.js';
+import { buildBuenaVista } from './bv.js';
+import { buildBwNorth, NORTH_SKIP } from './bwnorth.js';
+import { buildRotary } from './rotary.js';
+import { buildClowns } from './clowns.js';
+import { buildRadio } from './radio.js';
+import { buildTitle } from './title.js';
 import { Easter } from './easter.js';
 import { makeCapture } from './replay.js';
 import { buildPenthouse, penthousePad, PENTHOUSE_ID } from './penthouse.js';
@@ -116,9 +128,11 @@ async function main() {
   const [xb0, yb0, xb1, yb1] = S.play.bounds;
   const playBox = (x, y) => x > xb0 - 30 && x < xb1 + 30 && y > yb0 - 30 && y < yb1 + 30;
   const col = new Colliders(8);
-  for (const r of S.play.walls) col.addRing(r, r.length > 2);
+  // no invisible walls (user): the outer play ring is replaced by the river (lethal ice), the quarantine fence and wreck pileups
+  // (edges.js). The small inner rings are the freeway jersey runs, which are drawn.
+  for (const r of S.play.walls.slice(1)) col.addRing(r, r.length > 2);
   try { broadwayPrep(S); } catch (e) { console.warn('broadwayPrep', e); }
-  const B = buildBuildings(S, ground, T, col, playBox, new Set([PENTHOUSE_ID])); scene.add(B.group);
+  const B = buildBuildings(S, ground, T, col, playBox, new Set([PENTHOUSE_ID, ...NORTH_SKIP])); scene.add(B.group);
   scene.add(buildRoads(S, ground, T));
   yardTextures(T); scene.add(buildYards(S, ground, T, col, playBox));
   scene.add(buildBridges(S, ground, T, col));
@@ -161,9 +175,11 @@ async function main() {
   { const g = []; for (const [x, y, a, sx, sy] of S.plinths) { const z = ground.at(x, y); g.push(new THREE.BoxGeometry(sx, 0.55, sy).rotateY(a * Math.PI / 180).translate(x, z + 0.22, -y)); }
     if (g.length) { const m = new THREE.Mesh(mergeGeometries(g), psxMaterial({ map: T.bridge_concrete })); m.frustumCulled = false; scene.add(m); } }
   let BWY = null; try { BWY = buildBroadway({ S, ground, T, col }); scene.add(BWY.group); } catch (e) { console.warn('broadway', e); }
+  try { const BWN = buildBwNorth({ S, ground, col, scene }); window.__BWN = BWN.counts; } catch (e) { console.warn('bwnorth', e); }
+  try { scene.add(buildChurches({ S, ground, col })); scene.add(buildBwSite({ S, ground, col })); } catch (e) { console.warn('bw2009 churches/site', e); }
   try { scene.add(buildUnderpass(ground, T, col, Geo)); } catch (e) { console.warn('underpass', e); }
   // 2007 parked cars (original models) — the old CC0 car set is removed
-  let CARS = null; try { CARS = await buildCars(ground, col, [...(PH?.cars || []), ...PELICAN_CARS, ...(BWY?.cars || [])]); scene.add(CARS); } catch (e) { console.warn('cars', e); }
+  let CARS = null; try { CARS = await buildCars(ground, col, [...(PH?.cars || []), ...PELICAN_CARS, ...(BWY?.cars || []), ...militaryCars(S), { m: 'silverado', x: -189.2, y: 683.6, z: 13.52, a: 114, c: 'maroon', wreck: true } /* Ron's pickup at the Traffic Bridge break (LW2) */]); scene.add(CARS); } catch (e) { console.warn('cars', e); }
   scene.add(buildProps(S, ground, T, col, null));
 
   // light drifting flurries (PS2-style soft round flakes, camera-relative box, wind drift) — hidden indoors and in the tunnel
@@ -226,7 +242,7 @@ async function main() {
   // ---------- input: GTA on foot, Skate on the board (keyboard+mouse w/ pointer lock, or gamepad) ----------
   const input = new Input(renderer.domElement); const flick = new Flick();
   const ui = { paused: false, tab: false, page: 'main' };
-  const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyE', 'KeyC', 'KeyQ', 'KeyJ', 'KeyK', 'KeyL', 'KeyU', 'KeyI', 'ShiftLeft', 'ShiftRight']);
+  const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyE', 'KeyC', 'KeyQ', 'KeyJ', 'KeyK', 'KeyL', 'KeyU', 'KeyI', 'KeyR', 'Digit1', 'Digit2', 'ShiftLeft', 'ShiftRight']);
   addEventListener('keydown', e => {
     if (e.repeat) return;
     if (window.__GH?.open && (e.code === 'Escape' || e.code === 'KeyM')) { window.__GH.toggle(false); if (!SHOT) renderer.domElement.requestPointerLock?.(); return; }
@@ -258,6 +274,8 @@ async function main() {
       if (b === 'back') { ui.tab = kind === 'pad'; continue; }
       if (ui.paused) continue;
       if (PH?.state.inside && ed.on && kind === 'pad') { if (b === 'a') PH.commit(); else if (b === 'b') PH.remove(player.p.x, player.p.y); else if (b === 'lb') cycle(-1); else if (b === 'rb') cycle(1); else if (b === 'x') PH.rotate(Math.PI / 4); else if (b === 'y') toggleEd(); continue; }
+      if (kind === 'pad' && (b === 'dd' || (b === 'y' && VEH?.driving))) { VEH?.toggle(); continue; }   // D-pad down (or Y while driving): get in / out of a car   // D-pad down: get in / out of a car
+      if (b === 'dl' || b === 'dr') { if (kind === 'pad' && !player.driving) player.selectSlot(b === 'dl' ? 'primary' : 'secondary'); continue; }
       if (b === 'lb' || b === 'rb') { if (kind === 'pad') player.grab(true, b === 'lb' ? 'Melon' : 'Indy'); else player.grab(false); continue; }
       const code = PADMAP[b]; if (!code) continue;
       if (kind === 'pad') player.keyDown(code); else player.keyUp(code);
@@ -275,7 +293,17 @@ async function main() {
     if (m[e.code]) { m[e.code](); return true; } return false;
   }
   renderer.domElement.addEventListener('mousedown', e => { if (ed.on && e.button === 0 && input.locked) PH.commit(); });
-  addEventListener('wheel', e => { if (ed.on) { cycle(e.deltaY > 0 ? 1 : -1); return; } cam.dist = Math.max(2.2, Math.min(9, cam.dist * (e.deltaY > 0 ? 1.1 : 0.9))); });
+  // mouse wheel: cycles primary/secondary (room editor: cycles items; Shift+wheel zooms the camera)
+  let wheelT = 0;
+  addEventListener('wheel', e => { if (ed.on) { cycle(e.deltaY > 0 ? 1 : -1); return; }
+    if (e.shiftKey) { cam.dist = Math.max(2.2, Math.min(9, cam.dist * (e.deltaY > 0 ? 1.1 : 0.9))); return; }
+    if (ui.paused || player.driving || !e.deltaY) return; const t = performance.now(); if (t - wheelT < 180) return; wheelT = t; player.swapSlots(); });
+  // slot switch HUD flash: icon + item name, centre-right, fades after ~1.2 s
+  { const fl = document.createElement('div'); fl.id = 'slotflash'; fl.style.cssText = 'position:fixed;right:4.5%;top:22%;display:flex;align-items:center;gap:10px;font-family:Questrial,Arial;font-size:20px;color:#fff;text-shadow:0 0 3px #000,1px 1px 2px #000;opacity:0;transition:opacity .25s;pointer-events:none;z-index:30;background:rgba(0,0,0,.35);padding:6px 12px 6px 8px;border-radius:4px';
+    fl.innerHTML = '<img style="width:42px;height:42px;filter:drop-shadow(0 0 2px #000)"><div><small style="display:block;font-size:12px;letter-spacing:2px;color:#cfe8a0"></small><b></b></div>'; document.body.appendChild(fl); let to = 0;
+    window.__slotFlash = (P) => { const it = P.loadout[P.activeSlot]; const w = it ? (/skate/i.test(it) ? { icon: 'skateboard' } : (window.__weaponOf?.(it) || { icon: 'pistol-gun' })) : null;
+      fl.querySelector('img').src = `icons/${w ? w.icon : 'skateboard'}.svg`; fl.querySelector('img').style.opacity = it ? 1 : 0.3; fl.querySelector('small').textContent = P.activeSlot.toUpperCase(); fl.querySelector('b').textContent = it || 'empty';
+      fl.style.opacity = 1; clearTimeout(to); to = setTimeout(() => fl.style.opacity = 0, 1200); }; }
 
   // ---------- camera rig ----------
   // on foot: GTA follow cam — mouse/right stick orbit, recentres behind you once you move and stop looking.
@@ -293,7 +321,7 @@ async function main() {
     if (skate) {
       cam.off -= L.x * 0.0035; cam.pitch = Math.max(-0.15, Math.min(1.0, cam.pitch + L.y * 0.0025));
       if (clock.elapsedTime - cam.lastLook > 0.8) { cam.off *= Math.max(0, 1 - dt * 3); cam.pitch += (0.12 - cam.pitch) * Math.min(1, dt * 2); }
-      const target = player.yaw + cam.off; let d = target - cam.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
+      const target = (player.sub === 'air' && player.vh != null ? player.vh : player.yaw) + cam.off; /* air: follow the travel line, not the spin */ let d = target - cam.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
       cam.yaw += d * Math.min(1, dt * (player.sub === 'air' ? 3 : 7));
       cam.want = 3.1;
     } else {
@@ -313,6 +341,7 @@ async function main() {
     const p = tgt.clone().add(tmp.set(dx * dist, Math.sin(cam.pitch) * dist, -dy * dist));
     const gz = world.surface(p.x, -p.z, p.y + 0.5) + 0.35; if (p.y < gz) p.y = gz;
     if (PH?.state.inside) { const c = PH.uz + 2.25; if (p.y > c) p.y = c; }
+    { const ic = window.__INT?.ceilAt(); if (ic != null) { const c = ic - 0.35; if (p.y > c) p.y = c; } }
     if (!cam.cur || SHOT) cam.cur = p.clone(); else cam.cur.lerp(p, Math.min(1, dt * 14));
     camera.position.copy(cam.cur); camera.lookAt(tgt);
   }
@@ -333,9 +362,20 @@ async function main() {
     const CL = buildClutter({ scene, S, ground, col, T, skip }); window.__CLUTTER = CL.counts; console.log('clutter', JSON.stringify(CL.counts));
   } catch (e) { console.warn('clutter', e); }
   try { window.__MIL = buildMilitary({ scene, S, col, life: LIFE, makePerson, DAY, T }); } catch (e) { console.warn('military', e); }
+  let INT = null; try { INT = new Interiors({ scene, ground, col, player }); } catch (e) { console.warn('interiors', e); }
+  let VIC = null; try { VIC = buildVictoria({ scene, ground, col, life: LIFE, missions: MS, player }); window.__VIC = VIC; MS?.addDef(VIC.def); } catch (e) { console.warn('victoria', e); }
+  try { const RADIO = buildRadio({ input }); window.__RADIO = RADIO; (window.__TICKS ||= []).push(dt => RADIO.update(dt)); } catch (e) { console.warn('radio', e); }
+  let CLOWNS = null; try { if (LIFE) { CLOWNS = buildClowns({ life: LIFE, player, ground, MS }); window.__CLOWNS = CLOWNS; (window.__TICKS ||= []).push(dt => CLOWNS.update(dt)); } } catch (e) { console.warn('clowns', e); }
+  let TITLE = null;
+  let BVD = null; try { BVD = buildBuenaVista({ scene, S, ground, col, life: LIFE, makePerson }); window.__BV = BVD; (window.__TICKS ||= []).push(dt => BVD.update?.(dt)); } catch (e) { console.warn('buenavista', e); }
+  let ROT = null; try { ROT = buildRotary({ scene, S, ground, col, T }); window.__ROT = ROT; (window.__TICKS ||= []).push(dt => ROT.update(dt)); } catch (e) { console.warn('rotary', e); }
+  let MQ = null; try { MQ = buildMarquee({ scene, ground, col, life: LIFE, missions: MS, player, INT, VIC }); window.__MQ = MQ; (window.__TICKS ||= []).push(dt => MQ.update(dt)); } catch (e) { console.warn('marquee', e); }
+  window.__SETPIECES = { INT, VIC, MQ };
   let EYES = null; try { EYES = new EyeFX({ camera, rt }); EYES.lists = [() => MS?.zombies || [], () => LIFE?.zombies || []]; EYES.hordes = () => LIFE?.hordes || []; EYES.hordeEye = LIFE?.hordeGeo?.userData?.eye; EYES.resize(IW, IH); window.__EYES = EYES; } catch (e) { console.warn('eyes', e); }
   let EGG = null; try { EGG = new Easter({ scene, ground, player, missions: MS }); window.__EGG = EGG; } catch (e) { console.warn('easter', e); }
-  let VEH = null; try { const dc = CARS?.userData.drivable?.[0]; if (dc) { VEH = new Vehicle({ scene, ground, col, player, car: dc, input }); window.__VEH = VEH; } } catch (e) { console.warn('vehicle', e); }
+  let VEH = null; try { VEH = new VehicleManager({ scene, ground, col, player, input, cars: CARS }); window.__VEH = VEH; } catch (e) { console.warn('vehicle', e); }
+  let EDGES = null; try { EDGES = buildEdges({ scene, S, ground, col, life: LIFE, cars: CARS, player }); window.__EDGES = EDGES; } catch (e) { console.warn('edges', e); }
+  let TRAF = null; try { TRAF = new Traffic({ scene, S, ground, col, player, cars: CARS, life: LIFE, veh: VEH }); window.__TRAF = TRAF; } catch (e) { console.warn('traffic', e); }
   const CAP = makeCapture({ input, ground }); window.__REC = CAP.REC; window.__REPLAY = CAP.REPLAY; window.__CINE = CAP.CINE;
   const SETS = buildCutSets(scene); window.__SETS = SETS;   // cutscene-only interiors (5th-floor hall, rec room); __SETS.play('hall'|'rec', __CINE)
   // ---- start-up safety net: never leave the player/camera under the terrain or at NaN, and never let one exception kill the loop ----
@@ -343,7 +383,7 @@ async function main() {
   const terrainAt = (x, y) => { const g = ground.at(x, y); return fin(g) ? g : 0; };
   let holdT = STEP ? 0 : 0.6, guardN = 0;   // hold the player still for the first moments after load (camera settles, nothing moves under the map)
   function guardPlayer() {
-    if (VEH?.driving || PH?.state.inside || CAP.CINE.active || fixedCam) return;
+    if (VEH?.driving || PH?.state.inside || window.__INT?.inside || CAP.CINE.active || fixedCam) return;
     if (!fin(player.p.x) || !fin(player.p.y) || !fin(player.z) || !fin(player.v ?? 0)) { spawnAt(); cam.cur = null; if (guardN++ < 5) console.warn('guard: player NaN → respawn at the Penthouse'); return; }
     const g = terrainAt(player.p.x, player.p.y);
     if (player.z < g - 1.2 && !inTunnel(player.p.x, player.p.y, player.z)) { player.z = world.surface(player.p.x, player.p.y, g + 2) + 0.05; player.vz = 0; if (player.sub === 'air') player.sub = 'ground'; cam.cur = null; if (guardN++ < 5) console.warn('guard: player below terrain → snapped up'); }
@@ -351,7 +391,7 @@ async function main() {
   function guardCamera() {
     const c = camera.position;
     if (!fin(c.x) || !fin(c.y) || !fin(c.z)) { cam.cur = null; c.copy(V(player.p.x - Math.cos(player.yaw) * 4, player.p.y - Math.sin(player.yaw) * 4, player.z + 2)); camera.lookAt(V(player.p.x, player.p.y, player.z + 1.2)); if (guardN++ < 5) console.warn('guard: camera NaN'); return; }
-    if (PH?.state.inside || CAP.CINE.active || fixedCam || window.__POST || c.x > 3000) return;
+    if (PH?.state.inside || window.__INT?.inside || CAP.CINE.active || fixedCam || window.__POST || c.x > 3000) return;
     const g = terrainAt(c.x, -c.z);
     if (c.y < g + 0.25 && !inTunnel(c.x, -c.z, c.y)) { c.y = world.surface(c.x, -c.z, g + 2) + 0.4; if (cam.cur) cam.cur.y = c.y; }
   }
@@ -369,13 +409,14 @@ async function main() {
       if (input.pad) { if (input.pad.lt > 0.5 && player.mode === 'skate') { if (!player.grabbing) player.grab(true, 'Melon'); } }
       if (holdT > 0) { holdT -= dt; player.v = 0; player.vz = 0; player.hv = { x: 0, y: 0 }; player.sync(dt); }
       else if (VEH?.driving) VEH.update(SHOT ? 1 / 30 : dt); else if ((!fixedCam || fixedCam.animate !== false) && !LIFE?.dead) player.update(SHOT ? 1 / 30 : dt, cam.yaw);
-      guardPlayer();
-      MS?.update(SHOT ? 1 / 30 : dt); LIFE?.update(SHOT ? 1 / 30 : dt); EGG?.update(SHOT ? 1 / 30 : dt);
+      guardPlayer(); EDGES?.update(SHOT ? 1 / 30 : dt); TRAF?.update(SHOT ? 1 / 30 : dt); tickSmoke(SHOT ? 1 / 30 : dt, scene);
+      MS?.update(SHOT ? 1 / 30 : dt); LIFE?.update(SHOT ? 1 / 30 : dt); VIC?.update(SHOT ? 1 / 30 : dt); INT?.update(SHOT ? 1 / 30 : dt, clock.elapsedTime); for (const f of window.__TICKS || []) f(SHOT ? 1 / 30 : dt); EGG?.update(SHOT ? 1 / 30 : dt);
       PEL?.update(post.material.uniforms.uNight.value); BWY?.update(post.material.uniforms.uNight.value);
       if (PH && PH.lit) PH.lit.visible = post.material.uniforms.uNight.value > 0.35;
       if (PH) { if (PH.update(player, dt, clock.elapsedTime) === 'enter' && !CAP.CINE.active) SETS.play('hall', CAP.CINE); if (PH.state.inside && ed.on) PH.ghostAt(player.p.x, player.p.y, player.yaw); }
     }
     if (VEH?.driving && (!fixedCam || fixedCam.follow)) VEH.updateCamera(camera, SHOT ? 1 / 30 : dt, input.takeLook());
+    else if (TITLE?.active) { TITLE.update(SHOT ? 1 / 30 : dt); TITLE.camera(camera); }
     else if (!fixedCam || fixedCam.follow) updateCamera(SHOT ? 1 / 30 : dt);
     else { if (fixedCam.fov && camera.fov !== fixedCam.fov) { camera.fov = fixedCam.fov; camera.updateProjectionMatrix(); } camera.position.copy(fixedCam.pos); camera.lookAt(fixedCam.look); }
     if (CAP.CINE.active) CAP.CINE.apply(camera, dt);
@@ -394,16 +435,18 @@ async function main() {
     PSX.uniforms.uUpV.value.set(0, 1, 0).transformDirection(camera.matrixWorldInverse);
     DAY.update(ui.paused ? 0 : dt, clock.elapsedTime, camera); scene.fog.color.copy(PSX.uniforms.uFogCol.value); scene.fog.near = PSX.uniforms.uFog.value.x; scene.fog.far = PSX.uniforms.uFog.value.y * 1.1; GH?.update(dt, cam.yaw); PSX.uniforms.uTime.value = clock.elapsedTime; CARS?.userData.update(clock.elapsedTime);
     updateRigs(SHOT ? 1 / 30 : dt, camera); camera.updateMatrixWorld(); EYES?.update(SHOT ? 1 / 30 : dt, player);
-    renderer.setRenderTarget(rt); renderer.render(scene, camera); renderer.setRenderTarget(null); renderer.render(postScene, postCam); EYES?.render(renderer);   // eyes after the grade: never yellowed or fogged
+    if (!window.__NORENDER) { renderer.setRenderTarget(rt); renderer.render(scene, camera); renderer.setRenderTarget(null); renderer.render(postScene, postCam); EYES?.render(renderer); }   // __NORENDER: trailer preview fast-forward   // eyes after the grade: never yellowed or fogged
     hud(player, ui, PH, input);
     if (SHOT && frames === (fixedCam?.frames || 40)) window.__shotReady = true;
   }
   window.__step = (n = 1) => { for (let i = 0; i < n; i++) frame(); return frames; };
   window.__sim = (sec) => { for (let i = 0; i < sec * 60; i++) player.update(1 / 60, cam.yaw); return player; };
-  window.__G = { player, cam, input, flick, camera, CINE: CAP.CINE, get LIFE() { return LIFE; }, get MS() { return MS; }, get EGG() { return EGG; }, PH, DAY, ground, col, S, get VEH() { return VEH; }, post };
+  window.__G = { player, cam, input, flick, camera, CINE: CAP.CINE, get LIFE() { return LIFE; }, get MS() { return MS; }, get EGG() { return EGG; }, PH, DAY, ground, col, S, get VEH() { return VEH; }, post, flur, scene };
   if (!SHOT && !STEP) { spawnAt(); cam.cur = null; }
   if (!STEP) { try { updateCamera(0); camera.updateMatrixWorld(); if (renderer.compileAsync) await Promise.race([renderer.compileAsync(scene, camera), new Promise(r => setTimeout(r, 12000))]); } catch (e) { console.warn('precompile', e); } }
-  $('load').remove(); window.__player = player; window.__S = S; window.__PH = PH; window.__cam = cam;
+  $('load').remove();
+  // EXHiBiT title screen: live 3D shot of the collapsed Traffic Bridge + HL2-style menu (title.js); skipped for scripted shots unless ?shot=title
+  { if (!SHOT || SHOT === 'title') { try { TITLE = buildTitle({ camera, scene, ground, S, DAY, PSX, player, onStart: () => { ui.title = false; cam.cur = null; renderer.domElement.requestPointerLock?.(); } }); ui.title = true; window.__TITLEUI = TITLE; } catch (e) { console.warn('title', e); } } } window.__player = player; window.__S = S; window.__PH = PH; window.__cam = cam;
   frame();
 }
 
@@ -422,7 +465,7 @@ function hud(p, ui, PH, input) {
   if (ui.tab) {
     const MSv = window.__MS, SV = MSv?.S;
     $('sb').innerHTML = `<tr><th>STAT</th><th>VALUE</th></tr><tr><td>Skate score</td><td>${p.score}</td></tr><tr><td>Best combo</td><td>${p.stats.best}${p.stats.bestName ? ' — ' + p.stats.bestName : ''}</td></tr><tr><td>Tricks</td><td>${p.stats.tricks}</td></tr>`
-      + (SV ? `<tr><th>FACTION</th><th>REPUTATION</th></tr>` + Object.entries(MSv.FACTIONS).filter(([k]) => k === 'lanewatch' || SV.rep[k]).map(([k, f]) => `<tr><td style="color:${f.color}">${f.name} <small>(${f.turf})</small></td><td>${SV.rep[k] || 0} · ${MSv.repTier(SV.rep[k] || 0)}</td></tr>`).join('')
+      + (SV ? `<tr><th>FACTION</th><th>REPUTATION</th></tr>` + Object.entries(MSv.FACTIONS).filter(([k]) => k === 'lanewatch' || SV.rep[k]).map(([k, f]) => `<tr><td style="color:${f.color}">${f.name} <small>(${f.turf})</small>${f.blurb ? `<br><small style="opacity:.72;font-size:10px">${f.blurb}</small>` : ""}</td><td>${SV.rep[k] || 0} · ${MSv.repTier(SV.rep[k] || 0)}</td></tr>`).join('')
       + `<tr><th>MISSION</th><th>BEST</th></tr>` + MSv.defs.map(d => `<tr><td>${d.title}${SV.done[d.id] ? ' ✓' : ''}</td><td>${SV.boards[d.id]?.[0]?.score ?? '—'}</td></tr>`).join('') : '');
     $('inv').innerHTML = ['primary', 'secondary'].map(k => `<div class="slot${p.activeSlot === k ? ' act' : ''}"><b>${k.toUpperCase()}${p.activeSlot === k ? ' ◂' : ''}</b>${p.loadout[k] || 'empty'}</div>`).join('') + `<div class="slot dim"><b>RULES</b>any item fits either slot · R swaps · ride if either slot holds a board</div><div class="slot dim"><b>BAG</b>${Object.entries(SV?.inv || {}).filter(([, n]) => n > 0).map(([k, n]) => `${k} ×${n}`).join(', ') || 'empty'}</div><div class="slot${SV?.cos?.fedora ? '' : ' dim'}"><b>HAT</b>${SV?.cos?.fedora ? `Treason Fedora — ${SV.cos.fedoraOn ? 'worn' : 'off'} (O)` : '???'}</div>`;
   }
@@ -432,6 +475,8 @@ function hud(p, ui, PH, input) {
 }
 
 // scripted camera positions for screenshots (?shot=...)
+// shots of things built after setupShot runs (interiors): resolve pos/look on first use
+function lazyShot(f, ready) { let r = null; const g = () => r ??= (window.__INT && (!ready || ready()) ? f() : null), Z = new THREE.Vector3(); return { get pos() { return g()?.pos || Z; }, get look() { return g()?.look || Z; }, frames: 80 }; }
 function setupShot(name, player, cam, S, ground, PH) {
   if (!name) return null;
   const at = (x, y, dz = 0) => V(x, y, Math.max(0.05, ground.at(x, y)) + dz);
@@ -442,6 +487,10 @@ function setupShot(name, player, cam, S, ground, PH) {
     buckwold: () => ({ pos: at(-540, 680, 1.8), look: at(-600, 745, 9) }),
     underbridge: () => { player.spawn(-575, 600, Math.PI); return { pos: at(-562, 596, 2.2), look: at(-600, 610, 3.5), frames: 50 }; },
     military: () => ({ pos: V(-597, 588, 20.2), look: V(-589, 700, 18.5), frames: 30 }),
+    ...(() => { const F = bridgeFns(S); if (!F.E) return {}; const P = (u, y, h) => { const a = F.at(F.E, y), x = a.x + u * Math.sin(a.yaw), yy = y - u * Math.cos(a.yaw); return V(x, yy, F.deck(x, yy) + h); };
+      const mk = (c, l) => () => ({ pos: P(...c), look: P(...l), frames: 30 });
+      return { milA: mk([-3.5, 592, 1.7], [1.5, 610, 1.4]), milB: mk([-3.8, 606, 1.7], [3.0, 626, 1.2]), milC: mk([-3.0, 650, 1.7], [3.0, 668, 1.6]), milD: mk([-3.4, 704, 1.7], [3.0, 722, 1.4]),
+        milE: mk([-3.4, 733, 1.9], [4.5, 746, 5.0]), milF: mk([-5.0, 754, 1.6], [0.5, 771, 2.0]), milG: mk([-3.4, 790, 1.7], [2.5, 812, 1.2]), milair: mk([-16, 630, 22], [2, 700, 0]), milH: mk([4.8, 655, 1.7], [-1.0, 640, 1.0]) }; })(),
     militarymid: () => ({ pos: V(-602, 640, 21), look: V(-586, 700, 18.5), frames: 30 }),
     militarypad: () => ({ pos: V(-603, 742, 24), look: V(-585, 772, 19), frames: 30 }),
     traffic: () => ({ pos: at(-262, 688, 2.4), look: at(-200, 750, 9) }),
@@ -455,6 +504,7 @@ function setupShot(name, player, cam, S, ground, PH) {
     skate: () => { player.spawn(-600, -335.5, 0); player.mode = 'skate'; player.sub = 'air'; player.z += 0.75; player.vz = 0.5; player.trick = { name: 'Kickflip', dur: 10, t: 1.3, roll: 1, yaw: 0 }; player.v = 0; player.play('Jump_Loop', 0); player.mixer.update(0.4); return { pos: at(-597.2, -338.6, 1.5), look: at(-600, -335.5, 1.4), frames: 30, animate: false }; },
     spawn: () => { PH && player.spawn(PH.entrance.x, PH.entrance.y + 4.5, Math.PI / 2); player.mode = 'skate'; Object.assign(cam, { yaw: Math.PI / 2, pitch: 0.12 }); return { follow: true, frames: 40 }; },
     spawnback: () => { PH && player.spawn(PH.entrance.x, PH.entrance.y + 4.5, Math.PI / 2); player.mode = 'skate'; return { pos: at(PH.entrance.x + 6, PH.entrance.y + 24, 2.0), look: at(PH.entrance.x - 4, PH.entrance.y - 4, 8), frames: 40, animate: false }; },
+    entrance2: () => ({ pos: at(PH.entrance.x - 4.5, PH.entrance.y + 8, 1.7), look: at(PH.entrance.x + 0.5, PH.entrance.y - 1, 1.2), frames: 40 }),
     entrance: () => ({ pos: at(PH.entrance.x + 2.5, PH.entrance.y + 9, 1.7), look: at(PH.entrance.x - 0.5, PH.entrance.y - 2, 1.8), frames: 40 }),
     phvest: () => { const gz = PH.floorZ ?? ground.at(-460.9, 298.5); return { pos: V(-457.7, 295.7, gz + 1.6), look: V(-459.8, 291.0, gz + 1.15), frames: 40 }; },
     phrear: () => ({ pos: at(-447, 266.5, 1.7), look: at(-460, 280, 3.0), frames: 50 }),
@@ -468,7 +518,50 @@ function setupShot(name, player, cam, S, ground, PH) {
     unitview: () => { PH.enter(player); return { pos: V(PH.unitSpawn.x + 1.5, PH.unitSpawn.y - 3.5, PH.uz + 1.6), look: V(PH.unitSpawn.x - 6, PH.unitSpawn.y + 3, PH.uz + 1.2), frames: 50, animate: false }; },
     slope: () => ({ pos: at(-380, 470, 2), look: at(-470, 300, 14), frames: 40 }),
     block: () => ({ pos: at(-590, -290, 30), look: at(-650, -370, 0), frames: 40 }),
+    thAud: () => lazyShot(() => { const d = window.__INT.list.find(d => d.id === 'theatre'); window.__INT.goIn(d); const O = d.O; return { pos: V(O.x + 24, O.y + 8, O.h + 3.2), look: V(O.x + 38, O.y + 8, O.h + 1.8), frames: 60 }; }),
+    thLobby: () => lazyShot(() => { const d = window.__INT.list.find(d => d.id === 'theatre'); window.__INT.goIn(d); const O = d.O; return { pos: V(O.x + 0.8, O.y + 1.2, O.h + 2.2), look: V(O.x + 6, O.y + 13, O.h + 1.0), frames: 60 }; }),
+    thBooth: () => lazyShot(() => { const d = window.__INT.list.find(d => d.id === 'theatre'); window.__INT.goIn(d); const O = d.O; return { pos: V(O.x + 11.6, O.y + 4.2, O.h + 4.6), look: V(O.x + 9.4, O.y + 0.9, O.h + 3.6), frames: 60 }; }),
+    thBack: () => lazyShot(() => { const d = window.__INT.list.find(d => d.id === 'theatre'); window.__INT.goIn(d); const O = d.O; return { pos: V(O.x + 41, O.y + 9.5, O.h + 2.0), look: V(O.x + 44.6, O.y + 3, O.h + 1.2), frames: 60 }; }),
+    title: () => ({ pos: at(-150, 850, 18), look: at(-216, 735, 4.5), frames: 90 }),   // title.js drives the camera
+    r9_063: () => ({ pos: at(229, -26, 1.7), look: at(258, 2, 3.5), frames: 60 }),
+    r9_stjoe: () => ({ pos: at(229, 4, 1.7), look: at(200, -10, 7), frames: 60 }),
+    r9_aug: () => ({ pos: at(222, -200, 1.7), look: at(250, -184, 7), frames: 60 }),
+    r9_blondo: () => ({ pos: at(219, 196, 1.7), look: at(205, 222, 4), frames: 60 }),
+    r9_dairy: () => ({ pos: at(224, 316, 1.7), look: at(238, 336, 4.5), frames: 60 }),
+    r9_farnam: () => ({ pos: at(228, 418, 1.7), look: at(209, 438, 6.5), frames: 60 }),
+    r9_site: () => ({ pos: at(226, 46, 1.7), look: at(196, 72, 12), frames: 60 }),
+    r9_gas: () => ({ pos: at(224, -52, 1.7), look: at(250, -80, 4), frames: 60 }),
+    r9_theatre: () => ({ pos: at(229, 350, 1.7), look: at(240, 369, 8), frames: 60 }),
+    r9_infinity: () => ({ pos: at(219, 84, 1.7), look: at(205, 100, 3.5), frames: 60 }),
+    n_school: () => ({ pos: at(236, 496, 1.7), look: at(258, 504, 3.5), frames: 60 }),        // bw39/40 shelter, red benches, school
+    n_corner: () => ({ pos: at(233, 512, 1.7), look: at(207, 521, 4), frames: 60 }),          // bw42 corner office, planter, mural box
+    n_south: () => ({ pos: at(231, 548, 2.0), look: at(232, 480, 4), frames: 60 }),           // bw43 panorama south
+    n_tower: () => ({ pos: at(193, 556, 1.7), look: at(240, 578, 16), frames: 60 }),          // bw44/47 The Broadway tower
+    n_614: () => ({ pos: at(191.9, 582.1, 1.7), look: at(206.7, 595.5, 3), frames: 60 }),     // bw46 614 Broadway / Roastery
+    n_lot: () => ({ pos: at(176.5, 600.5, 1.7), look: at(202, 622, 4), frames: 60 }),         // bw48 610 (Odd Fellows 2009) + lot + condo
+    n_bridge: () => ({ pos: at(172, 608, 1.7), look: at(128, 676, 4), frames: 60 }),          // bw49/50 bridge south end
+    n_deck: () => ({ pos: V(118, 688, 31.4), look: V(150, 645, 31), frames: 60 }),            // on the deck looking back south
+    bvStreet: () => ({ pos: at(-372, -336, 1.7), look: at(-440, -344, 3), frames: 60 }),
+    bvLane: () => ({ pos: at(-232, -390, 1.7), look: at(-320, -391, 3), frames: 60 }),
+    bvCheckpoint: () => ({ pos: at(-136, -339, 2.2), look: at(-168, -346, 1.4), frames: 60 }),
+    bvAerial: () => ({ pos: at(-300, -250, 60), look: at(-420, -420, 0), frames: 60 }),
+    clowns: () => { window.__lazyClowns = true; return lazyShot(() => { const c = window.__CLOWNS; if (c && !window.__clownShot) { window.__clownShot = c.spawnAt(-60, -250, 4); for (const [i, m] of window.__clownShot.entries()) { m.userData.path = null; m.userData.x = -60 + i * 1.6; m.userData.y = -250 + (i % 2) * 1.2; } } return { pos: at(-56, -244, 1.8), look: at(-59, -250, 1.2), frames: 60 }; }, () => window.__CLOWNS); },
+    rotary: () => { window.__DAY?.set(15.2); return { pos: at(-262, 612, 3.0), look: at(-200, 640, 2.0), frames: 70 }; },
+    rotaryDusk: () => { window.__DAY?.set(17.3); return { pos: at(-300, 618, 2.6), look: at(-200, 645, 3.0), frames: 70 }; },
+    rotaryCamp: () => { window.__DAY?.set(17.4); window.__pinFog = [40, 400]; return { pos: at(-420, 632, 5.0), look: at(-500, 610, 2.0), frames: 70 }; },
+    ruins: () => { window.__DAY?.set(15.0); window.__pinFog = [60, 500]; return { pos: at(-170, 700, 9.0), look: at(-207, 742, 1.0), frames: 70 }; },
+    thRoof: () => { window.__DAY?.set(15); return { pos: at(250, 360, 9.5), look: at(268, 371, 4.6), frames: 50 }; },
+    thFront: () => { window.__DAY?.set(15); return { pos: at(232, 366, 1.8), look: at(243, 370, 1.6), frames: 50 }; },
+    vicA: () => { window.__DAY?.set(14); return { pos: at(236, 444, 4.5), look: at(256, 456, 1.2), frames: 50 }; },
+    vicP: () => { window.__DAY?.set(15); return { pos: at(250.4, 450.2, 1.9), look: at(257, 451.7, 1.2), frames: 50 }; },
+    vicS: () => { window.__DAY?.set(15); return { pos: at(250.5, 460.5, 1.4), look: at(254.4, 463.6, 0.9), frames: 50 }; },
+    vicSign: () => { window.__DAY?.set(15); return { pos: at(243.5, 474, 1.7), look: at(249.2, 477, 1.1), frames: 50 }; },
+    lineupC: () => ({ pos: at(-462.2, 195.2, 1.6), look: at(-463.4, 200, 0.85), frames: 40 }),
+    lineupR: () => ({ pos: at(-453.0, 196.0, 1.0), look: at(-456.5, 200.2, 0.7), frames: 40 }),
+    lineupT: () => ({ pos: at(-466.0, 204.6, 1.7), look: at(-466.6, 200, 0.8), frames: 40 }),
     lineup: () => ({ pos: at(-448, 191, 2.0), look: at(-461, 201, 0.7), frames: 40 }),
+    carclose2: () => ({ pos: at(-399.5, 392.0, 0.9), look: at(-402.5, 388.0, 0.7), frames: 40 }),
+    carlow: () => ({ pos: at(-462, 196.5, 0.45), look: at(-458, 200, 0.6), frames: 40 }),
     carclose: () => ({ pos: at(-405, 394, 1.7), look: at(-401.7, 387.3, 0.8), frames: 40 }),
     blockade: () => ({ pos: at(-600, 530, 2.2), look: at(-600, 552, 1.0), frames: 40 }),
     blockade2: () => { player.spawn(-603, 540, Math.PI / 2); player.mode = 'walk'; return { pos: at(-606, 535, 1.6), look: at(-600, 547, 1.0), frames: 44 }; },
@@ -476,6 +569,11 @@ function setupShot(name, player, cam, S, ground, PH) {
     sasksv: () => ({ pos: at(-545, 578.5, 1.7), look: at(-640, 579, 4.0), frames: 40 }),
     sasksv2: () => ({ pos: at(-660, 579, 1.7), look: at(-560, 580, 4.0), frames: 40 }),
     hat: () => { const iv = setInterval(() => { const e = window.__EGG; if (e) { e.S.cos.fedora = true; e.S.cos.fedoraOn = true; e.apply(); clearInterval(iv); } }, 30); player.spawn(-480, -470, 0); return { pos: at(-480 + 1.6, -470 - 0.6, 1.75), look: at(-480, -470, 1.55), frames: 60, animate: true }; },
+    boardB: () => { player.spawn(-480, -470, 0); player.mode = 'walk'; return { pos: at(-482.4, -469.6, 1.55), look: at(-480, -470, 1.15), frames: 60, animate: true }; },
+    boardS: () => { player.spawn(-480, -470, 0); player.mode = 'walk'; return { pos: at(-480.3, -472.4, 1.4), look: at(-480, -470, 1.1), frames: 60, animate: true }; },
+    boardF: () => { player.spawn(-480, -470, 0); player.mode = 'walk'; return { pos: at(-477.6, -470.3, 1.5), look: at(-480, -470, 1.15), frames: 60, animate: true }; },
+    boardR: () => { player.spawn(-480, -470, 0); player.mode = 'skate'; return { pos: at(-479.2, -471.3, 0.55), look: at(-480, -470, 0.25), frames: 60, animate: true }; },
+    boardR2: () => { player.spawn(-480, -470, 0); player.mode = 'skate'; return { pos: at(-481.8, -468.9, 1.3), look: at(-480, -470, 0.4), frames: 60, animate: true }; },
     hatspot: () => ({ pos: at(-572, 590, 1.8), look: at(-566.2, 583.6, 0.3), frames: 40 }),
     camp: () => ({ pos: at(-498, 589, 4.5), look: at(-505, 614, 0.5), frames: 70 }),
     lobbyrear: () => ({ pos: V(PH.entrance.x, 278.0, ground.at(PH.entrance.x, 278) + 1.7), look: V(PH.entrance.x, 292, ground.at(PH.entrance.x, 284) + 1.0), frames: 40 }),

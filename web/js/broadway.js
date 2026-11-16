@@ -9,6 +9,8 @@
 import * as THREE from 'three';
 import { V, Geo, obb } from './world.js';
 import { psxMaterial, PSX } from './psx.js';
+import { HERO } from './bw2009.js';
+import { buildBwExtras } from './bw2009x.js';
 
 export const BW = { half: 10.8, sw: 4.4, y0: -31.5, y1: 535 };
 // cross streets (OSM, intersection zones along Broadway): 8th (dual), 9th, Main (jogs), 10th, 11th, 12th
@@ -17,7 +19,7 @@ const BLOCKS = []; for (let i = 0; i < CROSS.length - 1; i++) BLOCKS.push([CROSS
 const DRIVES = [[-16.0, 1], [4.0, 1], [215.6, 1], [169.4, -1]];   // lot driveways (OSM service roads) - no parking, curb cut
 // OSM name -> sign (parody for live businesses; real for closed)
 const NAME = {
-  'Sweethoney Dessert': 'Sweetmoney Dessert', 'Ace Burger': 'Ace Burgher', 'Affinity Credit Union': 'Affinitty Credit Union', 'Nutana Bakery': 'Nutanna Bakery',
+  'Sweethoney Dessert': 'Sweetmoney Dessert', 'Nutana Bakery': 'Nutanna Bakery',
   'Nutters': 'Nutterz Bulk Foods', 'Cafe Japa Bowl': 'Cafe Jappa Bowl', 'Broadway Pharmacy': 'BROADWAY FARMACY', 'Restaurant Kashmere': 'Restaurant Cashmere',
   'Saskatchewan Craft Council': 'Sask. Craft Counsel', 'Broadway Cafe': 'BROADWAY CAFF', 'Soul Paper': 'Sole Paper', 'Paradox Pizzeria & Brewery': 'Paradocs Pizzeria',
   'Crave Cookies and Cupcakes': 'Krave Cookies', 'Junior Cafe': 'Minor Cafe', 'Bulk Cheese Warehouse': 'Bulk Cheez Warehouse', 'Steep Hill Food Co-op': 'Steep Hall Food Co-op',
@@ -93,6 +95,7 @@ const inBlock = (y, pad = 0) => BLOCKS.some(([a, b]) => y > a + pad && y < b - p
 // mutate scene data before roads/props are built: drop the OSM curbs/lamps/cars inside the new street, add the new curbs
 export function broadwayPrep(S) {
   const cx = centre(S); S._bwcx = cx; const H = BW.half, W = BW.sw;
+  for (const b of S.buildings) { const hh = HERO[b.id]; if (hh?.e) b.e = hh.e; }   // 2009-ref heights (2-storey blocks etc.)
   S._bwskip = (x, y) => y > BW.y0 - 1 && y < BW.y1 + 1 && Math.abs(x - cx(y)) < H + 0.6;
   const inCor = (x, y, w) => y > BW.y0 - 3 && y < BW.y1 + 3 && Math.abs(x - cx(y)) < w;
   S.grind = S.grind.filter(([k, pts]) => { if (k !== 'curb') return true; const n = pts.filter(p => inCor(p[0], p[1], H + W + 0.8)).length; return n < pts.length * 0.4; });
@@ -185,7 +188,8 @@ export function buildBroadway({ S, ground, T = {}, col }) {
     if (b.f.length < 3 || ['church', 'school'].includes(b.k)) continue;
     let ring = b.f; let A = 0; for (let i = 0; i < ring.length; i++) { const p = ring[i], q = ring[(i + 1) % ring.length]; A += p[0] * q[1] - q[0] * p[1]; } if (A < 0) ring = ring.slice().reverse();
     const cyb = ring.reduce((s, p) => s + p[1], 0) / ring.length; if (cyb < BW.y0 - 5 || cyb > BW.y1 + 5) continue;
-    if (Math.min(...ring.map(p => Math.abs(p[0] - cx(p[1])))) > H + W + 22) continue;
+    const FORCE = HERO[b.id]?.force ? 40 : 0;
+    if (Math.min(...ring.map(p => Math.abs(p[0] - cx(p[1])))) > H + W + 22 + FORCE) continue;
     if (!(b.r === 'flat' || b.r === undefined)) { const ob = obb(ring); const ra = ob ? Math.abs(A) / 2 / (4 * ob.hu * ob.hv) : 0; if (ob && ra > 0.72) { const P2 = (u, v) => [ob.cx + ob.ux * u - ob.uy * v, ob.cy + ob.uy * u + ob.ux * v]; ring = [P2(-ob.hu, -ob.hv), P2(ob.hu, -ob.hv), P2(ob.hu, ob.hv), P2(-ob.hu, ob.hv)]; } }
     let gmin = 1e9; for (const p of ring) gmin = Math.min(gmin, gz(p[0], p[1]));
     const top = gmin + b.e + (b.k === 'house' ? 0.5 : 0), base = gmin - 0.3;
@@ -193,11 +197,11 @@ export function buildBroadway({ S, ground, T = {}, col }) {
     let best = null;
     for (let i = 0; i < ring.length; i++) { const a = ring[i], c = ring[(i + 1) % ring.length], L = Math.hypot(c[0] - a[0], c[1] - a[1]); if (L < 3.5) continue;
       const ux = (c[0] - a[0]) / L, uy = (c[1] - a[1]) / L, nx = uy, ny = -ux, mx = (a[0] + c[0]) / 2, my = (a[1] + c[1]) / 2, o = mx - cx(my);
-      if (Math.abs(uy) < 0.88 || o * nx > 0 || Math.abs(o) < H + 0.5) continue; if (!b.n && Math.abs(o) > H + W + 6) continue; if (Math.abs(o) > H + W + 20) continue;
+      if (Math.abs(uy) < 0.88 || o * nx > 0 || Math.abs(o) < H + 0.5) continue; if (!b.n && !FORCE && Math.abs(o) > H + W + 6) continue; if (Math.abs(o) > H + W + 20 + FORCE) continue;
       const sc = Math.abs(o) - L * 0.3; if (!best || sc < best.sc) best = { sc, a, c, L, ux, uy, nx, ny, mx, my }; }
     if (!best) continue;
     const isTheatre = theatreB && b.id === theatreB.id;
-    let name = b.n ? (NAME[b.n] ?? b.n) : null;
+    let name = HERO[b.id]?.shops?.[0]?.n || (b.n ? (NAME[b.n] ?? b.n) : null);
     if (!name) { const o = OLD.find(([x, y]) => pip(x, y, b.f)) || OLD.find(([x, y]) => !used.has(x + ',' + y) && Math.hypot(x - best.mx, y - best.my) < 7); if (o) { name = o[2]; used.add(o[0] + ',' + o[1]); } }
     if (!name) name = FILL[Math.floor(hs(b.id) * FILL.length)];
     if (isTheatre) name = null;
@@ -205,8 +209,9 @@ export function buildBroadway({ S, ground, T = {}, col }) {
   }
   function facade(b, E, base, top, name, isTheatre) {
     const { a, L, ux, uy, nx, ny } = E, Hh = top - base, ppm = 40, w = Math.min(2048, Math.max(64, Math.round(L * ppm))), h = Math.min(1024, Math.max(64, Math.round(Hh * ppm))), sx = w / L, sy = h / Hh;
-    const r = rng(hs(b.id + 7)), st = STYLE[Math.floor(hs(b.id + 3) * STYLE.length)], house = b.k === 'house', glass = [], upper = [];
-    const units = Math.max(1, Math.round(L / 7.5)), uw = L / units, sfz = 0.3 + WALK;   // storefront base above texture bottom
+    const HS = HERO[b.id], r = rng(hs(b.id + 7)), st = HS ? [HS.wall, HS.trim, HS.mat] : STYLE[Math.floor(hs(b.id + 3) * STYLE.length)], house = b.k === 'house' && !HS, glass = [], upper = [];
+    const units = HS?.shops?.length || Math.max(1, Math.round(L / 7.5)), uw = L / units, sfz = 0.3 + WALK;   // storefront base above texture bottom
+    const U0 = [], U1 = []; { let fixed = 0, nf = 0; for (let u = 0; u < units; u++) { const w0 = HS?.shops?.[u]?.w; if (w0) fixed += w0; else nf++; } const rest = nf ? Math.max(1, (L - fixed) / nf) : 0; let acc = 0; for (let u = 0; u < units; u++) { const w0 = HS?.shops?.[u]?.w || rest; U0.push(acc); acc += w0 * (L / Math.max(L, fixed + rest * nf)); U1.push(acc); } }
     const tex = ctex(w, h, (g) => {
       const X = (m) => m * sx, Y = (m) => h - m * sy;   // metres from left / from bottom
       const R = (x0, z0, x1, z1, c) => { g.fillStyle = c; g.fillRect(X(x0), Y(z1), X(x1) - X(x0), Y(z0) - Y(z1)); };
@@ -214,20 +219,34 @@ export function buildBroadway({ S, ground, T = {}, col }) {
       if (st[2] === 'brick' && !house) { for (let z = 0, k = 0; z < Hh; z += 0.15, k++) { g.fillStyle = 'rgba(210,200,185,0.35)'; g.fillRect(0, Y(z), w, 1); for (let x = (k % 2) * 0.12; x < L; x += 0.24) g.fillRect(X(x), Y(z + 0.15), 1, 0.15 * sy); }
         for (let i = 0; i < 260; i++) { g.fillStyle = `rgba(${r() < 0.5 ? '30,15,10' : '200,170,150'},0.12)`; g.fillRect(r() * w, r() * h, 0.24 * sx, 0.15 * sy); } }
       else if (house) { for (let z = 0; z < Hh; z += 0.2) { g.fillStyle = 'rgba(60,50,40,0.35)'; g.fillRect(0, Y(z), w, 1.5); } }
+      else if (st[2] === 'metal') { for (let x = 0; x < L; x += 0.3) { g.fillStyle = 'rgba(0,0,0,0.16)'; g.fillRect(X(x), 0, 2, h); g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillRect(X(x) + 3, 0, 1, h); } }
+      else if (st[2] === 'wood') { for (let z = 0; z < Hh; z += 0.16) { g.fillStyle = 'rgba(0,0,0,0.22)'; g.fillRect(0, Y(z), w, 1.5); g.fillStyle = 'rgba(255,255,255,0.08)'; g.fillRect(0, Y(z) - 2, w, 1); } }
+      else if (st[2] === 'shingle') { for (let z = 0, k = 0; z < Hh; z += 0.2, k++) { g.fillStyle = 'rgba(30,18,10,0.4)'; g.fillRect(0, Y(z), w, 1.5); for (let x = (k % 2) * 0.09 + r() * 0.05; x < L; x += 0.14 + r() * 0.1) { g.fillStyle = `rgba(${r() < 0.5 ? '40,25,12' : '150,110,70'},${0.18 + r() * 0.2})`; g.fillRect(X(x), Y(z + 0.2), 1.2, 0.2 * sy); } } }
+      else if (st[2] === 'tile') { for (let z = 0, k = 0; z < Hh; z += 0.15, k++) { g.fillStyle = 'rgba(210,200,185,0.3)'; g.fillRect(0, Y(z), w, 1); for (let x = (k % 2) * 0.12; x < L; x += 0.24) g.fillRect(X(x), Y(z + 0.15), 1, 0.15 * sy); }
+        for (const zb of [3.9, Hh - 1.2]) for (let x = 0.3; x < L - 0.3; x += 0.6) { g.fillStyle = '#e8dcc0'; g.beginPath(); g.moveTo(X(x), Y(zb)); g.lineTo(X(x + 0.3), Y(zb + 0.3)); g.lineTo(X(x + 0.6), Y(zb)); g.lineTo(X(x + 0.3), Y(zb - 0.3)); g.fill(); g.fillStyle = '#1a6a6a'; g.fillRect(X(x + 0.25), Y(zb + 0.05), 0.1 * sx, 0.1 * sy); } }
       else for (let i = 0; i < 1500; i++) { g.fillStyle = `rgba(${r() < 0.5 ? '0,0,0' : '255,255,255'},0.06)`; g.fillRect(r() * w, r() * h, 2, 2); }
       // grime streaks + parapet coping / cornice
       for (let i = 0; i < 12; i++) { const x = r() * L; const gr = g.createLinearGradient(0, Y(Hh), 0, Y(Hh - 1.5)); gr.addColorStop(0, 'rgba(30,25,20,0.35)'); gr.addColorStop(1, 'rgba(30,25,20,0)'); g.fillStyle = gr; g.fillRect(X(x), Y(Hh), 0.3 * sx, 1.5 * sy); }
       R(0, Hh - 0.18, L, Hh, st[1]); R(0, Hh - 0.42, L, Hh - 0.3, st[1]); g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(0, Y(Hh - 0.42), w, 2);
       // upper floors
-      if (Hh > 6.2) for (let z = 4.6; z + 1.5 < Hh - 0.5; z += 3.1) for (let x = 1.2; x + 1 < L - 0.6; x += 2.4) { R(x - 0.08, z - 0.12, x + 1.08, z + 1.55, st[1]); R(x, z, x + 1, z + 1.45, '#34404a');
+      if (HS?.ghost) { g.save(); g.globalAlpha = 0.22; g.fillStyle = '#f0e8d0'; g.font = `bold ${Math.round(1.1 * sy)}px Questrial`; g.textAlign = 'center'; g.fillText(HS.ghost, X(L / 2), Y(Hh - 1.6)); g.restore(); }
+      if (HS?.band) R(0, sfz + 3.0, L, sfz + 3.75, HS.band);
+      if (HS?.cornice) { R(0, Hh - 0.7, L, Hh, HS.cornice); for (let x = 0.2; x < L; x += 0.5) R(x, Hh - 0.86, x + 0.2, Hh - 0.7, HS.cornice); }
+      if (HS?.upper === 'arched' && Hh > 6.2) for (let z = 4.6; z + 1.8 < Hh - 0.6; z += 3.2) for (let x = 1.0; x + 1.1 < L - 0.5; x += 2.2) {
+        g.fillStyle = st[1]; g.beginPath(); g.arc(X(x + 0.55), Y(z + 1.5), 0.68 * sx, Math.PI, 0); g.fill(); R(x - 0.13, z - 0.15, x + 1.23, z + 1.5, st[1]);
+        g.fillStyle = '#2e3a44'; g.beginPath(); g.arc(X(x + 0.55), Y(z + 1.5), 0.55 * sx, Math.PI, 0); g.fill(); R(x, z, x + 1.1, z + 1.5, '#2e3a44');
+        R(x + 0.48, z + 1.9, x + 0.62, z + 2.15, '#f4f0e8'); R(x, z + 0.72, x + 1.1, z + 0.78, st[1]); if (r() < 0.3) R(x + 0.05, z + 0.8, x + 1.05, z + 1.45, '#d8c8a0'); upper.push([x, z, x + 1.1, z + 1.5]); }
+      else if (HS?.upper === 'ribbon' && Hh > 6.0) { const z = 4.7; R(0.6, z - 0.1, L - 0.6, z + 1.3, st[1]); R(0.7, z, L - 0.7, z + 1.2, '#38444e'); for (let x = 0.7; x < L - 0.7; x += 1.5) R(x, z, x + 0.06, z + 1.2, st[1]); upper.push([0.7, z, L - 0.7, z + 1.2]); }
+      else if (HS?.upper === 'none') {}
+      else if (Hh > 6.2) for (let z = 4.6; z + 1.5 < Hh - 0.5; z += 3.1) for (let x = 1.2; x + 1 < L - 0.6; x += (HS?.upper === 'double' ? 3.2 : 2.4)) { R(x - 0.08, z - 0.12, x + 1.08, z + 1.55, st[1]); R(x, z, x + 1, z + 1.45, '#34404a');
         const gr = g.createLinearGradient(0, Y(z + 1.45), 0, Y(z)); gr.addColorStop(0, 'rgba(170,185,195,0.55)'); gr.addColorStop(1, 'rgba(40,50,60,0)'); g.fillStyle = gr; g.fillRect(X(x), Y(z + 1.45), sx, 1.45 * sy);
         R(x, z + 0.7, x + 1, z + 0.76, st[1]); if (r() < 0.35) R(x + 0.05, z + 0.8, x + 0.95, z + 1.4, '#d8c8a0'); upper.push([x, z, x + 1, z + 1.45]); }
       if (isTheatre) {   // cream stucco frontage, poster cases and glass doors under the marquee
         R(0, 0, L, Math.min(Hh, 6), '#d8ccb0'); for (let x = 1; x < L - 1; x += 2.6) { R(x, sfz + 0.6, x + 1.0, sfz + 2.2, '#3a1010'); R(x + 0.08, sfz + 0.68, x + 0.92, sfz + 2.12, ['#c83a2a', '#2a4a8a', '#d8a830', '#1a1a1a'][Math.floor(r() * 4)]); }
         const dx = L / 2 - 2; R(dx, sfz, dx + 4, sfz + 2.4, '#1a1c1e'); for (let k = 0; k < 4; k++) R(dx + 0.1 + k, sfz + 0.1, dx + 0.9 + k, sfz + 2.3, '#3a4650'); glass.push([dx, sfz, dx + 4, sfz + 2.4]); return; }
       for (let u = 0; u < units; u++) {
-        const x0 = u * uw + 0.35, x1 = (u + 1) * uw - 0.35, z0 = sfz;
-        const kick = ['#2a2a2c', '#4a3020', '#5a5a5c', '#1e2a24'][Math.floor(r() * 4)], frame = ['#2c2c2c', '#9a9c9e', '#6a4a30', '#3a5040'][Math.floor(r() * 4)];
+        const x0 = U0[u] + 0.35, x1 = U1[u] - 0.35, z0 = sfz;
+        const kick = ['#2a2a2c', '#4a3020', '#5a5a5c', '#1e2a24'][Math.floor(r() * 4)], frame = HS?.storefront || ['#2c2c2c', '#9a9c9e', '#6a4a30', '#3a5040'][Math.floor(r() * 4)];
         const doorL = r() < 0.5, dw = 1.05, dX = doorL ? x0 + 0.25 : x1 - 0.25 - dw;
         R(x0, z0, x1, z0 + 3.0, frame);
         R(x0, z0, x1, z0 + 0.55, kick);
@@ -245,7 +264,7 @@ export function buildBroadway({ S, ground, T = {}, col }) {
         R(dX + (doorL ? dw - 0.2 : 0.12), z0 + 1.0, dX + (doorL ? dw - 0.14 : 0.18), z0 + 1.3, '#b8b8b0');
         for (let k = 0; k < Math.max(2, Math.round((x1 - x0) / 0.9)); k++) { const t0 = x0 + 0.1 + k * 0.9, t1 = Math.min(x1 - 0.1, t0 + 0.8); if (t1 > t0 + 0.2) { pane(t0, t1, z0 + 2.55, z0 + 2.92); glass.push([t0, z0 + 2.55, t1, z0 + 2.92]); } }
         // piers between units / at the ends
-        R(u * uw, 0, u * uw + 0.35, Math.min(Hh - 0.42, z0 + 3.0), st[1] && st[2] === 'brick' ? '#6a3424' : st[0]); R((u + 1) * uw - 0.35, 0, (u + 1) * uw, Math.min(Hh - 0.42, z0 + 3.0), st[2] === 'brick' ? '#6a3424' : st[0]);
+        const pier = HS ? st[0] : (st[2] === 'brick' ? '#6a3424' : st[0]); R(U0[u], 0, U0[u] + 0.35, Math.min(Hh - 0.42, z0 + 3.0), pier); R(U1[u] - 0.35, 0, U1[u], Math.min(Hh - 0.42, z0 + 3.0), pier);
         R(x0, z0 + 3.0, x1, z0 + 3.1, '#1a1a1a');   // sign-band shadow line
       }
       g.fillStyle = 'rgba(20,18,16,0.35)'; g.fillRect(0, Y(sfz + 0.25), w, 0.25 * sy);   // splash grime
@@ -258,16 +277,32 @@ export function buildBroadway({ S, ground, T = {}, col }) {
     const lit = hs(b.id + 11) < 0.78;
     for (const [x0, z0, x1, z1] of glass) if (lit) { const P = (u, z) => V(a[0] + ux * u + nx * (o + 0.02), a[1] + uy * u + ny * (o + 0.02), base + z); nightG.quad(P(x0, z0), P(x1, z0), P(x1, z1), P(x0, z1), [0, 0, 1, 0, 1, 1, 0, 1], 0, new THREE.Color(x1 - x0, z1 - z0, hs(b.id + x0))); }
     for (const [x0, z0, x1, z1] of upper) if (hs(b.id + x0 * 13 + z0) < 0.3) { const P = (u, z) => V(a[0] + ux * u + nx * (o + 0.02), a[1] + uy * u + ny * (o + 0.02), base + z); upperNight.quad(P(x0, z0), P(x1, z0), P(x1, z1), P(x0, z1), [0, 0, 1, 0, 1, 1, 0, 1], 0, new THREE.Color(x1 - x0, z1 - z0, hs(b.id + x0 * 3))); }
+    if (HS && !isTheatre) {   // wrap the exposed side walls in the same material (corner blocks read as one building, not a cream box)
+      let ring = b.f; let A2 = 0; for (let i = 0; i < ring.length; i++) { const p = ring[i], q = ring[(i + 1) % ring.length]; A2 += p[0] * q[1] - q[0] * p[1]; } if (A2 < 0) ring = ring.slice().reverse();
+      for (let i = 0; i < ring.length; i++) { const p = ring[i], q = ring[(i + 1) % ring.length], Ls = Math.hypot(q[0] - p[0], q[1] - p[1]); if (Ls < 3) continue; const sux = (q[0] - p[0]) / Ls, suy = (q[1] - p[1]) / Ls; if (Math.abs(suy) > 0.5) continue;
+        const snx = suy, sny = -sux, sw = Math.min(1024, Math.round(Ls * 24)), sh = Math.min(512, Math.round(Hh * 24)), r2 = rng(hs(b.id + i));
+        const st2 = ctex(sw, sh, (g) => { const X = (m) => m * sw / Ls, Y = (m) => sh - m * sh / Hh; g.fillStyle = st[0]; g.fillRect(0, 0, sw, sh);
+          if (st[2] === 'brick' || st[2] === 'tile') for (let z = 0, k = 0; z < Hh; z += 0.15, k++) { g.fillStyle = 'rgba(210,200,185,0.3)'; g.fillRect(0, Y(z), sw, 1); for (let x = (k % 2) * 0.12; x < Ls; x += 0.24) g.fillRect(X(x), Y(z + 0.15), 1, 0.15 * sh / Hh); }
+          else if (st[2] === 'wood' || st[2] === 'shingle' || st[2] === 'metal') for (let z = 0; z < Hh; z += 0.18) { g.fillStyle = 'rgba(0,0,0,0.2)'; g.fillRect(0, Y(z), sw, 1); }
+          g.fillStyle = st[1]; g.fillRect(0, 0, sw, Y(Hh - 0.3)); if (HS.cornice) { g.fillStyle = HS.cornice; g.fillRect(0, 0, sw, Y(Hh - 0.6)); }
+          if (Hh > 6) for (let z = 4.6; z + 1.4 < Hh - 0.5; z += 3.1) for (let x = 1.5; x + 1 < Ls - 1; x += 3.4 + r2() * 2) { g.fillStyle = st[1]; g.fillRect(X(x - 0.1), Y(z + 1.5), X(1.2), Y(0) - Y(1.7)); g.fillStyle = '#34404a'; g.fillRect(X(x), Y(z + 1.4), X(1), Y(0) - Y(1.4)); }
+          if (HS.ghost && i % 2) { g.save(); g.globalAlpha = 0.2; g.fillStyle = '#f0e8d0'; g.font = `bold ${Math.round(sh * 0.12)}px Questrial`; g.textAlign = 'center'; g.fillText(HS.ghost, sw / 2, sh * 0.35); g.restore(); }
+          for (let k = 0; k < 8; k++) { const gr = g.createLinearGradient(0, 0, 0, sh * 0.3); gr.addColorStop(0, 'rgba(30,25,20,0.3)'); gr.addColorStop(1, 'rgba(30,25,20,0)'); g.fillStyle = gr; g.fillRect(r2() * sw, 0, 6, sh * 0.3); } });
+        const sg = new Geo(), Pq = (u, z) => V(p[0] + sux * u + snx * 0.06, p[1] + suy * u + sny * 0.06, base + z); const nc = Math.max(1, Math.ceil(Ls / 2)), nr = Math.max(1, Math.ceil(Hh / 1.5));
+        for (let ii = 0; ii < nc; ii++) for (let jj = 0; jj < nr; jj++) { const u0 = Ls * ii / nc, u1 = Ls * (ii + 1) / nc, z0 = Hh * jj / nr, z1 = Hh * (jj + 1) / nr; sg.quad(Pq(u0, z0), Pq(u1, z0), Pq(u1, z1), Pq(u0, z1), [u0 / Ls, z0 / Hh, u1 / Ls, z0 / Hh, u1 / Ls, z1 / Hh, u0 / Ls, z1 / Hh]); }
+        mesh(sg, psxMaterial({ map: st2 })); }
+      buildBwExtras({ grp, HS, E, base, top, Hh, WALK, ctex, textTex, lights, nightOn, col }); }
     if (isTheatre || !name) return;
     // sign boards per unit (first unit = the business name), awnings on some
     const ang = Math.atan2(ny, nx);
     for (let u = 0; u < units; u++) {
-      const nm = u === 0 ? name : FILL[Math.floor(hs(b.id * 3 + u) * FILL.length)], [bg, fgc] = PAL[Math.floor(hs(nm) * PAL.length)], font = FONTS[Math.floor(hs(nm + 'f') * FONTS.length)];
-      const sw = uw - 0.9, um = u * uw + uw / 2, cxm = a[0] + ux * um, cym = a[1] + uy * um, zs = base + 0.3 + WALK + 3.42;
-      const sm = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.62, sw), [new THREE.MeshBasicMaterial({ map: textTex(nm, bg, fgc, font, 1024, 112) }), ...Array(5).fill(new THREE.MeshBasicMaterial({ color: new THREE.Color(bg).multiplyScalar(0.6) }))]);
+      const SH = HS?.shops?.[u], nm = SH?.n || (u === 0 ? name : FILL[Math.floor(hs(b.id * 3 + u) * FILL.length)]), [bg, fgc] = SH ? [SH.bg, SH.fg] : PAL[Math.floor(hs(nm) * PAL.length)], font = SH?.font || FONTS[Math.floor(hs(nm + 'f') * FONTS.length)];
+      const uwu = U1[u] - U0[u], sw = SH?.band ? uwu - 0.1 : uwu - 0.9, um = (U0[u] + U1[u]) / 2, cxm = a[0] + ux * um, cym = a[1] + uy * um, zs = base + 0.3 + WALK + 3.42;
+      const sm = new THREE.Mesh(new THREE.BoxGeometry(0.14, SH?.band ? 0.72 : 0.62, sw), [new THREE.MeshBasicMaterial({ map: textTex(nm, bg, fgc, font, 1024, 112) }), ...Array(5).fill(new THREE.MeshBasicMaterial({ color: new THREE.Color(bg).multiplyScalar(0.6) }))]);
       sm.position.copy(V(cxm + nx * 0.14, cym + ny * 0.14, zs)); sm.rotation.y = ang; grp.add(sm);
-      if (hs(nm + 'aw') < 0.42) {
-        const c1 = bg, c2 = '#e8e2d2', at = ctex(64, 64, (g) => { for (let k = 0; k < 8; k++) { g.fillStyle = k % 2 ? c1 : c2; g.fillRect(k * 8, 0, 8, 64); } g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(0, 56, 64, 8); });
+      if (SH?.neon) { const ne = new THREE.Mesh(new THREE.PlaneGeometry(sw * 0.8, 0.5), new THREE.MeshBasicMaterial({ map: textTex(nm, '#000000', fgc, font, 1024, 112), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false })); ne.position.copy(V(cxm + nx * 0.22, cym + ny * 0.22, zs)); ne.rotation.y = ang + Math.PI / 2; grp.add(ne); nightOn.push(ne); }
+      if (SH ? !!SH.aw : hs(nm + 'aw') < 0.42) {
+        const c1 = SH?.aw || bg, c2 = '#e8e2d2', at = ctex(64, 64, (g) => { for (let k = 0; k < 8; k++) { g.fillStyle = k % 2 ? c1 : c2; g.fillRect(k * 8, 0, 8, 64); } g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(0, 56, 64, 8); });
         const am = psxMaterial({ map: at, side: THREE.DoubleSide }); const aw = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.05, sw - 0.2), am);
         aw.position.copy(V(cxm + nx * 0.68, cym + ny * 0.68, base + 0.3 + WALK + 2.86)); aw.rotation.set(0, ang, 0); aw.rotateZ(-0.38); grp.add(aw);
         const val = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.22, sw - 0.2), am); val.position.copy(V(cxm + nx * 1.27, cym + ny * 1.27, base + 0.3 + WALK + 2.52)); val.rotation.y = ang; grp.add(val);
@@ -322,7 +357,8 @@ export function buildBroadway({ S, ground, T = {}, col }) {
   mesh(headD, psxMaterial({ tint: 0xd8d2c0 }), dayOn);
   { const g = headN.build(); if (g) { const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xffe0a8 })); m.frustumCulled = false; m.visible = false; grp.add(m); nightOn.push(m); } }
   // lamp banners (Broadway district) and parking signs
-  { const banT = ctex(64, 160, (g, w, h) => { g.fillStyle = '#7a1418'; g.fillRect(0, 0, w, h); g.fillStyle = '#e8c070'; g.fillRect(0, 0, w, 8); g.fillRect(0, h - 8, w, 8); g.save(); g.translate(w / 2 + 8, h / 2); g.rotate(-Math.PI / 2); g.font = 'bold 30px Questrial'; g.textAlign = 'center'; g.fillStyle = '#f4ead0'; g.fillText('BROADWAY', 0, 0); g.restore(); g.font = '14px Questrial'; g.fillStyle = '#f4ead0'; g.textAlign = 'center'; g.fillText('since', 14, h - 22); });
+  { const banT = ctex(128, 320, (g, w, h) => { g.fillStyle = '#7a1418'; g.fillRect(0, 0, w, h); g.fillStyle = '#e8c070'; g.fillRect(0, 0, w, 10); g.fillRect(0, h - 10, w, 10); g.fillRect(6, 16, w - 12, 2); g.fillRect(6, h - 18, w - 12, 2);
+      g.save(); g.translate(w / 2, h / 2); g.rotate(-Math.PI / 2); g.font = '600 64px Questrial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#f4ead0'; let f = 64; while (g.measureText('Broadway').width > h - 50) { f -= 2; g.font = `600 ${f}px Questrial`; } g.fillText('Broadway', 0, 2); g.restore(); });   // reads ONLY 'Broadway' (user)
     const pT = ctex(96, 128, (g, w, h) => { g.fillStyle = '#f4f4ee'; g.fillRect(0, 0, w, h); g.strokeStyle = '#1a6a3a'; g.lineWidth = 5; g.strokeRect(3, 3, w - 6, h - 6); g.fillStyle = '#1a6a3a'; g.font = 'bold 54px Questrial'; g.textAlign = 'center'; g.fillText('P', w / 2, 52); g.font = 'bold 18px Questrial'; g.fillText('2 HR', w / 2, 76); g.font = '13px Questrial'; g.fillText('9AM - 6PM', w / 2, 96); g.fillText('MON - SAT', w / 2, 114); });
     const bm = psxMaterial({ map: banT, side: THREE.DoubleSide }), pm = psxMaterial({ map: pT, side: THREE.DoubleSide });
     for (const [x, y, z, s, k] of banners) { const m = new THREE.Mesh(new THREE.PlaneGeometry(k ? 0.45 : 0.55, k ? 0.6 : 1.35), k ? pm : bm); m.position.copy(V(x, y, z)); m.frustumCulled = false; grp.add(m); } }
@@ -349,12 +385,15 @@ export function buildBroadway({ S, ground, T = {}, col }) {
   if (theatreB) {
     const b = theatreB; let best = null; for (let i = 0; i < b.f.length; i++) { const a = b.f[i], c = b.f[(i + 1) % b.f.length], mx = (a[0] + c[0]) / 2, my = (a[1] + c[1]) / 2, L = Math.hypot(c[0] - a[0], c[1] - a[1]); if (L < 4) continue; const d = Math.abs(mx - cx(my)) + (Math.abs(c[0] - a[0]) > Math.abs(c[1] - a[1]) ? 8 : 0); if (!best || d < best.d) best = { d, a, c, mx, my, L }; }
     if (best) { const { a, c, mx, my, L } = best, ux = (c[0] - a[0]) / L, uy = (c[1] - a[1]) / L; let nx = uy, ny = -ux; if ((cx(my) - mx) * nx < 0) { nx = -nx; ny = -ny; }
-      const z = gz(mx + nx * 2, my + ny * 2) + WALK, ang = Math.atan2(ny, nx), mw = Math.min(L * 0.7, 11), face = textTex('NOW PLAYING · NO COUNTY FOR OLD MEN · TWICE', '#f6f2e6', '#141414', 'bold 64px Questrial', 1024, 160, '#e8b830');
+      const z = gz(mx + nx * 2, my + ny * 2) + WALK, ang = Math.atan2(ny, nx), mw = Math.min(L * 0.7, 11), face = textTex('NOW PLAYING · NO COUNTY FOR OLD MEN · TWICE', '#f6f2e6', '#141414', 'bold 64px Questrial', 1024, 160, '#163a8a');
       const mq = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.3, mw), [new THREE.MeshBasicMaterial({ map: face }), new THREE.MeshBasicMaterial({ color: 0x2a2a2a }), new THREE.MeshBasicMaterial({ color: 0x3a3a3a }), new THREE.MeshBasicMaterial({ color: 0xfff0c0 }), new THREE.MeshBasicMaterial({ color: 0x2a2a2a }), new THREE.MeshBasicMaterial({ color: 0x2a2a2a })]);
       mq.position.copy(V(mx + nx * 1.3, my + ny * 1.3, z + 4.0)); mq.rotation.y = ang; grp.add(mq);
-      const top = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.5, mw * 0.98), new THREE.MeshBasicMaterial({ map: textTex('BROADWAY', '#8a1410', '#ffe9b0', 'bold 90px Questrial') })); top.position.copy(V(mx + nx * 1.3, my + ny * 1.3, z + 4.9)); top.rotation.y = ang; grp.add(top);
-      const c2 = document.createElement('canvas'); c2.width = 128; c2.height = 1024; const g = c2.getContext('2d'); g.fillStyle = '#7a0e0c'; g.fillRect(0, 0, 128, 1024); g.strokeStyle = '#ffd890'; g.lineWidth = 8; g.strokeRect(8, 8, 112, 1008); g.fillStyle = '#fff4d0'; g.font = 'bold 104px Questrial'; g.textAlign = 'center'; g.textBaseline = 'middle'; [...'BROADWAY'].forEach((ch, i) => g.fillText(ch, 64, 72 + i * 122));
+      const top = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.5, mw * 0.98), new THREE.MeshBasicMaterial({ map: textTex('BROADWAY', '#163a8a', '#ffffff', 'bold 90px Questrial', 1024, 128, '#ffffff') })); top.position.copy(V(mx + nx * 1.3, my + ny * 1.3, z + 4.9)); top.rotation.y = ang; grp.add(top);
+      const c2 = document.createElement('canvas'); c2.width = 128; c2.height = 1024; const g = c2.getContext('2d'); g.fillStyle = '#163a8a'; g.fillRect(0, 0, 128, 1024); g.strokeStyle = '#ffffff'; g.lineWidth = 8; g.strokeRect(8, 8, 112, 1008); g.fillStyle = '#ffffff'; g.font = 'bold 104px Questrial'; g.textAlign = 'center'; g.textBaseline = 'middle'; [...'BROADWAY'].forEach((ch, i) => g.fillText(ch, 64, 72 + i * 122));
       const bt = new THREE.CanvasTexture(c2); bt.colorSpace = THREE.SRGBColorSpace; const blade = new THREE.Mesh(new THREE.BoxGeometry(1.6, 8, 0.35), new THREE.MeshBasicMaterial({ map: bt })); blade.position.copy(V(mx + nx * 1.0 + ux * (mw / 2 - 0.8), my + ny * 1.0 + uy * (mw / 2 - 0.8), z + 9.2)); blade.rotation.y = ang; grp.add(blade);
+      { const sw = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.25, 0.3, 20, 1, false, 0, Math.PI), [new THREE.MeshBasicMaterial({ color: 0x163a8a }), new THREE.MeshBasicMaterial({ color: 0xffffff }), new THREE.MeshBasicMaterial({ color: 0xffffff })]);
+        sw.position.copy(V(mx + nx * 1.0 + ux * (mw / 2 - 0.8), my + ny * 1.0 + uy * (mw / 2 - 0.8), z + 13.2)); sw.rotation.set(0, ang + Math.PI / 2, Math.PI / 2); sw.rotateX(-0.5); grp.add(sw);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(1.25, 0.07, 4, 20, Math.PI), new THREE.MeshBasicMaterial({ color: 0xffffff })); ring.position.copy(sw.position); ring.rotation.set(0, ang + Math.PI / 2, -0.5); grp.add(ring); }
       lights.push({ pos: V(mx + nx * 2.5, my + ny * 2.5, z + 3.2), col: new THREE.Color(1, 0.9, 0.7), r: 12 }); }
   }
   for (const m of nightOn) m.visible = false;

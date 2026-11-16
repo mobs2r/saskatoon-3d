@@ -1,4 +1,4 @@
-# Asset licences (SPOOFATOON '07)
+# Asset licences (EXHiBiT)
 
 - Map data © OpenStreetMap contributors, ODbL 1.0.
 - Terrain: NRCan HRDEM 1 m LiDAR (Open Government Licence – Canada); AWS Terrain Tiles.

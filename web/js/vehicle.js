@@ -4,6 +4,8 @@
 import * as THREE from 'three';
 import { V } from './world.js';
 import { psxMaterial } from './psx.js';
+import { sfx } from './dialogue.js';
+import { ragdollStart } from './missions.js';
 
 function gaugeCanvas() { const c = document.createElement('canvas'); c.width = 256; c.height = 96; return c; }
 function drawGauges(c, kmh, rpm) {
@@ -16,14 +18,28 @@ function drawGauges(c, kmh, rpm) {
     g.fillStyle = '#7ab'; g.fillText(lab, cx, 88);
   }
 }
+const SMOKE = []; let smokeMat = null;
+function smokePuff(scene, p, black) {
+  if (!smokeMat) { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,0.9)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); smokeMat = new THREE.CanvasTexture(c); }
+  const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeMat, color: black ? 0x222222 : 0x8a8a88, transparent: true, depthWrite: false, opacity: 0.7 })); m.position.copy(p); m.scale.setScalar(0.6); scene.add(m); SMOKE.push({ m, t: 0 });
+  if (SMOKE.length > 80) { const o = SMOKE.shift(); scene.remove(o.m); o.m.material.dispose(); }
+}
+export function tickSmoke(dt, scene) { for (let i = SMOKE.length - 1; i >= 0; i--) { const o = SMOKE[i]; o.t += dt; o.m.position.y += dt * 1.6; o.m.scale.setScalar(0.6 + o.t * 2.2); o.m.material.opacity = Math.max(0, 0.7 - o.t * 0.45); if (o.t > 1.6) { scene.remove(o.m); o.m.material.dispose(); SMOKE.splice(i, 1); } } }
+
+// solid body: dark lower-body + cabin volumes inside the shell so cars never read hollow / see-through (glass shows a cab, not sky)
+export function solidCore(dim) { const [L, W, H] = dim || [4.5, 1.8, 1.45], g = new THREE.Group(), body = psxMaterial({ tint: 0x1c1c1e }), cab = psxMaterial({ tint: 0x0e0e10 });
+  const a = new THREE.Mesh(new THREE.BoxGeometry(L * 0.9, H * 0.36, W * 0.86), body); a.position.y = H * 0.33; g.add(a);
+  const b = new THREE.Mesh(new THREE.BoxGeometry(L * 0.42, H * 0.3, W * 0.78), cab); b.position.set(-L * 0.04, H * 0.66, 0); g.add(b);
+  for (const s of [-1, 1]) { const seat = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.55, 0.5), psxMaterial({ tint: 0x2a2620 })); seat.position.set(-L * 0.06, H * 0.62, s * W * 0.22); g.add(seat); }
+  g.userData.core = true; return g; }
 export class Vehicle {
   constructor({ scene, ground, col, player, car, input }) {
-    Object.assign(this, { scene, ground, col, player, input }); const { c, g, dim } = car; this.c = c; this.g = g; this.dim = dim;
+    Object.assign(this, { scene, ground, col, player, input }); const { c, g, dim } = car; this.c = c; this.g = g; this.dim = dim; this.hp = 100; this.smokeT = 0;
+    if (car.inst) this.parked = car.inst.items;   // swapped in from a parked instance: its static colliders get disabled by parkCollider()
     this.x = c.x; this.y = c.y; this.yaw = c.a * Math.PI / 180; this.v = 0; this.steer = 0; this.driving = false; this.fp = false; this.lookOff = 0; this.lookP = 0;
     this.wb = 3.4; this.L = dim[0]; this.W = dim[1];
     for (const m of g.children) if (m.isMesh) m.material.side = THREE.FrontSide;   // see out through the body from the cab
     this.buildInterior(); this.seat(); this.parkCollider();
-    addEventListener('keydown', (e) => this.key(e), true);
   }
   buildInterior() {
     const I = new THREE.Group(), dark = psxMaterial({ tint: 0x2a2a2e }), grey = psxMaterial({ tint: 0x6a6660 }), cloth = psxMaterial({ tint: 0x4a4a52 });
@@ -82,36 +98,77 @@ export class Vehicle {
   enter() {
     const P = this.player; this.driving = true; P.driving = true; P.mode = 'walk'; P.sub = 'ground'; P.v = 0; P.hv = { x: 0, y: 0 };
     P.obj.visible = false; P.board.visible = false; for (const it of this.parked) it.zTop = -Infinity; this.setFp(this.fp);
-    P.pop?.('E — get out · V — first-person · Space — handbrake', 3);
+    P.pop?.('E — get out · V — first-person · Space — handbrake · N / D-pad → — radio', 3); this.vel = null; window.__RADIO?.carOn(true);
   }
   exit() {
     if (Math.abs(this.v) > 3) { this.player.pop?.('Slow down to get out', 1.5); return; }
-    const P = this.player, lx = -Math.sin(this.yaw), ly = Math.cos(this.yaw); this.driving = false; P.driving = false; this.v = 0; this.setFp(this.fp);
+    const P = this.player, lx = -Math.sin(this.yaw), ly = Math.cos(this.yaw); this.driving = false; P.driving = false; this.v = 0; this.vel = null; this.setFp(this.fp); window.__RADIO?.carOn(false);
     P.obj.visible = true; P.board.visible = true; P.spawn(this.x + lx * (this.W / 2 + 0.7), this.y + ly * (this.W / 2 + 0.7), this.yaw); P.mode = 'walk'; this.parkCollider();
   }
   update(dt) {
     if (!this.driving) return;
     const k = this.input.keys, ax = this.input.move(), thr = ax.y, hand = k.has('Space');
+    // icy November roads: keep a world velocity; the tyres only bleed off sideways slip at a rate set by grip (slush/ice), so the
+    // back steps out under power and the handbrake, and the car carries momentum through corners.
+    const fx0 = Math.cos(this.yaw), fy0 = Math.sin(this.yaw);
+    if (!this.vel || this._lastV !== this.v) this.vel = { x: fx0 * this.v, y: fy0 * this.v };
+    this.v = this.vel.x * fx0 + this.vel.y * fy0; let lat = this.vel.x * fy0 - this.vel.y * fx0;
     const sgn = Math.sign(this.v);
-    if (thr > 0) this.v += (this.v < -0.3 ? 14 : 6.5) * thr * dt;
-    else if (thr < 0) this.v += (this.v > 0.3 ? -14 : -4) * -thr * dt;
+    const pw = this.dead ? 0 : (this.hp < 30 ? 0.6 : 1);
+    const ICE = 1;   // 0 = dry, 1 = packed snow/ice (Saskatoon, late November)
+    if (thr > 0) this.v += (this.v < -0.3 ? 14 - ICE * 6 : 6.5 * pw - ICE * 1.2) * thr * dt;
+    else if (thr < 0) this.v += (this.v > 0.3 ? -14 + ICE * 6 : -4) * -thr * dt;
     else this.v -= sgn * Math.min(Math.abs(this.v), (1.2 + Math.abs(this.v) * 0.05) * dt);
     if (hand) this.v -= sgn * Math.min(Math.abs(this.v), 9 * dt);
     this.v = Math.max(-7, Math.min(26, this.v));
     const maxSteer = 0.6 / (1 + Math.abs(this.v) / 14), want = -ax.x * maxSteer; this.steer += (want - this.steer) * Math.min(1, dt * 6);
-    this.yaw += this.v * Math.tan(this.steer) / this.wb * dt * (hand && Math.abs(this.v) > 6 ? 1.6 : 1);
-    let nx = this.x + Math.cos(this.yaw) * this.v * dt, ny = this.y + Math.sin(this.yaw) * this.v * dt;
+    const grip = hand ? 0.55 : (7 - ICE * 4.6) * (thr > 0.5 && Math.abs(this.v) < 9 ? 0.8 : 1);
+    lat *= Math.exp(-grip * dt);
+    const yrT = this.v * Math.tan(this.steer) / this.wb * (hand && Math.abs(this.v) > 6 ? 1.7 : 1); this.yr = (this.yr || 0) + (yrT - (this.yr || 0)) * Math.min(1, dt * (10 - ICE * 6));
+    this.vel.x = fx0 * this.v + fy0 * lat; this.vel.y = fy0 * this.v - fx0 * lat;   // world velocity before the body turns: it slides
+    this.yaw += this.yr * dt; this.slip = Math.abs(lat);
+    let nx = this.x + this.vel.x * dt, ny = this.y + this.vel.y * dt;
     // collision: centre + nose/tail circles against walls, fences, buildings, parked cars (curbs are stepped over)
     const zf = this.ground.at(nx, ny); let hit = false;
     for (const off of [this.L * 0.3, 0, -this.L * 0.3]) {
       const p = { x: nx + Math.cos(this.yaw) * off, y: ny + Math.sin(this.yaw) * off }, ox = p.x, oy = p.y;
       if (this.col.resolve(p, this.W / 2, zf + 0.25, 0.4)) { nx += p.x - ox; ny += p.y - oy; hit = true; }
     }
-    if (hit) { if (Math.abs(this.v) > 8) this.player.pop?.('CRUNCH', 1); this.v *= -0.25; }
-    this.x = nx; this.y = ny; this.seat();
+    if (hit) { const sp = Math.hypot(this.vel.x, this.vel.y); if (sp > 8) { this.player.pop?.('CRUNCH', 1); this.damage(sp * 1.6); } this.v *= -0.25; this.vel.x *= -0.25; this.vel.y *= -0.25; }
+    this.runOver(nx, ny);
+    if (this.hp < 45 && (this.smokeT -= dt) < 0) { this.smokeT = this.hp < 20 ? 0.05 : 0.12; smokePuff(this.scene, V(nx + Math.cos(this.yaw) * this.L * 0.38, ny + Math.sin(this.yaw) * this.L * 0.38, this.z + this.dim[2] * 0.75), this.hp < 20); }
+    this.x = nx; this.y = ny; this.seat(); if (this.trailer) this.tickTrailer(dt);
+    { const nf = Math.cos(this.yaw), nfy = Math.sin(this.yaw); this.v = this.vel.x * nf + this.vel.y * nfy; this._lastV = this.v; }
+    if (this.slip > 2.5 && Math.abs(this.v) > 4 && (this.slT = (this.slT || 0) - dt) < 0) { this.slT = 0.08; smokePuff(this.scene, V(this.x - Math.cos(this.yaw) * this.L * 0.35, this.y - Math.sin(this.yaw) * this.L * 0.35, this.z + 0.2), false); }   // snow spray when sliding
+    const R = window.__RADIO; if (R) { const b = R.bounce(); if (b) { this.g.position.y += b * 0.16; this.g.rotateX(Math.sin(performance.now() / 90) * b * 0.02); } }
     this.wheel.rotation.x = -this.steer * 4;
     const P = this.player; P.p.x = this.x; P.p.y = this.y; P.z = this.z; P.yaw = this.yaw; P.carV = this.v;
     if (this.fp && (this.gtT = (this.gtT || 0) + dt) > 0.1) { this.gtT = 0; drawGauges(this.gc, Math.abs(this.v) * 39.37, 0.8 + Math.abs(this.v) / 26 * 4.5); this.gt.needsUpdate = true; }
+  }
+  // TRAILER (Peter Frost's MG run): a single-axle utility trailer on the rear hitch. Kinematic tractor-trailer model: the
+  // trailer's yaw relaxes toward the line from its axle to the hitch at a rate set by speed / drawbar length, so it swings
+  // wide in corners, jack-knifes if you reverse hard, and bumps (and is pushed back) by walls. Heavier load = slower car.
+  attachTrailer(g, len = 3.6) { this.trailer = { g, len, yaw: this.yaw, hp: 100 }; this.scene.add(g); this.tickTrailer(0); }
+  detachTrailer() { const t = this.trailer; this.trailer = null; return t; }
+  tickTrailer(dt) {
+    const t = this.trailer, hx = this.x - Math.cos(this.yaw) * (this.L / 2 + 0.25), hy = this.y - Math.sin(this.yaw) * (this.L / 2 + 0.25);
+    const ax = hx - Math.cos(t.yaw) * t.len, ay = hy - Math.sin(t.yaw) * t.len; let want = Math.atan2(hy - ay, hx - ax);
+    t.yaw += Math.atan2(Math.sin(want - t.yaw), Math.cos(want - t.yaw)) * Math.min(1, dt * Math.abs(this.v) / t.len * 1.1 + (dt ? 0 : 1));
+    const da = Math.atan2(Math.sin(this.yaw - t.yaw), Math.cos(this.yaw - t.yaw)); if (Math.abs(da) > 1.25) { t.yaw = this.yaw - Math.sign(da) * 1.25; if (Math.abs(this.v) > 2) this.v *= 0.9; }   // jack-knife stop
+    let cx = hx - Math.cos(t.yaw) * t.len * 0.55, cy = hy - Math.sin(t.yaw) * t.len * 0.55; const p = { x: cx, y: cy };
+    if (dt && this.col.resolve(p, 0.9, this.ground.at(cx, cy) + 0.25, 0.4)) { t.yaw += (Math.random() - 0.5) * 0.05; this.v *= 0.96; if (Math.abs(this.v) > 9) { t.hp -= Math.abs(this.v) * 0.6; this.player.pop?.('TRAILER SCRAPE', 0.8); } }
+    t.x = cx; t.y = cy; const zf = this.ground.at(hx, hy), zr = this.ground.at(ax, ay);
+    t.g.position.copy(V(cx, cy, (zf + zr) / 2)); t.g.rotation.set(0, 0, 0); t.g.quaternion.setFromEuler(new THREE.Euler(0, t.yaw, Math.atan2(zf - zr, t.len), 'YXZ'));
+    if (this.v > 19) this.v = 19;   // loaded: tops out lower
+    for (const w of t.g.userData.wheels || []) w.rotation.z -= this.v * dt / 0.33;
+  }
+  damage(n) { this.hp = Math.max(0, this.hp - n); if (this.hp <= 0 && !this.dead) { this.dead = true; this.player.pop?.('ENGINE DEAD', 2); } }
+  // zombies (and hostile NPCs) in the bumper's path get knocked flying (ragdoll); a little speed and paint lost each time
+  runOver(x, y) {
+    const L = window.__LIFE, sp = Math.abs(this.v); if (!L || sp < 3.5) return; const c = Math.cos(this.yaw), s = Math.sin(this.yaw), hl = this.L / 2 + 0.4, hw = this.W / 2 + 0.45;
+    const test = (u) => { const dx = u.x - x, dy = u.y - y, a = dx * c + dy * s, b = -dx * s + dy * c; return Math.abs(a) < hl && Math.abs(b) < hw && a * Math.sign(this.v) > -0.2; };
+    for (const z of L.zombies) { const u = z.userData; if (u.dead || !test(u)) continue; L.killZombie(z, 'player', { x: x - c * 3 * Math.sign(this.v), y: y - s * 3 * Math.sign(this.v) }, 1.2 + sp * 0.12); this.v *= 0.9; this.damage(1.5); sfx('thud'); }
+    for (const n of L.npcs) { const u = n.userData; if (u.dead || !u.raider || !test(u)) continue; u.dead = true; ragdollStart(n, x - c * 3, y - s * 3, 1.4); sfx('thud'); this.v *= 0.85; }
   }
   updateCamera(camera, dt, L) {
     if (this.fp) {
@@ -130,4 +187,54 @@ export class Vehicle {
     this.cc = this.cc ? this.cc.lerp(want, Math.min(1, dt * 6)) : want.clone(); camera.position.copy(this.cc);
     const t = V(this.x + Math.cos(this.yaw) * 2, this.y + Math.sin(this.yaw) * 2, this.z + 1.3); camera.lookAt(t);
   }
+}
+
+// Every intact parked car is drivable: E / F (or gamepad B) beside one swaps its instance for a free Vehicle. Cars you leave stay
+// where you parked them (still drivable). Police cruisers and wrecks are never drivable.
+export class VehicleManager {
+  constructor({ scene, ground, col, player, input, cars }) {
+    Object.assign(this, { scene, ground, col, player, input, cars }); this.list = []; this.active = null; this.m4 = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (const d of cars?.userData.drivable || []) this.list.push(new Vehicle({ scene, ground, col, player, car: d, input }));
+    addEventListener('keydown', (e) => { if (e.repeat) return; if (e.code === 'KeyE' || e.code === 'KeyF') { if (this.toggle()) e.stopImmediatePropagation(); } else if (e.code === 'KeyV' && this.active?.driving) { e.stopImmediatePropagation(); this.active.setFp(!this.active.fp); } }, true);
+  }
+  get driving() { return !!this.active?.driving; }
+  get fp() { return this.active?.fp; }
+  nearest(r = 3.6) {
+    const P = this.player.p; let best = null, bd = r;
+    for (const v of this.list) { const d = Math.hypot(P.x - v.x, P.y - v.y) - v.L * 0.25; if (d < bd) { bd = d; best = { v }; } }
+    for (const k of this.cars?.userData.parked || []) { if (k.taken) continue; const d = Math.hypot(P.x - k.c.x, P.y - k.c.y) - k.dim[0] * 0.25; if (d < bd) { bd = d; best = { k }; } }
+    return best;
+  }
+  adopt(k) {   // parked instance -> free Vehicle
+    const P = k.proto, g = new THREE.Group(), PAINT = this.cars.userData.PAINT; k.taken = true;
+    if (P.paint) g.add(new THREE.Mesh(P.paint, psxMaterial({ vertexColors: true, side: THREE.DoubleSide, tint: PAINT[k.c.c] ?? 0xcccccc }))); g.add(solidCore(k.dim));
+    if (P.detail) g.add(new THREE.Mesh(P.detail, psxMaterial({ vertexColors: true, side: THREE.DoubleSide })));
+    g.traverse(o => o.frustumCulled = false); this.cars.add(g);
+    for (const im of [k.ip, k.id, k.ic]) if (im) { im.setMatrixAt(k.i, this.m4); im.instanceMatrix.needsUpdate = true; }
+    k.plat.off = true; const v = new Vehicle({ scene: this.scene, ground: this.ground, col: this.col, player: this.player, car: { c: k.c, g, dim: k.dim, inst: k }, input: this.input });
+    this.list.push(v); return v;
+  }
+  // a free drivable vehicle placed by a setpiece (e.g. the Exhibition pickup with the MG trailer)
+  spawn({ m, x, y, a = 0, c = 'white' }) {
+    const P = this.cars.userData.protos[m], g = new THREE.Group(), PAINT = this.cars.userData.PAINT;
+    if (P.paint) g.add(new THREE.Mesh(P.paint, psxMaterial({ vertexColors: true, side: THREE.DoubleSide, tint: PAINT[c] ?? 0xcccccc }))); g.add(solidCore(this.cars.userData.DIM[m]));
+    if (P.detail) g.add(new THREE.Mesh(P.detail, psxMaterial({ vertexColors: true, side: THREE.DoubleSide })));
+    g.traverse(o => o.frustumCulled = false); this.cars.add(g);
+    const v = new Vehicle({ scene: this.scene, ground: this.ground, col: this.col, player: this.player, car: { c: { m, x, y, a, c }, g, dim: this.cars.userData.DIM[m] }, input: this.input });
+    this.list.push(v); return v;
+  }
+  remove(v) { if (this.active === v) { if (v.driving) { v.v = 0; v.exit(); } this.active = null; } for (const it of v.parked || []) it.zTop = -Infinity; v.g.removeFromParent(); if (v.trailer) v.trailer.g.removeFromParent(); this.list = this.list.filter(q => q !== v); }
+  toggle() {
+    if (this.active?.driving) { this.active.exit(); if (!this.active.driving) this.active = null; return true; }
+    if (window.__MS?.blocking || this.player.paused || this.player.driving) return false;
+    const n = this.nearest(); if (!n) return false; const v = n.v || this.adopt(n.k);
+    if (v.dead) { this.player.pop?.("It won't start", 1.5); return true; }
+    this.active = v; v.enter(); return true;
+  }
+  enter() { const n = this.nearest(1e9); if (!n) return; this.active = n.v || this.adopt(n.k); this.active.enter(); }
+  exit() { this.active?.exit(); if (!this.active?.driving) this.active = null; }
+  setFp(on) { this.active?.setFp(on); }
+  update(dt) { this.active?.update(dt); }
+  updateCamera(camera, dt, L) { this.active?.updateCamera(camera, dt, L); }
+  get x() { return this.active?.x; } get y() { return this.active?.y; } get v() { return this.active?.v || 0; } get yaw() { return this.active?.yaw; } set yaw(a) { if (this.active) this.active.yaw = a; }
 }

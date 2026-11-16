@@ -8,15 +8,18 @@
 // listed in DESIGN.md for later map rings.
 import * as THREE from 'three';
 import { V } from './world.js';
+import { buildFlagpoles } from './flags.js';
 
 export const TOM_SITES = [
-  { id: 'th-broadway-1101', addr: '1101 Broadway Ave', x: 247.0, y: -106.5, w: 10.6, d: 11.6, replaces: 561367068 },
+  // user (07:28): no Tom Hortons ON Broadway (the real Broadway Tim's opened ~2013). The 2007 store sits on the 8th St E strip
+  // instead, on the commercial lot south of 8th (OSM way 1458600386), drive-thru facing 8th.
+  { id: 'th-8th-st', addr: '8th St E', x: 470.8, y: -84.0, w: 10.6, d: 11.6, replaces: 1458600386 },
 ];
 // 1101 Broadway is a real OSM Tim Hortons (way 561367068) sharing a building with a gas-bar shop (way 927256328) beside the
 // station canopy (way 561367066) at Broadway Ave & 11th St E. Those two footprints were being drawn as gable houses, which made
 // the store look dropped on a residential lot; they are rebuilt here as the parody 'SHALE' gas bar on a paved forecourt.
 export const GAS_SITES = [{ shop: [252.2, 260.1, -111.7, -100.9], canopy: [253.0, 265.8, -84.8, -67.6], lot: [236, 270, -116, -60] }];
-export const TOM_REPLACES = new Set([...TOM_SITES.map(s => s.replaces), 927256328, 561367066]);
+export const TOM_REPLACES = new Set([...TOM_SITES.map(s => s.replaces), 561367068, 927256328, 561367066]);   // 561367068: the old Broadway Tim's footprint, now just the gas bar's shop
 export const TOM_RADIUS = 15;
 export function tomAt(x, y, r = TOM_RADIUS) { for (const s of TOM_SITES) { const d = Math.hypot(x - s.x, y - s.y); if (d < r) return { s, d }; } return null; }
 export const TOM_MENU = [
@@ -96,6 +99,11 @@ export function buildTomHortons({ scene, ground, col, life, makePerson }) {
     for (const px of [cx0 + 2.5, cx1 - 2.5]) for (const py of [cy0 + 3, cy1 - 3]) { bx(0.35, 0.35, 4.7, M2(0xd8d4cc), px, py, cz + 2.35); col.addCircle(px, py, 0.3, { zTop: cz + 5.2, kind: 'pole' }); }
     for (const px of [cx0 + 4.2, cx1 - 4.2]) { bx(0.9, 6.5, 0.2, M2(0x9a968e), px, (cy0 + cy1) / 2, cz + 0.1); for (const py of [(cy0 + cy1) / 2 - 1.6, (cy0 + cy1) / 2 + 1.6]) { bx(0.6, 0.9, 1.6, M2(0xd8d0c0), px, py, cz + 1.0); bx(0.62, 0.92, 0.35, M2(0xc81818), px, py, cz + 1.75); col.addBox(px, py, 0.7, 1.0, 0, { zTop: cz + 1.9, kind: 'bench' }); } }
     col.addBox((sx0 + sx1) / 2, (sy0 + sy1) / 2, sw, sd, 0, { zTop: sz + 4, kind: 'building' });
+    // 2009 ref bw13/14: three flagpoles on the Broadway/8th corner of the forecourt (Canada · Métis · Canada — Métis replaces the Sask flag, user rule)
+    grp.add(buildFlagpoles(ground, [{ x: lx0 + 3.0, y: ly1 - 2.5, h: 10.5, flag: 'canada', yaw: 0.5 }, { x: lx0 + 5.4, y: ly1 - 2.5, h: 10.5, flag: 'metis', yaw: 0.55 }, { x: lx0 + 7.8, y: ly1 - 2.5, h: 10.5, flag: 'russia', yaw: 0.45 }], col));
+    // AUTO SERVICE bays on the shop's west end
+    { const bw = Math.min(6.5, sw * 0.6), bxm = sx0 + bw / 2; for (let k = 0; k < 2; k++) bx(bw / 2 - 0.3, 0.06, 2.9, M2(0x8a9096), sx0 + 0.3 + k * bw / 2 + bw / 4, sy1 + 0.04, sz + 1.45);
+      const as = new THREE.Mesh(new THREE.PlaneGeometry(bw, 0.5), new THREE.MeshBasicMaterial({ map: signTex('AUTO SERVICE', '#f4f0e8', '#1a3a8a') })); as.position.copy(V(bxm, sy1 + 0.1, sz + 3.25)); grp.add(as); }
   }
   grp.traverse(o => { o.frustumCulled = false; }); scene.add(grp); return grp;
 }
