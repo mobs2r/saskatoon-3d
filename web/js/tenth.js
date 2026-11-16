@@ -36,7 +36,7 @@ const TINT = {
 // called BEFORE buildBuildings: tints + heights + which footprints the construction sites replace
 export function preTenth(S) {
   S.tint ||= {}; Object.assign(S.tint, TINT);
-  for (const r of S.roads) if ([256402689, 256402645, 256402904].includes(r.id)) r.s = 'gravel';   // the mission alley is gravel (bw67–70)
+  for (const r of S.roads) if ([256402689, 256402645, 256402904, 256402152, 256403027].includes(r.id)) r.s = 'gravel';   // + the Penthouse back lane (refs/penthouse_south: gravel/dirt alley)   // the mission alley is gravel (bw67–70)
   const B = (id) => S.buildings.find(b => b.id === id); const a6 = B(1452773101); if (a6) a6.e = 17.4;
   const skip = [1449278436, 1449278429]; S.__sites = [MAIN_SITE];
   const pick = (x, y, filt) => { let best = null, bd = 1e9; for (const b of S.buildings) { if (b.k !== 'house' || skip.includes(b.id)) continue; const [cx, cy] = cen(b.f); if (filt && !filt(cx, cy)) continue; const d = Math.hypot(cx - x, cy - y); if (d < bd) { bd = d; best = b; } } return best; };

@@ -202,9 +202,9 @@ export async function buildPenthouse(S, ground, T, col, scene) {
       if (s > 0) { rail.box(x + 2.6, z + 1.0, -(y + s * 1.38), 5.2, 0.05, 0.05); for (let k = 0; k < 6; k++) rail.box(x + 0.2 + k * 1.0, z + 0.5, -(y + s * 1.38), 0.04, 1.0, 0.04); }
       else { railT.box(x + 2.6, z + 1.02, -(y + s * 1.38), 5.2, 0.06, 0.07); railT.box(x + 2.6, z + 0.1, -(y + s * 1.38), 5.2, 0.05, 0.05); for (let k = 0; k <= 40; k++) railT.box(x + 0.0 + k * 0.13, z + 0.56, -(y + s * 1.38), 0.025, 0.9, 0.025);   // tan vertical-picket railing (2013 rear ref)
         for (const sx of [0, 5.2]) railT.box(x + sx, z + 0.5, -(y + s * 0.7), 0.05, 1.0, 1.4);
-        dk2.box(x + 2.6, z + 1.3, -(y + s * 0.03), 4.6, 2.5, 0.06); } }   // charcoal/brown siding at the back of each rear balcony
+        dk2.box(x + 2.6, z + 1.3, -(y + s * 0.03), 4.6, 2.5, 0.06); rail.box(x + 1.6, z + 1.08, -(y + s * 0.08), 1.9, 2.05, 0.04); railT.box(x + 1.6, z + 1.08, -(y + s * 0.07), 2.0, 2.15, 0.02); railT.box(x + 3.9, z + 1.25, -(y + s * 0.25), 0.62, 0.42, 0.45); } }   // sliding door + window AC per bay   // charcoal/brown siding at the back of each rear balcony
   }
-  shell.add(new THREE.Mesh(bal.build(), psxMaterial({ map: TX.fascia })), new THREE.Mesh(rail.build(), psxMaterial({ tint: 0x262422 })), new THREE.Mesh(railT.build(), psxMaterial({ map: TX.steel, tint: 0xc8b48a })), new THREE.Mesh(dk2.build(), psxMaterial({ map: TX.skirt, tint: 0x4a4038 })));
+  shell.add(new THREE.Mesh(bal.build(), psxMaterial({ map: TX.fascia })), new THREE.Mesh(rail.build(), psxMaterial({ tint: 0x262422 })), new THREE.Mesh(railT.build(), psxMaterial({ map: TX.steel, tint: 0xc8b48a })), new THREE.Mesh(dk2.build(), psxMaterial({ map: TX.skirt, tint: 0x6e5e4e })));
   // night: ~13% of the balcony bays have warm lit windows (seeded per bay), two balcony lanterns, a faint moon fill on the facade
   const lit = new THREE.Group(); { let sd3 = 97; const r3 = () => (sd3 = (sd3 * 16807) % 2147483647) / 2147483647;
     const wm = [0xffc070, 0xffd9a0, 0xf2b060].map(c => new THREE.MeshBasicMaterial({ color: c, fog: true }));

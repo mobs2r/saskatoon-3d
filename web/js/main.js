@@ -184,6 +184,8 @@ async function main() {
       try { const FD = new Set((await fetch('data/fence_drop.json').then(r => r.json())).drop); P.barriers = P.barriers.filter((b, i) => !FD.has(i)); } catch (e) { console.warn('fence_drop', e); }
       // satellite: the Penthouse rear lot and front lawn are open (no lot-line fences between the building and the lane / 10th St)
       P.barriers = P.barriers.filter(b => b.src?.startsWith('osm') || !b.pts.some(([x, y]) => x > -522 && x < -400 && y > 266.5 && y < 320));
+      // refs/penthouse_south: chain-link (not wood board) along the south side of the gravel lane behind the Penthouse
+      for (const b of P.barriers) if (b.k === 'fence' && b.pts.every(([x, y]) => x > -540 && x < -395 && y > 248 && y < 266.5)) { b.style = 'chainlink'; b.h = Math.min(b.h || 1.5, 1.5); }
       // Vlad's Gas Bar forecourt (Broadway/8th): open lot, no fence across the pumps (fence pieces fully inside the lot are dropped)
       for (const G of GAS_SITES) { const [x0, x1, y0, y1] = G.lot; P.barriers = P.barriers.filter(b => !b.pts.some(([x, y]) => x > x0 + 1 && x < x1 - 1 && y > y0 + 1 && y < y1 - 1)); }
       let r = cleanFences(P.barriers, inB); const r2 = cleanFences(r.barriers, inB); r = { ...r2, dropped: r.dropped + r2.dropped }; console.log('fences', P.barriers.length, '->', r.barriers.length, 'runs; dropped', r.dropped, 'of', r.pieces, 'pieces'); window.__FENCES = { before: P.barriers.length, after: r.barriers.length, dropped: r.dropped, pieces: r.pieces }; P.barriers = r.barriers; }

@@ -30,7 +30,8 @@ export function sideGeo(dir) {
   const px = dir > 0 ? T.x1 : T.x0, L = dir > 0 ? T.xE - T.x1 : T.x0 - T.xW, G = dir > 0 ? T.GE : T.GW, F = T.F, mid = (F + G) / 2;
   const tA = L - 2.4, tE = L - 0.4, nS = Math.ceil((G - F) / 0.17), uS1 = L - 4, uS0 = uS1 - nS * 0.3;
   const hA = (u) => u <= 4 ? F : u >= tA ? mid : F + (mid - F) * (u - 4) / (tA - 4);
-  const hB = (u) => u <= 4 ? G : u >= tA ? mid : G + (mid - G) * (u - 4) / (tA - 4);
+  const GB = (dir > 0 ? T.GBE : T.GBW) ?? G;
+  const hB = (u) => u <= 4 ? GB : u >= tA ? mid : GB + (mid - GB) * (u - 4) / (tA - 4);
   const hS = (u) => u <= uS0 ? F : u >= uS1 ? G : F + (G - F) * (u - uS0) / (uS1 - uS0);
   const X = (u) => px + dir * u, U = (x) => (x - px) * dir;
   const d1 = (u) => hB(u) + 0.1, d2 = (u) => Math.max(hS(u), hA(u)) + 0.1;
@@ -40,7 +41,8 @@ export function sideGeo(dir) {
 const sideOf = (x) => x > T.x1 - 0.01 ? sideGeo(1) : x < T.x0 + 0.01 ? sideGeo(-1) : null;
 // wall-cap top (absolute) at x on side s (-1 south, +1 north): never below grade, ≥ 35 cm over the lane beside it (flush at the south exit)
 function capZ(gAt, x, s) { const ya = s < 0 ? Y0 - CAPW : Y1 + CAPW, yb = s < 0 ? Y0 - CAPW - 2 : Y1 + CAPW + 2, g = Math.max(gAt(x, ya), gAt(x, yb) - 0.25), d = sideOf(x); if (!d) return g + 0.1;
-  const u = d.U(x); return Math.max(g, s < 0 ? d.hB(u) + (u < 4 ? 0 : 0.35) : d.hS(u) + 0.35) + 0.1; }
+  const u = d.U(x); if (s < 0 && u > 0.45 && u < 3.85) return Math.max(g, d.hB(u)) + 0.02;   // flush walk-out at the south opening
+  return Math.max(g, s < 0 ? d.hB(u) + (u < 4 ? 0 : 0.35) : d.hS(u) + 0.35) + 0.1; }
 export function tunnelRails(gAt) {
   const out = [];
   for (const dir of [1, -1]) { const d = sideGeo(dir), P = (u0, u1, y, f) => d.brk(u0, u1).map(u => [d.X(u), y, f(u)]);
@@ -66,6 +68,8 @@ export function carveTunnel(ground) {
   T.roof = roof; T.F = Math.min(11.0, roof - T.clear - 0.5);
   const avg = (x) => { let s = 0; for (const y of rows) s += H[idx(x, y)]; return s / rows.length; };
   T.GE = avg(T.xE); T.GW = avg(T.xW);
+  // lane B tops out at the portal end and walks out south onto the sidewalk: match that grade (board test found a 1.2 m step on the W side)
+  T.GBE = Math.max(H[idx(T.x1 + 2, Y0 - 4)], H[idx(T.x1 + 4, Y0 - 4)]); T.GBW = Math.max(H[idx(T.x0 - 2, Y0 - 4)], H[idx(T.x0 - 4, Y0 - 4)]);
   const apply = () => { for (const x of cols) for (const y of rows) { const k = idx(x, y); if (!saved.has(k)) saved.set(k, H[k]); H[k] = T.F - 0.06; } };
   apply();
   // restore only under the freeway (the motorway ribbons drape at grade); the pits stay carved so footways sink under the ramp slab
@@ -154,7 +158,7 @@ export function buildTunnel({ scene, ground, col, saved, T: TX, DAY, terrainMat 
   // roof patch: same 2 m triangulation + heights as the terrain around it, drawn with the terrain material, so the freeway reads untouched
   if (terrainMat) { const st = ground.step, i0 = Math.round((T.x0 - ground.x0) / st), i1 = Math.round((T.x1 - ground.x0) / st), j0 = Math.round((Y0 - CAPW - ground.y0) / st), j1 = Math.round((Y1 + CAPW - ground.y0) / st);
     const Wn = i1 - i0 + 1, Hn = j1 - j0 + 1, pos = new Float32Array(Wn * Hn * 3), nor = new Float32Array(Wn * Hn * 3), hO = (i, j) => { const k = j * ground.w + i; return saved.has(k) ? saved.get(k) : ground.H[k]; };
-    for (let j = 0; j < Hn; j++) for (let i = 0; i < Wn; i++) { const gi = i0 + i, gj = j0 + j, k = j * Wn + i; pos[k * 3] = ground.x0 + gi * st; pos[k * 3 + 1] = hO(gi, gj) + 0.005; pos[k * 3 + 2] = -(ground.y0 + gj * st);
+    for (let j = 0; j < Hn; j++) for (let i = 0; i < Wn; i++) { const gi = i0 + i, gj = j0 + j, k = j * Wn + i; pos[k * 3] = ground.x0 + gi * st; pos[k * 3 + 1] = hO(gi, gj) - 0.06;   // under the restored terrain + road ribbons (it was drawing grass over the freeway lanes: the 'lighter patch') pos[k * 3 + 2] = -(ground.y0 + gj * st);
       const n = new THREE.Vector3(hO(gi - 1, gj) - hO(gi + 1, gj), 2 * st, -(hO(gi, gj - 1) - hO(gi, gj + 1))).normalize(); nor[k * 3] = n.x; nor[k * 3 + 1] = n.y; nor[k * 3 + 2] = n.z; }
     const id = []; for (let j = 0; j < Hn - 1; j++) for (let i = 0; i < Wn - 1; i++) { const a = j * Wn + i, b = a + 1, c = a + Wn, d = c + 1; id.push(a, b, d, a, d, c); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(Wn * Hn * 2), 2)); g.setIndex(id);
@@ -218,7 +222,7 @@ export function buildTunnel({ scene, ground, col, saved, T: TX, DAY, terrainMat 
         piece(u0, u1, y0, y1, za - 0.1, zb - 0.1, Math.min(za, zb) - 0.1 - (s < 0 ? Math.max(G - F, 2) + 1 : Math.max(G - F, 2) + 1), wallC);
         piece(u0 - (i === 0 ? 0 : 0), u1 + (i === b.length - 2 ? 0.04 : 0), y0 - (s < 0 ? 0.05 : 0.04), y1 + (s > 0 ? 0.05 : 0.04), za, zb, Math.min(za, zb) - 0.1, cap); }
       pl(0, L, y0, y1, cz);
-      { const yo = s < 0 ? Y0 - CAPW : Y1 + CAPW; for (let i = 0; i < b.length - 1; i++) col.addSeg([X(b[i]), yo], [X(b[i + 1]), yo], { zTop: Math.max(cz(b[i]), cz(b[i + 1])), kind: 'wall' }); }   // outer face (where the yard sits below the cap)
+      { const yo = s < 0 ? Y0 - CAPW : Y1 + CAPW; for (let i = 0; i < b.length - 1; i++) { if (s < 0 && b[i] >= 0.45 && b[i] < 3.85) continue; col.addSeg([X(b[i]), yo], [X(b[i + 1]), yo], { zTop: Math.max(cz(b[i]), cz(b[i + 1])), kind: 'wall' }); } }   // no lip at the south walk-out   // outer face (where the yard sits below the cap)
       const open = (u) => s < 0 && u > 0.45 && u < 3.85;
       for (let i = 0; i < b.length - 1; i++) { const u0 = b[i], u1 = b[i + 1]; if (open(u0) || open(u1) || (s < 0 && u0 < 3.8 && u1 > 0.5)) continue; col.addSeg([X(u0), yr], [X(u1), yr], { zTop: Math.max(cz(u0), cz(u1)) + 1.0, kind: 'rail', thin: true }); }
       rails(s < 0 ? 3.8 : 0, L, yr, u => cz(u) + 1.0); }
