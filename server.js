@@ -63,10 +63,18 @@ function serveFile(req, res, filePath) {
     const type = MIME[ext] || 'application/octet-stream';
     const accept = String(req.headers['accept-encoding'] || '');
     const useGzip = accept.includes('gzip') && GZIP_EXTS.has(ext);
+    // Always revalidate (ETag/Last-Modified -> cheap 304s). The old 24 h max-age let returning players run a stale mix of
+    // modules from different deploys after an update (seen as a frozen start under the map). Versioned URLs (?v=build,
+    // stamped into index.html at deploy) are immutable, so those can be cached hard.
+    const etag = `W/"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}"`;
+    const versioned = /[?&]v=/.test(req.url || '');
     const headers = {
       'Content-Type': type,
-      'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=86400',
+      'Cache-Control': versioned && ext !== '.html' ? 'public, max-age=31536000, immutable' : 'no-cache',
+      ETag: etag,
+      'Last-Modified': st.mtime.toUTCString(),
     };
+    if (req.headers['if-none-match'] === etag) { res.writeHead(304, headers); res.end(); return; }
 
     if (req.method === 'HEAD' && !useGzip) {
       headers['Content-Length'] = st.size;

@@ -15,7 +15,7 @@ import { buildPelican, PELICAN_CARS, PELICAN_LOT } from './pelican.js';
 import { initNpc, updateRigs } from './npc.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PSX, psxMaterial, terrainMaterial, tex, foliageTex } from './psx.js';
-import { V, Geo, Ground, Colliders, buildFences, buildYards, yardTextures, buildBuildings, buildRoads, buildBridges, buildTrees, buildProps, buildRiver, buildSky } from './world.js';
+import { V, Geo, Ground, Colliders, buildFences, buildYards, yardTextures, buildBuildings, buildRoads, roadAt, buildBridges, buildTrees, buildProps, buildRiver, buildSky } from './world.js';
 import { loadPlayer, makeBoard, Player } from './player.js';
 import { Input, Flick } from './input.js';
 import { buildCars } from './cars.js';
@@ -29,12 +29,23 @@ import { makeCapture } from './replay.js';
 import { buildPenthouse, penthousePad, PENTHOUSE_ID } from './penthouse.js';
 
 const Q = new URLSearchParams(location.search);
-const SHOT = Q.get('shot'), FIXED = Q.has('fixed');
+const SHOT = Q.get('shot'), STEP = Q.has('step'), FIXED = Q.has('fixed') || STEP, FPS = +(Q.get('fps') || 30);
+// ?step: trailer capture. No rAF loop; the capture tool calls window.__step(n) (each call = n fixed 1/FPS frames, virtual clock) and
+// window.__DIR(dt, frame, G) runs at the start of every frame to drive scripted stick/camera/actions. ?nohud hides every overlay.
+if (Q.has('nohud')) { const st = document.createElement('style'); st.textContent = 'body.nohud > *:not(.main3d){display:none!important}'; document.head.appendChild(st); document.body.classList.add('nohud'); }
 if (Q.has('clean')) document.body.classList.add('clean');   // ?clean: trailer/footage mode, gameplay HUD hidden (dialogue still shows)
 const $ = id => document.getElementById(id);
+// deploy build stamp (tools/stamp_build.py): version every same-origin asset URL so a new deploy never mixes with stale cache
+const BUILD = window.__BUILD; const vurl = u => (BUILD && typeof u === 'string' && !/^(blob:|data:|[a-z]+:\/\/)/i.test(u) && !/[?&]v=/.test(u)) ? u + (u.includes('?') ? '&' : '?') + 'v=' + BUILD : u;
+if (BUILD) { const f0 = window.fetch.bind(window); window.fetch = (u, o) => f0(vurl(u), o); THREE.DefaultLoadingManager.setURLModifier(vurl); }
+// visible error line (bottom-left, fades) so a player who hits a bug can screenshot the cause instead of a silent freeze
+function errToast(e) { try { let el = $('errline'); if (!el) { el = document.createElement('div'); el.id = 'errline'; el.style.cssText = 'position:fixed;left:12px;bottom:8px;z-index:99;font:12px Questrial,sans-serif;color:#ffb0a0;text-shadow:0 1px 2px #000;pointer-events:none;max-width:70vw;opacity:.85'; document.body.appendChild(el); }
+  el.textContent = 'error: ' + String(e && (e.message || e)).slice(0, 160); clearTimeout(el._t); el._t = setTimeout(() => el.remove(), 9000); } catch {} }
+addEventListener('error', ev => errToast(ev.error || ev.message));
+addEventListener('unhandledrejection', ev => errToast(ev.reason));
 
 async function imageData(url) {
-  const img = new Image(); img.src = url; await img.decode();
+  const img = new Image(); img.src = vurl(url); await img.decode();
   const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const x = c.getContext('2d'); x.drawImage(img, 0, 0);
   return { w: img.width, h: img.height, d: x.getImageData(0, 0, img.width, img.height).data };
 }
@@ -59,7 +70,7 @@ async function main() {
 
   // ---------- renderer at PSX internal resolution ----------
   const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
-  renderer.outputColorSpace = THREE.LinearSRGBColorSpace; document.body.appendChild(renderer.domElement);
+  renderer.outputColorSpace = THREE.LinearSRGBColorSpace; renderer.domElement.classList.add('main3d'); document.body.appendChild(renderer.domElement);
   const res = (Q.get('res') || '').split('x').map(Number);
   let IW, IH;
   function resize() { IW = res[0] || Math.round(innerWidth / 2); IH = res[1] || Math.round(innerHeight / 2); renderer.setPixelRatio(1); renderer.setSize(IW, IH, false); camera.aspect = IW / IH; camera.updateProjectionMatrix(); rt.setSize(IW, IH); window.__EYES?.resize(IW, IH); post.material.uniforms.px.value.set(1 / IW, 1 / IH); PSX.uniforms.uSnap.value.set(IW / 2, IH / 2); }
@@ -176,7 +187,7 @@ async function main() {
     }
   }
   const world = {
-    ground, col, surface: (x, y, zMax) => col.surfaceAt(x, y, zMax, ground),
+    ground, col, surface: (x, y, zMax) => { const s = col.surfaceAt(x, y, zMax, ground), r = roadAt(x, y); return r !== null && r > s && r - s < 0.45 && (zMax === undefined || r <= zMax + 0.3) ? r : s; },   // stand on the drawn road strip, not the terrain under it
     paved(x, y) {
       if (PH && PH.paved(x, y)) return true;
       const [bx0, by0, pw, ph] = S.play.paved; const i = Math.floor(x - bx0), j = ph - 1 - Math.floor(y - by0);
@@ -272,6 +283,7 @@ async function main() {
   const cam = { yaw: Math.PI / 2, pitch: 0.18, dist: 4.2, off: 0, lastLook: -10, cur: null };
   const sunDir = new THREE.Vector3(-0.55, 0.32, 0.45).normalize();   // low November sun from the south-west, behind cloud
   const clock = new THREE.Clock(); let frames = 0;
+  if (FIXED) clock.getDelta = function () { this.elapsedTime += 1 / FPS; return 1 / FPS; };   // virtual clock: animation time follows frames, not wall time
   const fixedCam = setupShot(SHOT, player, cam, S, ground, PH);
   const tmp = new THREE.Vector3();
   function updateCamera(dt) {
@@ -326,14 +338,38 @@ async function main() {
   let VEH = null; try { const dc = CARS?.userData.drivable?.[0]; if (dc) { VEH = new Vehicle({ scene, ground, col, player, car: dc, input }); window.__VEH = VEH; } } catch (e) { console.warn('vehicle', e); }
   const CAP = makeCapture({ input, ground }); window.__REC = CAP.REC; window.__REPLAY = CAP.REPLAY; window.__CINE = CAP.CINE;
   const SETS = buildCutSets(scene); window.__SETS = SETS;   // cutscene-only interiors (5th-floor hall, rec room); __SETS.play('hall'|'rec', __CINE)
+  // ---- start-up safety net: never leave the player/camera under the terrain or at NaN, and never let one exception kill the loop ----
+  const fin = v => Number.isFinite(v);
+  const terrainAt = (x, y) => { const g = ground.at(x, y); return fin(g) ? g : 0; };
+  let holdT = STEP ? 0 : 0.6, guardN = 0;   // hold the player still for the first moments after load (camera settles, nothing moves under the map)
+  function guardPlayer() {
+    if (VEH?.driving || PH?.state.inside || CAP.CINE.active || fixedCam) return;
+    if (!fin(player.p.x) || !fin(player.p.y) || !fin(player.z) || !fin(player.v ?? 0)) { spawnAt(); cam.cur = null; if (guardN++ < 5) console.warn('guard: player NaN → respawn at the Penthouse'); return; }
+    const g = terrainAt(player.p.x, player.p.y);
+    if (player.z < g - 1.2 && !inTunnel(player.p.x, player.p.y, player.z)) { player.z = world.surface(player.p.x, player.p.y, g + 2) + 0.05; player.vz = 0; if (player.sub === 'air') player.sub = 'ground'; cam.cur = null; if (guardN++ < 5) console.warn('guard: player below terrain → snapped up'); }
+  }
+  function guardCamera() {
+    const c = camera.position;
+    if (!fin(c.x) || !fin(c.y) || !fin(c.z)) { cam.cur = null; c.copy(V(player.p.x - Math.cos(player.yaw) * 4, player.p.y - Math.sin(player.yaw) * 4, player.z + 2)); camera.lookAt(V(player.p.x, player.p.y, player.z + 1.2)); if (guardN++ < 5) console.warn('guard: camera NaN'); return; }
+    if (PH?.state.inside || CAP.CINE.active || fixedCam || window.__POST || c.x > 3000) return;
+    const g = terrainAt(c.x, -c.z);
+    if (c.y < g + 0.25 && !inTunnel(c.x, -c.z, c.y)) { c.y = world.surface(c.x, -c.z, g + 2) + 0.4; if (cam.cur) cam.cur.y = c.y; }
+  }
+  let frameErrs = 0;
   function frame() {
-    let dt = Math.min(clock.getDelta(), 0.05); if (FIXED) dt = 1 / 30; frames++; CAP.tick(dt);
+    try { frameBody(); } catch (e) { if (frameErrs++ < 5) { console.error('frame error', e); errToast(e); } }
+    if (!STEP) requestAnimationFrame(frame);
+  }
+  function frameBody() {
+    let dt = Math.min(clock.getDelta(), 0.05); if (FIXED) dt = 1 / FPS; frames++; if (window.__DIR) window.__DIR(dt, frames, window.__G); CAP.tick(dt);
     input.flickMode = player.mode === 'skate'; input.poll(dt); padEdges();
     if (!ui.paused) {
-      const mv = MS?.blocking ? { x: 0, y: 0 } : input.move(); player.axis.x = mv.x; player.axis.y = mv.y; player.sprint = input.sprint();
+      const mv = MS?.blocking ? { x: 0, y: 0 } : (window.__AXIS || input.move()); player.axis.x = mv.x; player.axis.y = mv.y; player.sprint = input.sprint();
       if (player.mode === 'skate') for (const ev of flick.update(input.flick, dt)) player.flickEvent(ev);
       if (input.pad) { if (input.pad.lt > 0.5 && player.mode === 'skate') { if (!player.grabbing) player.grab(true, 'Melon'); } }
-      if (VEH?.driving) VEH.update(SHOT ? 1 / 30 : dt); else if ((!fixedCam || fixedCam.animate !== false) && !LIFE?.dead) player.update(SHOT ? 1 / 30 : dt, cam.yaw);
+      if (holdT > 0) { holdT -= dt; player.v = 0; player.vz = 0; player.hv = { x: 0, y: 0 }; player.sync(dt); }
+      else if (VEH?.driving) VEH.update(SHOT ? 1 / 30 : dt); else if ((!fixedCam || fixedCam.animate !== false) && !LIFE?.dead) player.update(SHOT ? 1 / 30 : dt, cam.yaw);
+      guardPlayer();
       MS?.update(SHOT ? 1 / 30 : dt); LIFE?.update(SHOT ? 1 / 30 : dt); EGG?.update(SHOT ? 1 / 30 : dt);
       PEL?.update(post.material.uniforms.uNight.value); BWY?.update(post.material.uniforms.uNight.value);
       if (PH && PH.lit) PH.lit.visible = post.material.uniforms.uNight.value > 0.35;
@@ -343,6 +379,8 @@ async function main() {
     else if (!fixedCam || fixedCam.follow) updateCamera(SHOT ? 1 / 30 : dt);
     else { if (fixedCam.fov && camera.fov !== fixedCam.fov) { camera.fov = fixedCam.fov; camera.updateProjectionMatrix(); } camera.position.copy(fixedCam.pos); camera.lookAt(fixedCam.look); }
     if (CAP.CINE.active) CAP.CINE.apply(camera, dt);
+    if (window.__POST) window.__POST(camera, dt, window.__G);   // trailer: scripted camera / handheld layer (after follow + CINE)
+    guardCamera();
     trees.userData.update(camera.position.x, -camera.position.z);
     // flurries around camera
     const fpos = flur.geometry.attributes.position;
@@ -359,9 +397,12 @@ async function main() {
     renderer.setRenderTarget(rt); renderer.render(scene, camera); renderer.setRenderTarget(null); renderer.render(postScene, postCam); EYES?.render(renderer);   // eyes after the grade: never yellowed or fogged
     hud(player, ui, PH, input);
     if (SHOT && frames === (fixedCam?.frames || 40)) window.__shotReady = true;
-    requestAnimationFrame(frame);
   }
+  window.__step = (n = 1) => { for (let i = 0; i < n; i++) frame(); return frames; };
   window.__sim = (sec) => { for (let i = 0; i < sec * 60; i++) player.update(1 / 60, cam.yaw); return player; };
+  window.__G = { player, cam, input, flick, camera, CINE: CAP.CINE, get LIFE() { return LIFE; }, get MS() { return MS; }, get EGG() { return EGG; }, PH, DAY, ground, col, S, get VEH() { return VEH; }, post };
+  if (!SHOT && !STEP) { spawnAt(); cam.cur = null; }
+  if (!STEP) { try { updateCamera(0); camera.updateMatrixWorld(); if (renderer.compileAsync) await Promise.race([renderer.compileAsync(scene, camera), new Promise(r => setTimeout(r, 12000))]); } catch (e) { console.warn('precompile', e); } }
   $('load').remove(); window.__player = player; window.__S = S; window.__PH = PH; window.__cam = cam;
   frame();
 }

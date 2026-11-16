@@ -13,6 +13,8 @@ fi
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 cp -a "$SRC/web/." "$tmp/"
+# stamp a build id (versioned module/asset URLs) so returning players never run a stale cached mix
+python3 "$SRC/tools/stamp_build.py" "$tmp"
 python3 - "$tmp" "$ROOT/web" << 'PY'
 import os, shutil, sys
 src, dst = sys.argv[1], sys.argv[2]
@@ -44,7 +46,7 @@ if [[ ! -d .git ]]; then
   exit 1
 fi
 
-git add -A web
+git add -A web server.js redeploy.sh
 if git diff --cached --quiet; then
   echo "No web/ changes to deploy."
   exit 0

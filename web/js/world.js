@@ -208,13 +208,32 @@ function strip(geo, pts, w, ground, off, uScale = 3, close = false, cell = 0) {
     prevL = Lp; prevR = Rp; prevS = s;
   }
 }
+// rendered road-surface height: the draped strips sit ROAD_OFF above the terrain (plus 5 m chord error on slopes), so feet and the
+// board must stand on the strip, not the terrain under it. Quads are recorded as they're built and binned in an 8 m grid.
+const RQ = [], RG = new Map(), RCELL = 8;
+const rcell = (i, j) => i * 100003 + j;
+export function roadAt(x, y) {
+  const L = RG.get(rcell(Math.floor(x / RCELL), Math.floor(y / RCELL))); if (!L) return null; let best = null;
+  for (const qi of L) { const q = RQ[qi];
+    for (const [a, b, c] of [[q[0], q[1], q[2]], [q[0], q[2], q[3]]]) {
+      const d = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]); if (Math.abs(d) < 1e-9) continue;
+      const u = ((b[1] - c[1]) * (x - c[0]) + (c[0] - b[0]) * (y - c[1])) / d, v = ((c[1] - a[1]) * (x - c[0]) + (a[0] - c[0]) * (y - c[1])) / d, w = 1 - u - v;
+      if (u >= -1e-4 && v >= -1e-4 && w >= -1e-4) { const h = u * a[2] + v * b[2] + w * c[2]; if (best === null || h > best) best = h; }
+    } }
+  return best;
+}
+const recQuads = (g) => ({ quad(a, b, c, d, uv, cell) { const q = [a, b, c, d].map(p => [p.x, -p.z, p.y]); const qi = RQ.push(q) - 1;
+  const xs = q.map(p => p[0]), ys = q.map(p => p[1]);
+  for (let i = Math.floor(Math.min(...xs) / RCELL); i <= Math.floor(Math.max(...xs) / RCELL); i++) for (let j = Math.floor(Math.min(...ys) / RCELL); j <= Math.floor(Math.max(...ys) / RCELL); j++) { const k = rcell(i, j); if (!RG.has(k)) RG.set(k, []); RG.get(k).push(qi); }
+  return g.quad(a, b, c, d, uv, cell); } });
 export function buildRoads(S, ground, T) {
   const asph = new Geo(), old = new Geo(), conc = new Geo(), curbs = new Geo();
+  RQ.length = 0; RG.clear();
   for (const r of S.roads) {
     if (r.k === 'rail' || r.tu) continue;
     const off = roadOffset(r.k);
     const g = ['footway', 'steps', 'pedestrian'].includes(r.k) ? conc : (['service', 'alley', 'path', 'cycleway', 'track'].includes(r.k) ? old : asph);
-    strip(g, r.pts, r.w, ground, off, g === asph ? 4 : 3);
+    strip(recQuads(g), r.pts, r.w, ground, off, g === asph ? 4 : 3);
   }
   // lane markings (painted, worn): yellow centre lines on two-way roads, white lane dashes, edge lines on freeways
   const mk = new Geo(false, true), YEL = new THREE.Color(0.78, 0.62, 0.18), WHT = new THREE.Color(0.82, 0.82, 0.78);

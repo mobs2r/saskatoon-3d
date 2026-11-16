@@ -205,7 +205,7 @@ export function foliageTex(url, thr = 0.35) {
     }
     t.image = mips[0]; t.mipmaps = mips; t.needsUpdate = true;
   };
-  img.src = url; return t;
+  img.src = window.__BUILD && !/^(blob:|data:)/.test(url) && !/[?&]v=/.test(url) ? url + (url.includes('?') ? '&' : '?') + 'v=' + window.__BUILD : url; return t;   // deploy build stamp: never a stale cached texture
 }
 
 // Terrain: landcover-driven ground (dormant grass, leaf litter, sparse snow), affine + snapped
