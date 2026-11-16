@@ -7,7 +7,7 @@ export const V = (x, y, h) => new THREE.Vector3(x, h, -y);
 function hash(n) { n = (n ^ 61) ^ (n >>> 16); n = n + (n << 3); n = n ^ (n >>> 4); n = Math.imul(n, 0x27d4eb2d); n = n ^ (n >>> 15); return (n >>> 0) / 4294967296; }
 
 // ---------- simple geometry accumulator ----------
-class Geo {
+export class Geo {
   constructor(cell = false, color = false) { this.p = []; this.n = []; this.uv = []; this.c = cell ? [] : null; this.col = color ? [] : null; this.idx = []; }
   vert(v, n, u, w, cell = 0, col) { this.p.push(v.x, v.y, v.z); this.n.push(n.x, n.y, n.z); this.uv.push(u, w); if (this.c) this.c.push(cell); if (this.col) this.col.push(col.r, col.g, col.b); return this.p.length / 3 - 1; }
   tri(a, b, c) { this.idx.push(a, b, c); }
@@ -53,10 +53,7 @@ class Geo {
 // ---------- terrain sampler (exactly matches rendered 8 m mesh) ----------
 export class Ground {
   constructor(meta, H) {
-    const hm = meta.height; this.k = 2; this.step = hm.step * this.k; this.x0 = hm.x0; this.y0 = hm.y0;
-    this.w = Math.floor((hm.w - 1) / this.k) + 1; this.h = Math.floor((hm.h - 1) / this.k) + 1;
-    this.H = new Float32Array(this.w * this.h);
-    for (let j = 0; j < this.h; j++) for (let i = 0; i < this.w; i++) this.H[j * this.w + i] = H[(j * this.k) * hm.w + i * this.k];
+    const hm = meta.height; this.k = 1; this.step = hm.step; this.x0 = hm.x0; this.y0 = hm.y0; this.w = hm.w; this.h = hm.h; this.H = H;
   }
   at(x, y) {
     let fx = (x - this.x0) / this.step, fy = (y - this.y0) / this.step;
@@ -65,22 +62,34 @@ export class Ground {
     const h00 = H[j * W + i], h10 = H[j * W + i + 1], h01 = H[(j + 1) * W + i], h11 = H[(j + 1) * W + i + 1];
     return a >= b ? h00 + (h10 - h00) * a + (h11 - h10) * b : h00 + (h11 - h01) * a + (h01 - h00) * b;
   }
-  mesh(mat) {
-    const g = new THREE.BufferGeometry(), W = this.w, Hh = this.h, pos = new Float32Array(W * Hh * 3), nor = new Float32Array(W * Hh * 3), uv = new Float32Array(W * Hh * 2);
-    for (let j = 0; j < Hh; j++) for (let i = 0; i < W; i++) {
-      const k = j * W + i, x = this.x0 + i * this.step, y = this.y0 + j * this.step;
-      pos[k * 3] = x; pos[k * 3 + 1] = this.H[k]; pos[k * 3 + 2] = -y;
-      const hl = this.H[j * W + Math.max(i - 1, 0)], hr = this.H[j * W + Math.min(i + 1, W - 1)], hd = this.H[Math.max(j - 1, 0) * W + i], hu = this.H[Math.min(j + 1, Hh - 1) * W + i];
-      const n = new THREE.Vector3(hl - hr, 2 * this.step, -(hd - hu)).normalize(); nor[k * 3] = n.x; nor[k * 3 + 1] = n.y; nor[k * 3 + 2] = n.z;
-    }
-    const idx = [];
-    for (let j = 0; j < Hh - 1; j++) for (let i = 0; i < W - 1; i++) {
-      const a = j * W + i, b = a + 1, c = a + W, d = c + 1;
-      idx.push(a, b, d, a, d, c);
-    }
-    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    g.setIndex(idx); g.computeBoundingSphere();
-    const m = new THREE.Mesh(g, mat); m.frustumCulled = false; return m;
+  // 2 m LiDAR mesh inside the fine box (play area), 8 m outside; the coarse ring sits 0.4 m lower so seams never show sky
+  mesh(mat, fine) {
+    const grp = new THREE.Group();
+    const build = (i0, j0, i1, j1, s, drop, hole) => {
+      const W = Math.floor((i1 - i0) / s) + 1, Hh = Math.floor((j1 - j0) / s) + 1, pos = new Float32Array(W * Hh * 3), nor = new Float32Array(W * Hh * 3);
+      for (let j = 0; j < Hh; j++) for (let i = 0; i < W; i++) {
+        const gi = i0 + i * s, gj = j0 + j * s, k = j * W + i, x = this.x0 + gi * this.step, y = this.y0 + gj * this.step, hh = this.H[gj * this.w + gi];
+        pos[k * 3] = x; pos[k * 3 + 1] = hh - drop; pos[k * 3 + 2] = -y;
+        const hl = this.H[gj * this.w + Math.max(gi - s, 0)], hr = this.H[gj * this.w + Math.min(gi + s, this.w - 1)], hd = this.H[Math.max(gj - s, 0) * this.w + gi], hu = this.H[Math.min(gj + s, this.h - 1) * this.w + gi];
+        const n = new THREE.Vector3(hl - hr, 2 * this.step * s, -(hd - hu)).normalize(); nor[k * 3] = n.x; nor[k * 3 + 1] = n.y; nor[k * 3 + 2] = n.z;
+      }
+      const idx = [];
+      for (let j = 0; j < Hh - 1; j++) for (let i = 0; i < W - 1; i++) {
+        if (hole) { const gi = i0 + i * s, gj = j0 + j * s; if (gi >= hole[0] && gi + s <= hole[2] && gj >= hole[1] && gj + s <= hole[3]) continue; }
+        const a = j * W + i, b = a + 1, c = a + W, d = c + 1; idx.push(a, b, d, a, d, c);
+      }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+      g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(W * Hh * 2), 2)); g.setIndex(idx); g.computeBoundingSphere();
+      const m = new THREE.Mesh(g, mat); m.frustumCulled = false; grp.add(m);
+    };
+    const C = 4;
+    if (fine) {
+      const fi0 = Math.max(0, Math.floor((fine[0] - this.x0) / this.step / C) * C), fj0 = Math.max(0, Math.floor((fine[1] - this.y0) / this.step / C) * C);
+      const fi1 = Math.min(Math.floor((this.w - 1) / C) * C, Math.ceil((fine[2] - this.x0) / this.step / C) * C), fj1 = Math.min(Math.floor((this.h - 1) / C) * C, Math.ceil((fine[3] - this.y0) / this.step / C) * C);
+      build(fi0, fj0, fi1, fj1, 1, 0, null);
+      build(0, 0, Math.floor((this.w - 1) / C) * C, Math.floor((this.h - 1) / C) * C, C, 0.4, [fi0, fj0, fi1, fj1]);
+    } else build(0, 0, Math.floor((this.w - 1) / C) * C, Math.floor((this.h - 1) / C) * C, C, 0, null);
+    return grp;
   }
 }
 
@@ -108,10 +117,10 @@ function obb(ring) {
 
 // ---------- buildings ----------
 const HOUSE_CELLS = [0, 0, 1, 1, 2, 3, 4, 5, 6, 6, 7, 7, 8, 10, 11, 9];
-export function buildBuildings(S, ground, T, colliders, playBox) {
+export function buildBuildings(S, ground, T, colliders, playBox, skip = new Set()) {
   const walls = new Geo(true), roofs = new Geo(true), footprints = [];
   for (const b of S.buildings) {
-    let ring = b.f; if (ring.length < 3) continue;
+    let ring = b.f; if (ring.length < 3 || skip.has(b.id)) continue;
     let A = 0; for (let i = 0; i < ring.length; i++) { const p = ring[i], q = ring[(i + 1) % ring.length]; A += p[0] * q[1] - q[0] * p[1]; }
     if (A < 0) ring = ring.slice().reverse();
     let gmin = 1e9, gmax = -1e9; for (const p of ring) { const g = ground.at(p[0], p[1]); gmin = Math.min(gmin, g); gmax = Math.max(gmax, g); }
@@ -127,19 +136,23 @@ export function buildBuildings(S, ground, T, colliders, playBox) {
       default: cell = 7;
     }
     const bay = b.k === 'office' ? 3.2 : 3.4;
+    // pitched roofs: if the footprint is (nearly) a rectangle, square the walls to its min-area rectangle so the roof caps them exactly;
+    // irregular footprints keep their walls and get a flat roof with a parapet instead of a floating gable.
+    let pitched = !(b.r === 'flat' || b.r === undefined), ob = null;
+    if (pitched) { ob = obb(ring); const ra = ob ? Math.abs(A) / 2 / (4 * ob.hu * ob.hv) : 0; if (ob && ra > 0.72) { const P2 = (u, v) => [ob.cx + ob.ux * u - ob.uy * v, ob.cy + ob.uy * u + ob.ux * v]; ring = [P2(-ob.hu, -ob.hv), P2(ob.hu, -ob.hv), P2(ob.hu, ob.hv), P2(-ob.hu, ob.hv)]; } else pitched = false; }
     for (let i = 0; i < ring.length; i++) {
       const p = ring[i], q = ring[(i + 1) % ring.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (L < 0.2) continue;
       const u1 = Math.max(1, Math.round(L / bay)) * (L / bay > 0.6 ? 1 : 0.5);
       walls.quad(V(p[0], p[1], base), V(q[0], q[1], base), V(q[0], q[1], top), V(p[0], p[1], top), [0, (base - gmin) / vs, u1, (base - gmin) / vs, u1, (top - gmin) / vs, 0, (top - gmin) / vs], cell);
     }
-    const rc = b.k === 'landmark' ? 2 : (b.r === 'flat' ? 3 : Math.floor(hash(b.id * 7 + 3) * 3));
-    if (b.r === 'flat' || b.r === undefined) {
+    const rc = b.k === 'landmark' ? 2 : (!pitched ? 3 : Math.floor(hash(b.id * 7 + 3) * 3));
+    if (!pitched) {
       const contour = ring.map(p => new THREE.Vector2(p[0], p[1]));
       let tris; try { tris = THREE.ShapeUtils.triangulateShape(contour, []); } catch (e) { tris = []; }
       for (const t of tris) { const [a, c, d] = t.map(k => ring[k]); roofs.triangle(V(a[0], a[1], top), V(c[0], c[1], top), V(d[0], d[1], top), [a[0] / 6, a[1] / 6, c[0] / 6, c[1] / 6, d[0] / 6, d[1] / 6], rc); }
     } else {
-      const o = obb(ring); if (o) {
-        const ov = 0.35, L = o.hu + ov, Wd = o.hv + ov, rise = Math.tan(b.p * Math.PI / 180) * o.hv, R = top + rise;
+      const o = ob; if (o) {
+        const ov = 0.4, L = o.hu + ov, Wd = o.hv + ov, rise = Math.tan(b.p * Math.PI / 180) * o.hv, R = top + rise;
         const P = (u, v, h) => V(o.cx + o.ux * u - o.uy * v, o.cy + o.uy * u + o.ux * v, h);
         const sl = Math.hypot(Wd, rise) / 4;
         if (b.r === 'hip' && L > Wd) {
@@ -157,10 +170,14 @@ export function buildBuildings(S, ground, T, colliders, playBox) {
         }
       }
     }
-    if (!b.w && playBox(ring[0][0], ring[0][1])) { colliders.addRing(ring, true); footprints.push({ ring, top: top + 2 }); }
+    if (!b.w && playBox(ring[0][0], ring[0][1])) {
+      colliders.addRing(ring, true, { zTop: top, kind: 'building' }); footprints.push({ ring, top: top + 2 });
+      const o2 = pitched ? ob : null;
+      colliders.addPlatform(ringPlatform(ring, top, o2, b.r, b.p || 0));
+    }
   }
   const out = new THREE.Group();
-  const wm = psxMaterial({ map: T.facades, cell: true, atlas: [4, 4] });
+  const wm = psxMaterial({ map: T.facades, cell: true, atlas: [4, 4], frost: true });
   const rm = psxMaterial({ map: T.roofs, cell: true, atlas: [2, 2], snow: 0.45, side: THREE.DoubleSide });
   const wg = walls.build(), rg = roofs.build();
   out.add(new THREE.Mesh(wg, wm), new THREE.Mesh(rg, rm));
@@ -219,14 +236,14 @@ export function buildRoads(S, ground, T) {
     }
   }
   const grp = new THREE.Group();
-  const add = (geo, map, tint) => { const g = geo.build(); if (!g) return; const m = new THREE.Mesh(g, psxMaterial({ map, tint })); m.frustumCulled = false; grp.add(m); };
+  const add = (geo, map, tint) => { const g = geo.build(); if (!g) return; const m = new THREE.Mesh(g, psxMaterial({ map, tint, persp: true })); m.frustumCulled = false; grp.add(m); };
   add(asph, T.asphalt); add(old, T.asphalt_old); add(conc, T.concrete); add(curbs, T.concrete, 0xdedad2); add(rails, T.steel, 0x9aa0a4);
   return grp;
 }
 
 // ---------- bridges ----------
 export function buildBridges(S, ground, T, colliders, walkable) {
-  const conc = new Geo(), steel = new Geo(), asph = new Geo(), ASPH = T.asphalt;
+  const conc = new Geo(), steel = new Geo(), asph = new Geo(), ASPH = T.asphalt, led = new Geo(false, true), lampHeads = new Geo(false, true);
   const Pts = b => b.pts.map(p => ({ x: p[0], y: p[1], z: p[2] }));
   for (const b of S.bridges) {
     const pts = Pts(b); if (pts.length < 2) continue;
@@ -291,6 +308,14 @@ export function buildBridges(S, ground, T, colliders, walkable) {
           }
           steel.beam(node(0, false), node(1, true), 0.45); steel.beam(node(panels, false), node(panels - 1, true), 0.45);
           steel.beam(node(panels, false), node(panels, true), 0.25);
+          // summer-2007 decorative programmable LED strands along each arch (top chord); colour stored = (position along span, span, side)
+          for (let k = 1; k < panels - 1; k++) { const c = new THREE.Color(k / panels, sp / spans, side > 0 ? 1 : 0); led.beam(node(k, true).add(new THREE.Vector3(0, 0.28, 0)), node(k + 1, true).add(new THREE.Vector3(0, 0.28, 0)), 0.12, c); }
+        }
+        // deck lamp posts lining both sides (period lamp standards)
+        for (let k = 0; k <= 3; k++) for (const side of [-1, 1]) {
+          const d = s0 + (s1 - s0) * (k + 0.5) / 4, p = at(d), l = Math.hypot(p.dx, p.dy) || 1, ox = -p.dy / l * side * (w / 2 - 0.4), oy = p.dx / l * side * (w / 2 - 0.4);
+          steel.beam(V(p.x + ox, p.y + oy, p.z), V(p.x + ox, p.y + oy, p.z + 4.2), 0.14);
+          lampHeads.box(p.x + ox, p.z + 4.35, -(p.y + oy), 0.42, 0.5, 0.42, 0, new THREE.Color(1, 0.85, 0.55));
         }
         // top lateral struts between the two trusses
         for (let k = 1; k < panels; k++) {
@@ -305,6 +330,8 @@ export function buildBridges(S, ground, T, colliders, walkable) {
   const grp = new THREE.Group();
   const add = (geo, map, tint, snow) => { const g = geo.build(); if (!g) return; const m = new THREE.Mesh(g, psxMaterial({ map, tint, snow })); m.frustumCulled = false; grp.add(m); };
   add(conc, T.bridge_concrete); add(steel, T.steel, 0x8e9a94, 0.3); add(asph, T.asphalt);
+  const lg = led.build(); if (lg) { const m = new THREE.Mesh(lg, ledMaterial()); m.frustumCulled = false; m.renderOrder = 2; grp.add(m); }
+  const hg = lampHeads.build(); if (hg) { const m = new THREE.Mesh(hg, glowMaterial()); m.frustumCulled = false; grp.add(m); }
   return grp;
 }
 
@@ -351,7 +378,7 @@ export function buildProps(S, ground, T, colliders, carProto) {
     const a = ang * Math.PI / 180, z = ground.at(x, y);
     benchG.box(x, z + 0.45, -y, 1.8, 0.08, 0.45, a, undefined, 1); benchG.box(x - Math.sin(a) * 0.22, z + 0.75, -(y + Math.cos(a) * 0.22), 1.8, 0.35, 0.06, a, undefined, 1);
     for (const s of [-0.75, 0.75]) benchG.box(x + Math.cos(a) * s, z + 0.22, -(y + Math.sin(a) * s), 0.08, 0.44, 0.45, a, undefined, 1);
-    colliders.addBox(x, y, 1.8, 0.5, a);
+    colliders.addBox(x, y, 1.8, 0.5, a, { zTop: z + 0.5, kind: 'bench' }); colliders.addPlatform(boxPlatform(x, y, 1.8, 0.45, a, z + 0.49));
   }
   for (const b of S.barriers) {
     const a = b.a * Math.PI / 180, cx = Math.cos(a + Math.PI / 2), cy = Math.sin(a + Math.PI / 2);
@@ -392,7 +419,7 @@ export function buildProps(S, ground, T, colliders, carProto) {
     cars.forEach((c, i) => {
       const [, x, y, z, ang, col] = c; q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), ang * Math.PI / 180 + carProto.yaw);
       m4.compose(V(x, y, ground.at(x, y) + 0.1), q, new THREE.Vector3(1, 1, 1).multiplyScalar(carProto.scale)); im.setMatrixAt(i, m4); im.setColorAt(i, palette[col % palette.length]);
-      colliders.addBox(x, y, 4.6, 1.9, ang * Math.PI / 180);
+      const gz = ground.at(x, y); colliders.addBox(x, y, 4.6, 1.9, ang * Math.PI / 180, { zTop: gz + 1.5, kind: 'car' }); colliders.addPlatform(boxPlatform(x, y, 4.2, 1.7, ang * Math.PI / 180, gz + 1.45));
     });
     im.frustumCulled = false; grp.add(im);
   }
@@ -429,31 +456,190 @@ export function buildSky(T) {
 export class Colliders {
   constructor(cell = 8) { this.cell = cell; this.grid = new Map(); }
   _key(i, j) { return i * 73856093 ^ j * 19349663; }
-  _add(item, minx, miny, maxx, maxy) {
+  _add(item, minx, miny, maxx, maxy, grid = this.grid) {
     const c = this.cell;
     for (let i = Math.floor(minx / c); i <= Math.floor(maxx / c); i++) for (let j = Math.floor(miny / c); j <= Math.floor(maxy / c); j++) {
-      const k = this._key(i, j); let a = this.grid.get(k); if (!a) this.grid.set(k, a = []); a.push(item);
+      const k = this._key(i, j); let a = grid.get(k); if (!a) grid.set(k, a = []); a.push(item);
     }
   }
-  addSeg(a, b, solid = true) { this._add({ t: 0, ax: a[0], ay: a[1], bx: b[0], by: b[1] }, Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])); }
-  addRing(r, closed = true) { for (let i = 0; i < r.length - (closed ? 0 : 1); i++) this.addSeg(r[i], r[(i + 1) % r.length]); }
-  addCircle(x, y, rad) { this._add({ t: 1, x, y, r: rad }, x - rad, y - rad, x + rad, y + rad); }
-  addBox(x, y, sx, sy, a) { const c = Math.cos(a), s = Math.sin(a); const P = (u, v) => [x + c * u - s * v, y + s * u + c * v]; this.addRing([P(-sx / 2, -sy / 2), P(sx / 2, -sy / 2), P(sx / 2, sy / 2), P(-sx / 2, sy / 2)]); }
+  // opt.zTop: absolute top height of the obstacle (Infinity = unclimbable wall / boundary); opt.kind: building|fence|wall|bench|car|ledge|...
+  addSeg(a, b, opt = {}) { this._add({ t: 0, ax: a[0], ay: a[1], bx: b[0], by: b[1], zTop: opt.zTop ?? Infinity, kind: opt.kind || 'wall', thin: !!opt.thin }, Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])); }
+  addRing(r, closed = true, opt = {}) { for (let i = 0; i < r.length - (closed ? 0 : 1); i++) this.addSeg(r[i], r[(i + 1) % r.length], opt); }
+  addCircle(x, y, rad, opt = {}) { this._add({ t: 1, x, y, r: rad, zTop: opt.zTop ?? Infinity, kind: opt.kind || 'pole' }, x - rad, y - rad, x + rad, y + rad); }
+  addBox(x, y, sx, sy, a, opt = {}) { const c = Math.cos(a), s = Math.sin(a); const P = (u, v) => [x + c * u - s * v, y + s * u + c * v]; this.addRing([P(-sx / 2, -sy / 2), P(sx / 2, -sy / 2), P(sx / 2, sy / 2), P(-sx / 2, sy / 2)], true, opt); }
   query(x, y) { return this.grid.get(this._key(Math.floor(x / this.cell), Math.floor(y / this.cell))) || []; }
-  // push a circle out of everything; returns accumulated normal (0,0 if no hit)
-  resolve(p, r) {
-    let nx = 0, ny = 0;
+  // walkable tops (roofs, car roofs, benches, plinths): {minx,miny,maxx,maxy,h(x,y)->height|null}
+  addPlatform(pl) { if (!pl) return; this.pgrid ||= new Map(); this._add(pl, pl.minx, pl.miny, pl.maxx, pl.maxy, this.pgrid); }
+  // highest walkable surface at (x,y) not above zMax (terrain included)
+  surfaceAt(x, y, zMax, ground) {
+    let h = ground.at(x, y); if (!this.pgrid) return h;
+    const a = this.pgrid.get(this._key(Math.floor(x / this.cell), Math.floor(y / this.cell))); if (!a) return h;
+    for (const pl of a) { if (x < pl.minx || x > pl.maxx || y < pl.miny || y > pl.maxy) continue; const z = pl.h(x, y); if (z != null && z <= zMax && z > h) h = z; }
+    return h;
+  }
+  _skip(o, feetZ, step) { return o.zTop <= feetZ + step; }
+  // push a circle out of everything taller than a step above the feet; returns {x,y,item} (null if no hit)
+  resolve(p, r, feetZ = -Infinity, step = 0.35) {
+    let nx = 0, ny = 0, best = null, bestPush = 0;
     for (let it = 0; it < 3; it++) {
       let hit = false;
       for (const o of this.query(p.x, p.y)) {
+        if (this._skip(o, feetZ, step)) continue;
         let cx, cy;
         if (o.t === 0) { const dx = o.bx - o.ax, dy = o.by - o.ay, L2 = dx * dx + dy * dy || 1; let t = ((p.x - o.ax) * dx + (p.y - o.ay) * dy) / L2; t = Math.max(0, Math.min(1, t)); cx = o.ax + dx * t; cy = o.ay + dy * t; }
         else { cx = o.x; cy = o.y; }
         let ex = p.x - cx, ey = p.y - cy, d = Math.hypot(ex, ey), rr = r + (o.t === 1 ? o.r : 0);
-        if (d < rr) { if (d < 1e-5) { ex = 1; ey = 0; d = 1; } const push = rr - d; p.x += ex / d * push; p.y += ey / d * push; nx += ex / d; ny += ey / d; hit = true; }
+        if (d < rr) { if (d < 1e-5) { ex = 1; ey = 0; d = 1; } const push = rr - d; p.x += ex / d * push; p.y += ey / d * push; nx += ex / d; ny += ey / d; hit = true; if (push > bestPush) { bestPush = push; best = o; } }
       }
       if (!hit) break;
     }
-    const l = Math.hypot(nx, ny); return l ? { x: nx / l, y: ny / l } : null;
+    const l = Math.hypot(nx, ny); return l ? { x: nx / l, y: ny / l, item: best } : null;
   }
+  // 2D ray against obstacles taller than a step; returns nearest {t, item, x, y, nx, ny}
+  probe(x, y, dx, dy, maxd, feetZ = -Infinity, step = 0.35) {
+    const seen = new Set(), items = [];
+    for (let s = 0; s <= maxd + 1e-6; s += Math.min(this.cell * 0.5, maxd / 2 || 1)) for (const o of this.query(x + dx * s, y + dy * s)) if (!seen.has(o)) { seen.add(o); items.push(o); }
+    let best = null;
+    for (const o of items) {
+      if (this._skip(o, feetZ, step)) continue;
+      let t = null, nx = 0, ny = 0;
+      if (o.t === 0) {
+        const ex = o.bx - o.ax, ey = o.by - o.ay, den = dx * ey - dy * ex; if (Math.abs(den) < 1e-9) continue;
+        const tt = ((o.ax - x) * ey - (o.ay - y) * ex) / den, u = ((o.ax - x) * dy - (o.ay - y) * dx) / den;
+        if (tt < 0 || tt > maxd || u < 0 || u > 1) continue; t = tt; const L = Math.hypot(ex, ey); nx = -ey / L; ny = ex / L; if (nx * dx + ny * dy > 0) { nx = -nx; ny = -ny; }
+      } else {
+        const fx = x - o.x, fy = y - o.y, b = fx * dx + fy * dy, c = fx * fx + fy * fy - o.r * o.r, disc = b * b - c; if (disc < 0) continue;
+        const tt = -b - Math.sqrt(disc); if (tt < 0 || tt > maxd) continue; t = tt; nx = (x + dx * t - o.x) / o.r; ny = (y + dy * t - o.y) / o.r;
+      }
+      if (!best || t < best.t) best = { t, item: o, x: x + dx * t, y: y + dy * t, nx, ny };
+    }
+    return best;
+  }
+}
+// ---------- walkable platform shapes ----------
+function inRing(x, y, r) { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const a = r[i], b = r[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; }
+export function ringPlatform(ring, top, o, roof, pitch) {
+  let minx = 1e9, miny = 1e9, maxx = -1e9, maxy = -1e9; for (const [x, y] of ring) { minx = Math.min(minx, x); miny = Math.min(miny, y); maxx = Math.max(maxx, x); maxy = Math.max(maxy, y); }
+  const tp = Math.tan(pitch * Math.PI / 180);
+  return { minx, miny, maxx, maxy, ring, top, h(x, y) {
+    if (!inRing(x, y, ring)) return null; if (!o) return top;
+    const dx = x - o.cx, dy = y - o.cy, u = dx * o.ux + dy * o.uy, v = -dx * o.uy + dy * o.ux;
+    const g = Math.max(0, o.hv - Math.abs(v)); return top + tp * (roof === 'hip' && o.hu > o.hv ? Math.min(g, Math.max(0, o.hu - Math.abs(u))) : g);
+  } };
+}
+export function boxPlatform(x, y, sx, sy, a, top) {
+  const c = Math.cos(a), s = Math.sin(a), R = Math.hypot(sx, sy) / 2;
+  return { minx: x - R, miny: y - R, maxx: x + R, maxy: y + R, top, h(px, py) { const dx = px - x, dy = py - y, u = dx * c + dy * s, v = -dx * s + dy * c; return Math.abs(u) <= sx / 2 && Math.abs(v) <= sy / 2 ? top : null; } };
+}
+// ---------- fences & low walls (OSM + procedural back-lane yard fences), parkour obstacles ----------
+export function buildFences(P, ground, T, colliders) {
+  const wood = new Geo(), chain = new Geo(), posts = new Geo(), wall = new Geo();
+  for (const f of P.barriers) {
+    for (let i = 0; i < f.pts.length - 1; i++) {
+      const a = f.pts[i], b = f.pts[i + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.3) continue;
+      const za = ground.at(a[0], a[1]), zb = ground.at(b[0], b[1]);
+      colliders.addSeg(a, b, { zTop: Math.max(za, zb) + f.h, kind: f.k, thin: true });
+      if (f.k === 'wall' || f.k === 'retaining_wall' || f.k === 'planter') {
+        const ang = Math.atan2(b[1] - a[1], b[0] - a[0]); const mz = (za + zb) / 2;
+        wall.box((a[0] + b[0]) / 2, mz + f.h / 2 - 0.2, -(a[1] + b[1]) / 2, L, f.h + 0.4, 0.3, ang, undefined, 0.5);
+        continue;
+      }
+      const g = f.style === 'chainlink' ? chain : wood;
+      const n = Math.max(1, Math.round(L / 2.4));
+      for (let k = 0; k < n; k++) {
+        const t0 = k / n, t1 = (k + 1) / n, x0 = a[0] + (b[0] - a[0]) * t0, y0 = a[1] + (b[1] - a[1]) * t0, x1 = a[0] + (b[0] - a[0]) * t1, y1 = a[1] + (b[1] - a[1]) * t1;
+        const z0 = ground.at(x0, y0), z1 = ground.at(x1, y1), sl = L / n;
+        g.quad(V(x0, y0, z0 - 0.05), V(x1, y1, z1 - 0.05), V(x1, y1, z1 + f.h), V(x0, y0, z0 + f.h), [0, 0, sl / 1.2, 0, sl / 1.2, f.h / 1.2, 0, f.h / 1.2]);
+        posts.beam(V(x0, y0, z0 - 0.1), V(x0, y0, z0 + f.h + 0.06), f.style === 'chainlink' ? 0.06 : 0.1);
+      }
+      posts.beam(V(b[0], b[1], zb - 0.1), V(b[0], b[1], zb + f.h + 0.06), 0.08);
+      if (f.style === 'chainlink') posts.beam(V(a[0], a[1], za + f.h), V(b[0], b[1], zb + f.h), 0.05);
+    }
+  }
+  const grp = new THREE.Group();
+  const add = (geo, opts) => { const g = geo.build(); if (!g) return; const m = new THREE.Mesh(g, psxMaterial(opts)); m.frustumCulled = false; grp.add(m); };
+  add(wood, { map: T.fence_wood, side: THREE.DoubleSide }); add(chain, { map: T.chainlink, alphaTest: 0.5, side: THREE.DoubleSide });
+  add(posts, { map: T.steel, tint: 0x8a8a84 }); add(wall, { map: T.concrete, tint: 0xc8c4bc });
+  return grp;
+}
+
+// ---------- emissive materials ----------
+// Traffic Bridge 2007 programmable LED strands: colour-cycling chase patterns along each arch (unlit, lightly fogged)
+export function ledMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: { uTime: PSX.uniforms.uTime, uFogCol: PSX.uniforms.uFogCol, uFog: PSX.uniforms.uFog },
+    vertexColors: true,
+    vertexShader: `varying vec3 vC; varying float vD; void main(){ vC = color; vec4 mv = modelViewMatrix * vec4(position,1.0); vD = length(mv.xyz); gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform float uTime; uniform vec3 uFogCol; uniform vec2 uFog; varying vec3 vC; varying float vD;
+      vec3 hsv(float h){ vec3 k = clamp(abs(mod(h*6.0+vec3(0.0,4.0,2.0),6.0)-3.0)-1.0, 0.0, 1.0); return k; }
+      void main(){
+        float mode = mod(floor(uTime / 12.0), 3.0);
+        vec3 c;
+        if (mode < 0.5) c = hsv(fract(uTime * 0.05 + vC.x * 0.6 + vC.y * 0.25));                 // slow rainbow sweep
+        else if (mode < 1.5) c = mix(vec3(0.2,0.45,1.0), vec3(1.0), step(0.75, fract(vC.x * 4.0 - uTime * 0.8)));  // blue with white chase
+        else c = hsv(0.08 + 0.05 * sin(uTime)) * (0.6 + 0.4 * sin(uTime * 2.0 + vC.y * 3.0));      // warm pulse
+        c *= 1.6;
+        gl_FragColor = vec4(mix(c, uFogCol, smoothstep(uFog.x * 3.0, uFog.y * 2.5, vD) * 0.7), 1.0);
+      }`,
+  });
+}
+export function glowMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: { uFogCol: PSX.uniforms.uFogCol, uFog: PSX.uniforms.uFog }, vertexColors: true,
+    vertexShader: `varying vec3 vC; varying float vD; void main(){ vC = color; vec4 mv = modelViewMatrix * vec4(position,1.0); vD = length(mv.xyz); gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform vec3 uFogCol; uniform vec2 uFog; varying vec3 vC; varying float vD; void main(){ gl_FragColor = vec4(mix(vC * 1.5, uFogCol, smoothstep(uFog.x * 3.0, uFog.y * 2.5, vD) * 0.7), 1.0); }`,
+  });
+}
+
+// ---------- yards: garage aprons to the back lane, front walks + steps to the street (inferred from OSM garages/houses + road graph) ----------
+export function buildYards(S, ground, T, colliders, playBox) {
+  const segs = [], cell = 20, grid = new Map(), key = (i, j) => i * 92821 + j;
+  for (const r of S.roads) {
+    if (r.br || r.tu || !['alley', 'service', 'residential', 'tertiary', 'secondary', 'unclassified', 'living_street'].includes(r.k)) continue;
+    for (let i = 0; i < r.pts.length - 1; i++) {
+      const a = r.pts[i], b = r.pts[i + 1], sg = { a, b, k: r.k, w: r.w || 6 };
+      for (let x = Math.floor(Math.min(a[0], b[0]) / cell); x <= Math.floor(Math.max(a[0], b[0]) / cell); x++) for (let y = Math.floor(Math.min(a[1], b[1]) / cell); y <= Math.floor(Math.max(a[1], b[1]) / cell); y++) { const k = key(x, y); (grid.get(k) || grid.set(k, []).get(k)).push(sg); }
+    }
+  }
+  const nearest = (x, y, kinds, maxd) => {
+    let best = null; const ci = Math.floor(x / cell), cj = Math.floor(y / cell);
+    for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) for (const s of grid.get(key(i, j)) || []) {
+      if (!kinds.includes(s.k)) continue; const dx = s.b[0] - s.a[0], dy = s.b[1] - s.a[1], L2 = dx * dx + dy * dy || 1; let t = ((x - s.a[0]) * dx + (y - s.a[1]) * dy) / L2; t = Math.max(0, Math.min(1, t));
+      const px = s.a[0] + dx * t, py = s.a[1] + dy * t, d = Math.hypot(x - px, y - py); if (d < maxd && (!best || d < best.d)) best = { d, px, py, s };
+    }
+    return best;
+  };
+  const conc = new Geo(), steps = new Geo();
+  const strip = (x0, y0, x1, y1, w, lift = 0.05) => {   // draped strip from (x0,y0) to (x1,y1)
+    const L = Math.hypot(x1 - x0, y1 - y0); if (L < 0.4) return; const n = Math.max(1, Math.ceil(L / 2)), nx = -(y1 - y0) / L * w / 2, ny = (x1 - x0) / L * w / 2;
+    for (let k = 0; k < n; k++) {
+      const t0 = k / n, t1 = (k + 1) / n, ax = x0 + (x1 - x0) * t0, ay = y0 + (y1 - y0) * t0, bx = x0 + (x1 - x0) * t1, by = y0 + (y1 - y0) * t1;
+      const z = (x, y) => ground.at(x, y) + lift;
+      conc.quad(V(ax - nx, ay - ny, z(ax - nx, ay - ny)), V(bx - nx, by - ny, z(bx - nx, by - ny)), V(bx + nx, by + ny, z(bx + nx, by + ny)), V(ax + nx, ay + ny, z(ax + nx, ay + ny)), [0, t0 * L / 2, w / 2, t0 * L / 2, w / 2, t1 * L / 2, 0, t1 * L / 2]);
+    }
+  };
+  for (const b of S.buildings) {
+    if (b.f.length < 3 || !playBox(b.f[0][0], b.f[0][1])) continue;
+    if (b.k !== 'garage' && b.k !== 'house') continue;
+    const o = obb(b.f); if (!o) continue;
+    const sides = [[o.hu, 0, o.ux, o.uy, o.hv], [-o.hu, 0, -o.ux, -o.uy, o.hv], [0, o.hv, -o.uy, o.ux, o.hu], [0, -o.hv, o.uy, -o.ux, o.hu]];
+    const kinds = b.k === 'garage' ? ['alley', 'service'] : ['residential', 'tertiary', 'secondary', 'unclassified', 'living_street'];
+    const near = nearest(o.cx, o.cy, kinds, b.k === 'garage' ? 18 : 40); if (!near) continue;
+    // side facing the road
+    let best = null; for (const sd of sides) { const mx = o.cx + o.ux * sd[0] - o.uy * sd[1], my = o.cy + o.uy * sd[0] + o.ux * sd[1]; const dot = (near.px - mx) * sd[2] + (near.py - my) * sd[3]; if (!best || dot > best.dot) best = { dot, mx, my, sd }; }
+    if (best.dot <= 0.3) continue;
+    const { mx, my, sd } = best, run = Math.max(0, best.dot - near.s.w / 2 + 0.3);
+    if (b.k === 'garage') strip(mx + sd[2] * 0.05, my + sd[3] * 0.05, mx + sd[2] * run, my + sd[3] * run, Math.min(sd[4] * 2 - 0.4, 6.5), 0.06);
+    else {
+      const sw = Math.max(0, run - 2.2); // stop at the sidewalk (~2 m back from the curb)
+      strip(mx + sd[2] * 0.6, my + sd[3] * 0.6, mx + sd[2] * sw, my + sd[3] * sw, 1.2, 0.05);
+      const z = ground.at(mx, my), a = Math.atan2(sd[3], sd[2]);
+      steps.box(mx + sd[2] * 0.45, z + 0.12, -(my + sd[3] * 0.45), 0.9, 0.24, 1.6, a, undefined, 1); steps.box(mx + sd[2] * 0.2, z + 0.32, -(my + sd[3] * 0.2), 0.5, 0.24, 1.6, a, undefined, 1);
+      colliders.addBox(mx + sd[2] * 0.4, my + sd[3] * 0.4, 1.0, 1.6, a, { zTop: z + 0.44, kind: 'steps' }); colliders.addPlatform(boxPlatform(mx + sd[2] * 0.4, my + sd[3] * 0.4, 1.0, 1.6, a, z + 0.44));
+    }
+  }
+  const g = new THREE.Group();
+  const cg = conc.build(); if (cg) { const m = new THREE.Mesh(cg, psxMaterial({ map: T.concrete, tint: 0xd8d4cc })); m.frustumCulled = false; m.material.polygonOffset = true; m.material.polygonOffsetFactor = -2; m.material.polygonOffsetUnits = -2; g.add(m); }
+  const sg = steps.build(); if (sg) { const m = new THREE.Mesh(sg, psxMaterial({ map: T.concrete, tint: 0xc4c0b8 })); m.frustumCulled = false; g.add(m); }
+  return g;
 }

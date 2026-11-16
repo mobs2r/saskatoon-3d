@@ -1,27 +1,55 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><link rel="icon" href="data:,"><title>SASKATOON '07 — Buena Vista</title>
+<html lang="en"><head><meta charset="utf-8"><link rel="icon" href="data:,"><title>SASKATOON '07</title>
 <style>
   html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:"Courier New",monospace;color:#f2efe6}
   canvas{width:100vw;height:100vh;display:block;image-rendering:pixelated;image-rendering:crisp-edges}
   #hud{position:fixed;inset:0;pointer-events:none;text-shadow:2px 2px 0 #000;font-weight:bold;letter-spacing:1px}
-  #score{position:absolute;top:14px;right:18px;font-size:22px;text-align:right}
-  #combo{position:absolute;bottom:90px;width:100%;text-align:center;font-size:20px;color:#ffd23a}
-  #msg{position:absolute;top:38%;width:100%;text-align:center;font-size:26px;color:#fff}
-  #place{position:absolute;top:14px;left:18px;font-size:16px;line-height:1.4}
-  #help{position:absolute;bottom:10px;left:18px;font-size:12px;opacity:.85;line-height:1.4}
-  #credit{position:absolute;top:44px;right:18px;text-align:right;max-width:420px;font-size:11px;opacity:.75}
+  #speedo{position:absolute;right:26px;bottom:22px;text-align:right}
+  #spd{font-size:44px;line-height:1;color:#fff}
+  #speedo small{display:block;font-size:12px;opacity:.8}
+  #combo{position:absolute;bottom:96px;width:100%;text-align:center;font-size:20px;color:#ffd23a}
+  #mult{position:absolute;bottom:72px;width:100%;text-align:center;font-size:16px;color:#fff}
+  #msg{position:absolute;top:36%;width:100%;text-align:center;font-size:24px;color:#fff}
+  #pops{position:absolute;top:44%;width:100%;text-align:center;font-size:20px;color:#7dff7a}
   #bal{position:absolute;bottom:130px;left:50%;width:200px;height:8px;margin-left:-100px;border:2px solid #fff;display:none}
   #bal i{position:absolute;top:-4px;width:6px;height:16px;background:#ff4a2a;left:97px}
-  #load{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font-size:22px;background:#111}
+  #ed{position:absolute;left:18px;bottom:18px;font-size:13px;line-height:1.5;display:none;background:rgba(0,0,0,.35);padding:8px 10px}
+  #load{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font-size:22px;background:#111;z-index:9}
+  .ov{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(10,8,4,.62);z-index:5}
+  .card{min-width:520px;max-width:760px;padding:22px 28px;background:rgba(20,18,12,.9);border:2px solid #d8c06a;box-shadow:6px 6px 0 #000}
+  .card h1{margin:0 0 12px;font-size:26px;color:#ffd23a;letter-spacing:3px}
+  .card h2{margin:14px 0 6px;font-size:15px;color:#ffd23a}
+  #pause button{display:block;width:100%;margin:6px 0;padding:9px;font:bold 16px "Courier New",monospace;background:#2b271b;color:#f2efe6;border:1px solid #6e6340;cursor:pointer;text-align:left}
+  #pause button:hover{background:#4a4126}
+  .keys{font-size:13px;line-height:1.55;columns:2;column-gap:28px}
+  .keys b{color:#ffd23a}
+  #tab table{width:100%;border-collapse:collapse;font-size:14px}#tab th{text-align:left;color:#ffd23a;border-bottom:1px solid #6e6340;padding:4px}#tab td{padding:4px}
+  .slots{display:flex;gap:10px;margin-top:6px}.slot{flex:1;border:1px solid #6e6340;padding:10px;min-height:44px}.slot b{display:block;font-size:11px;color:#ffd23a}.dim{opacity:.5}
+  .cred{font-size:12px;line-height:1.5;opacity:.9}
 </style>
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}</script>
 </head><body>
 <div id="load">LOADING SASKATOON, NOV 2007…</div>
 <div id="hud">
-  <div id="place">BUENA VISTA · SASKATOON SK<br><span id="sub">NOV 2007</span></div>
-  <div id="score">0</div><div id="combo"></div><div id="msg"></div><div id="bal"><i></i></div>
-  <div id="help">WASD move · SHIFT run · E board on/off · SPACE (hold/release) ollie · J/K/L/U/I flips in air<br>land on curbs/rails/benches/ledges to grind (A/D balance) · C manual (W/S balance) · drag mouse to orbit · wheel zoom</div>
-  <div id="credit">Map data © OpenStreetMap contributors (ODbL) · Terrain: AWS Terrain Tiles · Assets: Quaternius, ambientCG, cgbookcase, Poly Haven, poly.pizza (CC0)</div>
+  <div id="combo"></div><div id="mult"></div><div id="msg"></div><div id="pops"></div><div id="bal"><i></i></div>
+  <div id="speedo"><span id="spd">00</span><small>KM/H</small></div>
+  <div id="ed"></div>
 </div>
+<div id="tab" class="ov" style="pointer-events:none"><div class="card"><h1>SCOREBOARD</h1><table id="sb"></table><h2>INVENTORY</h2><div class="slots" id="inv"></div></div></div>
+<div id="pause" class="ov"><div class="card">
+  <div class="page" data-p="main"><h1>PAUSED</h1>
+    <button data-go="resume">Resume</button><button data-go="controls">Controls</button><button data-go="respawn">Respawn at the Penthouse</button><button data-go="credits">Credits</button></div>
+  <div class="page" data-p="controls" style="display:none"><h1>CONTROLS</h1>
+    <h2>ON FOOT (GTA)</h2><div class="keys"><b>Mouse</b> look (click to capture)<br><b>WASD</b> move (camera-relative)<br><b>Shift</b> sprint<br><b>Space</b> jump / vault / climb / pull up<br><b>S/C</b> drop from ledge<br><b>E</b> hop on board<br><b>Tab</b> (hold) scoreboard + inventory<br><b>Esc/P</b> pause</div>
+    <h2>ON BOARD (SKATE)</h2><div class="keys"><b>W</b> push · <b>S</b> brake<br><b>A/D</b> carve / spin in air<br><b>Hold RMB + flick mouse</b>: down→up ollie · down→up-left kickflip · down→up-right heelflip · down→left shove-it · down→right 360 flip<br><b>Space</b> (hold/release) ollie<br><b>J K L U I</b> flips in air · <b>Q</b> grab<br><b>C</b> manual · land on curbs/rails/ledges to grind<br><b>E</b> step off</div>
+    <h2>GAMEPAD</h2><div class="keys"><b>L-stick</b> move/carve<br><b>R-stick</b> camera on foot · flick tricks on board<br><b>A</b> jump/ollie · <b>Y</b> board on/off<br><b>X</b> manual · <b>LB/RB/LT</b> grabs<br><b>Back</b> scoreboard · <b>Start</b> pause</div>
+    <h2>PENTHOUSE</h2><div class="keys">Walk into the <b>yellow marker</b> at the entrance → your 5th-floor unit. <b>F</b> edit room: <b>[ ]</b>/wheel item · <b>R</b> rotate · click place · <b>G</b> pick up · <b>X</b> remove. Balcony is walkable.</div>
+    <button data-go="main">Back</button></div>
+  <div class="page" data-p="credits" style="display:none"><h1>CREDITS</h1><div class="cred">
+    Map data © OpenStreetMap contributors (ODbL 1.0)<br>Terrain: NRCan HRDEM 1 m LiDAR (Open Government Licence – Canada); AWS Terrain Tiles<br>
+    Characters & animation: Quaternius (Universal Animation Library), CC0 · Furniture: KayKit Furniture Bits (Kay Lousberg), CC0<br>
+    Textures: ambientCG, cgbookcase, Poly Haven (CC0) · Car: poly.pizza (CC0)<br>Penthouse reference: Boardwalk listing photos · Saskatoon, Nov 2007 (time-warp)</div>
+    <button data-go="main">Back</button></div>
+</div></div>
 <script type="module" src="js/main.js"></script>
 </body></html>

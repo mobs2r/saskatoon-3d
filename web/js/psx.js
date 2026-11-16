@@ -22,7 +22,7 @@ const VERT_HEAD = /* glsl */`
 #include <color_pars_vertex>
 uniform vec2 uSnap; uniform vec3 uSunDirV; uniform vec3 uUpV; uniform vec3 uSunCol; uniform vec3 uSky; uniform vec3 uGround; uniform vec2 uFog; uniform float uTime;
 uniform vec2 uUvScale; uniform float uWave;
-varying vec3 vUvw; varying vec3 vLight; varying float vFog; varying vec3 vWorld; varying float vUpN;
+varying vec3 vUvw; varying vec3 vLight; varying float vFog; varying vec3 vWorld; varying float vUpN; varying float vCamD;
 #ifdef USE_CELL
 attribute float cell; varying float vCell;
 #endif
@@ -55,11 +55,18 @@ void main(){
   vLight = mix(uGround, uSky, hemi) + uSunCol * sun;
   // vertex snapping to a low-res grid
   vec4 p = gl_Position;
-  if (p.w > 0.0) { p.xy = floor(p.xy / p.w * uSnap + 0.5) / uSnap * p.w; }
+  #ifdef SNAP
+  if (p.w > 0.0) { p.xy = floor(p.xy / p.w * uSnap + 0.5) / uSnap * p.w; }   // classic PSX wobble (off: user wants clean, stable textures)
+  #endif
   gl_Position = p;
   // affine texture mapping: interpolate uv*w and w, divide per fragment
   vec2 tuv = uv * uUvScale;
-  vUvw = vec3(tuv * p.w, p.w);
+  #ifndef AFFINE
+    vUvw = vec3(tuv, 1.0);            // ground/roads: perspective-correct (no affine smear on big near triangles)
+  #else
+    vUvw = vec3(tuv * p.w, p.w);
+  #endif
+  vCamD = length(mvPosition.xyz);
   float d = length(mvPosition.xyz);
   vFog = smoothstep(uFog.x, uFog.y, d);
   #ifdef USE_CELL
@@ -69,7 +76,7 @@ void main(){
 const FRAG = /* glsl */`
 uniform sampler2D map; uniform vec3 tint; uniform float uAlphaTest; uniform vec3 uFogCol; uniform float uSnow; uniform float uTime;
 uniform vec2 uAtlas; // cells per row/col
-varying vec3 vUvw; varying vec3 vLight; varying float vFog; varying vec3 vWorld; varying float vUpN;
+varying vec3 vUvw; varying vec3 vLight; varying float vFog; varying vec3 vWorld; varying float vUpN; varying float vCamD;
 #include <color_pars_fragment>
 #ifdef USE_CELL
 varying float vCell;
@@ -84,9 +91,23 @@ void main(){
     vec2 f = clamp(fract(uv), 0.02, 0.98);
     uv = vec2((cc.x + f.x) / uAtlas.x, 1.0 - (cc.y + 1.0 - f.y) / uAtlas.y);
   #endif
-  vec4 t = texture2D(map, uv);
+  #ifdef USE_CELL
+    vec2 ruv = vUvw.xy / vUvw.z;
+    vec4 t = textureGrad(map, uv, dFdx(ruv) / uAtlas, dFdy(ruv) / uAtlas);   // no mip seams at atlas cell edges
+  #else
+    vec4 t = texture2D(map, uv);
+  #endif
   if (t.a < uAlphaTest) discard;
+  #ifdef FOLIAGE
+    if (vCamD < 3.2) discard;        // don't let branch cards fill the screen when the camera is in a tree
+  #endif
   vec3 col = t.rgb * tint;
+  #ifdef FROST
+    // window glass in the facade atlas (dark, bluish pixels): frosted white haze, heavier toward the pane corners
+    float gl = step(t.r + 0.03, t.b) * step(max(t.r, max(t.g, t.b)), 0.55);
+    vec2 fq = abs(fract(uv * 16.0) - 0.5) * 2.0; float edgeF = smoothstep(0.35, 1.0, max(fq.x, fq.y));
+    col = mix(col, vec3(0.80, 0.84, 0.88), gl * (0.38 + 0.3 * edgeF));
+  #endif
   #if defined(USE_COLOR) || defined(USE_INSTANCING_COLOR)
     col *= vColor.rgb;
   #endif
@@ -106,6 +127,8 @@ export function psxMaterial(opts = {}) {
   if (opts.snow) defines.SNOW = '';
   if (opts.foliage) defines.FOLIAGE = '';
   if (opts.wave) defines.WAVE = '';
+  if (opts.persp) defines.PERSP = '';
+  if (opts.frost) defines.FROST = '';
   const m = new THREE.ShaderMaterial({
     defines,
     uniforms: {
@@ -134,7 +157,7 @@ export function whiteTex() {
 const loader = new THREE.TextureLoader();
 export function tex(url, repeat = true) {
   const t = loader.load(url);
-  t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestMipmapNearestFilter; t.generateMipmaps = true;
+  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = PSX.anisotropy || 8;
   t.wrapS = t.wrapT = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
   t.colorSpace = THREE.NoColorSpace;
   return t;
@@ -150,6 +173,7 @@ export function terrainMaterial(T, meta) {
       tDirt: { value: T.dirt }, tConc: { value: T.concrete }, tAsph: { value: T.asphalt_old }, tRock: { value: T.rock },
       uRegion: { value: new THREE.Vector4(r[0], r[1], r[2] - r[0], r[3] - r[1]) }, uSnowAmt: { value: 0.28 },
     },
+    defines: { PERSP: '' },
     vertexShader: VERT_HEAD + VERT_MAIN.replace('vec2 tuv = uv * uUvScale;', 'vec2 tuv = vec2(position.x, -position.z) / 6.0;'),
     fragmentShader: /* glsl */`
       uniform sampler2D gm, tGrass, tLeaves, tSnow, tDirt, tConc, tAsph, tRock; uniform vec4 uRegion; uniform vec3 uFogCol; uniform float uSnowAmt;
@@ -192,6 +216,7 @@ export function riverMaterial(T, meta) {
   return new THREE.ShaderMaterial({
     uniforms: { ...PSX.uniforms, mask: { value: T.rivermask }, tIce: { value: T.ice }, tWater: { value: T.water }, tSnow: { value: T.snow },
       uRegion: { value: new THREE.Vector4(r[0], r[1], r[2] - r[0], r[3] - r[1]) } },
+    defines: { PERSP: '' },
     vertexShader: VERT_HEAD + VERT_MAIN.replace('vec2 tuv = uv * uUvScale;', 'vec2 tuv = vec2(position.x, -position.z) / 8.0;'),
     fragmentShader: /* glsl */`
       uniform sampler2D mask, tIce, tWater, tSnow; uniform vec4 uRegion; uniform vec3 uFogCol; uniform float uTime;
@@ -206,12 +231,12 @@ export function riverMaterial(T, meta) {
         vec3 ice = mix(texture2D(tIce, uv).rgb, texture2D(tSnow, uv * 0.5).rgb, smoothstep(0.4, 0.8, vnoise(wxy * 0.05)));
         // pressure ridges: thin bright/dark bands following a warped noise field
         float rr = abs(fract(vnoise(wxy * 0.02) * 6.0 + vnoise(wxy * 0.15) * 0.4) - 0.5);
-        ice *= 0.9 + 0.25 * smoothstep(0.06, 0.0, rr) - 0.12 * smoothstep(0.1, 0.04, rr) * step(0.03, rr);
+        ice *= 0.94 + 0.08 * smoothstep(0.06, 0.0, rr) - 0.12 * smoothstep(0.1, 0.04, rr) * step(0.03, rr);
         ice *= 0.85 + 0.15 * vnoise(wxy * 0.5);
         vec3 water = mix(texture2D(tWater, uv + vec2(uTime * 0.02, uTime * 0.03)).rgb * vec3(0.55, 0.62, 0.66), vec3(0.30, 0.34, 0.37), 0.6) * (0.9 + 0.2 * vnoise(wxy * 0.3 + uTime * 0.2));
         float edge = smoothstep(0.35, 0.55, open);
         vec3 col = mix(ice, water, edge);
-        col = mix(col, vec3(0.92, 0.94, 0.96), (1.0 - abs(edge - 0.5) * 2.0) * 0.25); // slushy rim
+        col *= 1.0 - 0.18 * smoothstep(0.15, 0.4, open) * (1.0 - edge);   // wet, darker slush at lead edges (no bright rim)
         col *= vLight;
         col = mix(col, uFogCol, vFog);
         gl_FragColor = vec4(col, 1.0);
