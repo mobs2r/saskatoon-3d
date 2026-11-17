@@ -117,10 +117,12 @@ export function makeGtaHud({ S, player, life, missions, PH, DAY, ui, camera }) {
     e.fillStyle = '#7d8a72'; e.fillRect(0, 0, c.width, c.height);
     const P = E.CO.P, n = P.length; e.fillStyle = '#2c4a66'; pth(P.concat([[P[n - 1][0] + 9000, P[n - 1][1]], [P[n - 1][0] + 9000, Y0 - 9000], [P[0][0], Y0 - 9000]]), true); e.fill();   // sea: right of the coast (land on the left)
     e.fillStyle = '#2c4a66'; e.fillRect(0, ey(-2075), c.width, c.height);   // the south sea below the island
+    if (E.H) { e.fillStyle = '#3a5a78'; const sc = G.scale || 0.1, px = G.step / EMPP; for (let j = 0; j < G.h; j++) for (let i = 0; i < G.w; i++) if (E.H[j * G.w + i] * sc < 0.8) e.fillRect(ex(X0 + i * G.step) - px / 2, ey(Y0 + j * G.step) - px / 2, px + 0.6, px + 0.6); }   // M7c: the river (LiDAR water cells)
     e.lineCap = e.lineJoin = 'round'; const rc = { motorway: '#e8c860', trunk: '#e8c860', primary: '#f0e0a0', secondary: '#f0e8c0' };
     for (const r of E.roads || []) { if (/rail|foot|path|cycle|steps/.test(r.k || '')) continue; e.strokeStyle = '#2a2a2a'; e.lineWidth = Math.max(1.5, (r.w || 7) / EMPP + 1.2); pth(r.pts); e.stroke(); }
     for (const r of E.roads || []) { if (/rail|foot|path|cycle|steps/.test(r.k || '')) continue; e.strokeStyle = rc[r.k] || '#e8e6e0'; e.lineWidth = Math.max(1, (r.w || 7) / EMPP); pth(r.pts); e.stroke(); }
     const RP = window.__RAIL?.path; if (RP) { const pts = []; for (let i = 0; i < RP.N; i += 4) pts.push([RP.X[i], RP.Y[i]]); pts.push([RP.X[0], RP.Y[0]]); e.strokeStyle = '#3a2a1e'; e.lineWidth = 4; pth(pts); e.stroke(); e.setLineDash([3, 3]); e.strokeStyle = '#d8d0c0'; e.lineWidth = 1.6; pth(pts); e.stroke(); e.setLineDash([]); }
+    const CP = window.__RAIL?.chord; if (CP) { const pts = []; for (let i = 0; i < CP.N; i += 4) pts.push([CP.X[i], CP.Y[i]]); e.strokeStyle = '#4a3a2e'; e.lineWidth = 2.5; e.setLineDash([2, 4]); pth(pts); e.stroke(); e.setLineDash([]); }   // the 8th St cut-off (closed)
     const pw = S.play?.walls?.[0]; if (pw) { e.globalCompositeOperation = 'destination-out'; pth(pw, true); e.fill(); e.globalCompositeOperation = 'source-over'; }
     EMB = { X0, Y1 }; return c; }
   const drawEast = (ctx2) => { if (!EM && performance.now() - EMt > 3000) { EMt = performance.now(); try { EM = buildEastMap(); } catch (er) { console.warn('east map', er); EM = 0; } } if (EM) ctx2.drawImage(EM, mx(EMB.X0), my(EMB.Y1), EM.width * EMPP / MPP, EM.height * EMPP / MPP); };
@@ -138,7 +140,7 @@ export function makeGtaHud({ S, player, life, missions, PH, DAY, ui, camera }) {
     L.push({ x: (CAMP.x0 + CAMP.x1) / 2, y: (CAMP.y0 + CAMP.y1) / 2, c: '#50dc5a', t: 'C', n: 'Lane Watch Camp' });
     return L;
   };
-  const api = { waypoint: null, open: false };
+  const api = { get area() { return lastArea; }, waypoint: null, open: false };
   const blip = (c2, x, y, col, t, r = 9) => { c2.fillStyle = '#000'; c2.beginPath(); c2.arc(x, y, r + 2, 0, 7); c2.fill(); c2.fillStyle = col; c2.beginPath(); c2.arc(x, y, r, 0, 7); c2.fill(); c2.fillStyle = '#000'; c2.font = `bold ${r * 1.4}px Questrial,sans-serif`; c2.textAlign = 'center'; c2.textBaseline = 'middle'; c2.fillText(t, x, y + 1); };
   const arrow = (c2, x, y, ang, s = 10, col = '#fff') => { c2.save(); c2.translate(x, y); c2.rotate(ang); c2.fillStyle = col; c2.strokeStyle = '#000'; c2.lineWidth = 2; c2.beginPath(); c2.moveTo(s, 0); c2.lineTo(-s * 0.7, s * 0.65); c2.lineTo(-s * 0.35, 0); c2.lineTo(-s * 0.7, -s * 0.65); c2.closePath(); c2.fill(); c2.stroke(); c2.restore(); };
 

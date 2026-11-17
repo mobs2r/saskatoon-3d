@@ -43,17 +43,17 @@ export function installFactionJobs({ MS, life, ground }) {
     if (ip && RP?.length > 20) { const pt = (f) => { const q = RP[Math.floor(f * (RP.length - 1))]; return Array.isArray(q) ? [q[0], q[1]] : [q.x, q.y]; };
       // nearest path index to Ida, then work along the line from there
       let i0 = 0, bd = 1e9; RP.forEach((q, i) => { const [x, y] = Array.isArray(q) ? q : [q.x, q.y]; const d = Math.hypot(x - ip[0], y - ip[1]); if (d < bd) { bd = d; i0 = i; } });
-      const f0 = i0 / (RP.length - 1), at = (df) => pt(((f0 + df) % 1 + 1) % 1);
-      const [ax, ay] = at(0.05), [bx, by] = at(0.09), [cx, cy] = at(0.13), [sx, sy] = at(0.15);
+      const f0 = i0 / (RP.length - 1), at = (df) => pt(((f0 + df) % 1 + 1) % 1), LR = (RP.length - 1) * 2, m = (d) => at(d / LR);   // M7c: metres along the line (the ring is 34 km now)
+      const [ax, ay] = m(450), [bx, by] = m(800), [cx, cy] = m(1150), [sx, sy] = m(1300);
       defs.push({ ...base, id: 'rc1_clear_the_line', giver: 'Foreman Ida Bilokury', title: 'Rail Crew — Clear the Line', faction: 'railcrew', start: ip, npcObj: ida,
         rep: { railcrew: 20, buscrew: 3 },
         briefing: [['ida', "You. Board kid. You're quick and you're not on my payroll, which makes you perfect."],
           ['ida', "There's dead on the line past the yard curve. Train hits one, fine. Train hits six, she derails, and then nobody on this island gets diesel or flour."],
           ['ida', "Walk the line — on the ties, not the ballast shoulder, you'll turn an ankle. Put them down, then throw the switch at the siding so she runs the outer loop."],
           ['player', "And if the train comes while I'm on the tracks?"], ['ida', "Then you'll learn to ollie very, very high."]],
-        debrief: [['ida', "Line's clear, switch is thrown. Hear that? That's seven minutes on the dot again."], ['ida', "Rail Crew owes you one. Ride free. Don't sit in the engine, the fireman bites."]],
+        debrief: [['ida', "Line's clear, switch is thrown. Hear that? That's the ring running on time again."], ['ida', "Rail Crew owes you one. Ride free. Don't sit in the engine, the fireman bites."]],
         objectives: [cpRun('Walk the line past the yard curve', [[ax, ay], [bx, by]], 'Walk the line'),
-          clear('Put down the dead on the tracks', [[cx + 3, cy], [cx - 3, cy + 2], [cx, cy - 4], [cx + 6, cy + 5], [cx - 5, cy - 3]], {}, [['ida', "(radio) That's them. Six minutes till she comes round. No pressure."]]),
+          clear('Put down the dead on the tracks', [[cx + 3, cy], [cx - 3, cy + 2], [cx, cy - 4], [cx + 6, cy + 5], [cx - 5, cy - 3]], {}, [['ida', "(radio) That's them. She's on the Weir Bridge, so you've got a few minutes. No pressure."]]),
           reach('Throw the siding switch', sx, sy, 2.5, null, 250),
           reach('Back to Ida at South Yard', ip[0], ip[1], 4)] }); } }
   // ---- Bus Crew: Stop Check (Victoria Ave stops; Route 07 never touches Broadway) ----
