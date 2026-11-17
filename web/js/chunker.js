@@ -29,8 +29,9 @@ export function chunkStatic(scene, { cell = CELL, minTris = MIN_TRIS, skip = [] 
     o.userData.chunked = true; o.geometry = new THREE.BufferGeometry(); o.userData.chunkSrcTris = nt; g.dispose(); stats.meshes++; stats.tris += nt;
   }
   // every other existing fogged, non-skinned leaf mesh: fog-distance cull through layers (never touches .visible, which other code
-  // toggles, e.g. night lights). Bounding spheres re-applied from matrixWorld each frame so moving things stay correct.
-  const FAR = []; scene.traverse(o => { if (!(o.isMesh) || o.isSkinnedMesh || o.userData.chunkOf || o.userData.chunked || o.children.length || !o.geometry || skip.some(s => s(o))) return; if (!fogged(o.material)) return;
+  // toggles, e.g. night lights). M10b: dynamic InstancedMeshes (frustumCulled=false, count changes at runtime, e.g. the near-tree
+  // pool) are skipped: their boundingSphere was computed at count 0, so they were parked on layer 30 forever (near trees invisible in game). Bounding spheres re-applied from matrixWorld each frame so moving things stay correct.
+  const FAR = []; scene.traverse(o => { if (!(o.isMesh) || o.isSkinnedMesh || o.userData.chunkOf || o.userData.chunked || o.children.length || !o.geometry || o.userData.noChunk || (o.isInstancedMesh && !o.frustumCulled) || skip.some(s => s(o))) return; if (!fogged(o.material)) return;
     const g = o.geometry; if (!g.boundingSphere) g.computeBoundingSphere(); if (!g.boundingSphere || !isFinite(g.boundingSphere.radius)) return;
     if (o.isInstancedMesh) { if (!o.boundingSphere) o.computeBoundingSphere?.(); if (!o.boundingSphere) return; } FAR.push(o); });
   stats.farCull = FAR.length;
