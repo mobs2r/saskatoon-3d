@@ -155,7 +155,7 @@ export function buildTunnel({ scene, ground, col, saved, T: TX, DAY, terrainMat 
     box(L, CAPW, T.roof - 0.05 - (T.F - 0.3), inner, xc, yw, (T.roof - 0.05 + T.F - 0.3) / 2);
     box(L - 0.2, 0.08, 0.35, M(0x6a665e, TX?.concrete), xc, s < 0 ? Y0 + 0.03 : Y1 - 0.03, T.F + 0.17);      // grimy splash/kick band at the wall foot (was a painted orange strip)
     col.addSeg([T.x0 - 0.3, s < 0 ? Y0 : Y1], [T.x1 + 0.3, s < 0 ? Y0 : Y1], { zTop: topC, zBot: T.F - 1, kind: 'wall' }); }
-  box(L, T.w, T.roof - 0.05 - topC, M(0x9a968e, TX?.concrete), xc, T.yc, (T.roof - 0.05 + topC) / 2);   // ceiling slab (lit soffit)
+  box(L, T.w, T.roof - 0.05 - topC, new THREE.MeshBasicMaterial({ map: TX.concrete, color: 0xe0dcd2 }), xc, T.yc, (T.roof - 0.05 + topC) / 2);   // ceiling slab: unlit-bright soffit (reads as lit by the fixtures)
   own(flatPl(T.x0 - 0.01, T.x1 + 0.01, Y0, Y1, T.F));
   // roof patch: same 2 m triangulation + heights as the terrain around it, drawn with the terrain material, so the freeway reads untouched
   if (terrainMat) { const st = ground.step, i0 = Math.round((T.x0 - ground.x0) / st), i1 = Math.round((T.x1 - ground.x0) / st), j0 = Math.round((Y0 - CAPW - ground.y0) / st), j1 = Math.round((Y1 + CAPW - ground.y0) / st);
@@ -203,7 +203,7 @@ export function buildTunnel({ scene, ground, col, saved, T: TX, DAY, terrainMat 
       if (posts) for (let u = u0; u <= u1 + 1e-6; u += 1.5) pipe([X(u), y, top(u) - 0.95], [X(u), y, top(u)], 0.025); };
     // lane B (upper leg + top landing at the portal, exits south) — starts at the head-wall face
     run(0.5, d.tA, LB[0], LB[1], d.hB, floorM); pl(0.5, d.tA, LB[0], LB[1], d.hB);
-    box(0.5, D1[1] - Y0, F + T.clear + 0.35, conc, X(0.25), (Y0 + D1[1]) / 2, (F - 0.35 + F + T.clear) / 2);   // pier under the head wall beside the landing (no void in the mouth corner)
+    box(0.5, D1[1] - Y0, T.clear + 0.35, conc, X(0.25), (Y0 + D1[1]) / 2, (F - 0.35 + F + T.clear) / 2);   // pier under the head wall beside the landing (no void in the mouth corner)
     for (const u of [0, 0.5]) col.addSeg([X(u), Y0], [X(u), D1[1]], { zTop: T.roof + 0.6, zBot: F - 1, kind: 'wall' });
     // turn landing (A + B + divider strip) and lane A (lower leg from the tunnel floor)
     run(d.tA, d.tE, LB[0], LA[1], () => d.mid, floorM); pl(d.tA, d.tE, LB[0], LA[1], () => d.mid);
@@ -235,8 +235,15 @@ export function buildTunnel({ scene, ground, col, saved, T: TX, DAY, terrainMat 
     if (dir < 0) { box(0.6, 0.45, 1.2, M(0x8a8e8c, TX?.steel), -627.6, 438.9, gOrig(-627.6, 438.9) + 0.6); col.addBox(-627.6, 438.9, 0.6, 0.45, 0, { zTop: gOrig(-627.6, 438.9) + 1.2, kind: 'box' }); }
   }
   // ---- sound walls: tall tan split-face block with grey square pilasters on a concrete base (both sides of the freeway) ----
-  const wallRun = (x, ya, yb, h = 4.0) => { for (let y = ya; y < yb; y += 3.2) { const y2 = Math.min(yb, y + 3.2), z = gOrig(x, (y + y2) / 2); box(0.3, y2 - y, 0.5, concD, x, (y + y2) / 2, z + 0.25); panel(0.25, y2 - y, h - 0.5, x, (y + y2) / 2, z + 0.5 + (h - 0.5) / 2); box(0.45, 0.45, h + 0.15, pil, x, y, z + (h + 0.15) / 2); box(0.58, 0.58, 0.1, cap, x, y, z + h + 0.2); box(0.32, y2 - y, 0.08, cap, x, (y + y2) / 2, z + h + 0.04); col.addSeg([x, y], [x, y2], { zTop: z + h, zBot: z - 0.6, kind: 'wall' }); } };
+  const wallRun = (x, ya, yb, H0 = 4.0, stepEnd = false) => { for (let y = ya; y < yb; y += 3.2) { const y2 = Math.min(yb, y + 3.2), z = gOrig(x, (y + y2) / 2), h = !stepEnd ? H0 : y2 >= yb - 0.01 ? H0 * 0.45 : y2 >= yb - 3.21 ? H0 * 0.72 : H0; /* M10b: steps down at its open end (read as a tall dark box end-on) */ box(0.3, y2 - y, 0.5, concD, x, (y + y2) / 2, z + 0.25); panel(0.25, y2 - y, h - 0.5, x, (y + y2) / 2, z + 0.5 + (h - 0.5) / 2); box(0.45, 0.45, h + 0.15, pil, x, y, z + (h + 0.15) / 2); box(0.58, 0.58, 0.1, cap, x, y, z + h + 0.2); box(0.32, y2 - y, 0.08, cap, x, (y + y2) / 2, z + h + 0.04); col.addSeg([x, y], [x, y2], { zTop: z + h, zBot: z - 0.6, kind: 'wall' }); } };
   wallRun(-593.6, 400, 520); wallRun(-619.8, 392, 432);
+  // M10b: freeway deck detail above the tunnel (refs sv_targets/tun_*: green sign gantries on galvanised posts over the lanes)
+  { const gy = 455, xa = -618.6, xb = -594.8, za = gOrig(xa, gy), zb = gOrig(xb, gy), zt = Math.max(za, zb) + 6.4, galv = M(0xa8acae, TX?.steel);
+    for (const [x, z] of [[xa, za], [xb, zb]]) { box(0.35, 0.35, zt - z + 0.4, galv, x, gy, z + (zt - z + 0.4) / 2); box(0.9, 0.9, 0.4, conc, x, gy, z + 0.2); col.addCircle(x, gy, 0.3, { zTop: zt, kind: 'pole' }); }
+    box(xb - xa, 0.25, 0.25, galv, (xa + xb) / 2, gy, zt); box(xb - xa, 0.25, 0.25, galv, (xa + xb) / 2, gy, zt - 1.0); for (let x = xa + 1; x < xb; x += 1.5) box(0.08, 0.08, 1.0, galv, x, gy, zt - 0.5);
+    const sign = (txt, sub, x, wd) => { const c = document.createElement('canvas'); c.width = 512; c.height = 256; const g = c.getContext('2d'); g.fillStyle = '#1c6a3a'; g.fillRect(0, 0, 512, 256); g.strokeStyle = '#f0f0f0'; g.lineWidth = 8; g.strokeRect(10, 10, 492, 236); g.fillStyle = '#f4f4f4'; g.textAlign = 'center'; g.font = 'bold 64px Questrial'; g.fillText(txt, 256, 112); g.font = 'bold 46px Questrial'; g.fillText(sub, 256, 190);
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; for (const fy of [gy - 0.16, gy + 0.16]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(wd, wd / 2), new THREE.MeshBasicMaterial({ map: t })); m.position.copy(V(x, fy, zt - 0.5)); m.rotation.y = fy < gy ? 0 : Math.PI; grp.add(m); } box(wd, 0.12, wd / 2, M(0x6a6e70, TX?.steel), x, gy, zt - 0.5); };
+    sign('IDYLWYLD DR', 'DOWNTOWN', -611, 5.2); sign('HWY 11 SOUTH', 'REGINA', -601.5, 4.6); }
   // Street View (sv_targets/tun_*): black-and-yellow checkered hazard diamond on the sound wall facing the cul-de-sac approach
   { const hm = new THREE.MeshBasicMaterial({ map: hazTex, side: THREE.DoubleSide }), d = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.62), hm), z = gOrig(-620.2, 428.5);
     d.position.copy(V(-619.98, 428.5, z + 2.3)); d.rotation.set(0, -Math.PI / 2, Math.PI / 4, 'YXZ'); grp.add(d); }
