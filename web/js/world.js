@@ -446,8 +446,17 @@ export function buildBridges(S, ground, T, colliders, walkable) {
       const a = ang * Math.PI / 180, bot = gz - 1, topz = dz - thick; const hgt = topz - bot; if (hgt < 0.5) continue;
       if (truss) {
         { const ca = Math.cos(a), sa = Math.sin(a), Lp = w + 2.4, sh = Math.min(hgt, hgt);   // M10b: masonry/concrete river pier with pointed cutwaters + a coping cap under the truss bearings
-          kit.box(px, bot + hgt / 2, -py, 2.4, hgt - 0.6, Lp, a, undefined, 0.5);
-          for (const sg of [-1, 1]) { const ex = px - sa * sg * Lp / 2, ey = py + ca * sg * Lp / 2; kit.box(ex, bot + (hgt - 0.6) / 2, -ey, 1.7, hgt - 0.6, 1.7, a + Math.PI / 4, undefined, 0.5); }
+          // battered (tapered) shaft, hexagonal plan with pointed ice-breaker noses both ends; dark water-stain band at the ice line; string course
+          const hexP = (geo, z0, z1, W0, W1, L0, L1) => { const plan = (W, Lh) => [[-W / 2, -Lh], [W / 2, -Lh], [W / 2, Lh], [0, Lh + W * 0.62], [-W / 2, Lh], [-W / 2, -Lh], [0, -Lh - W * 0.62]].filter((_, i) => i !== 5);
+            const toW = ([u, v], z) => V(px + ca * u - sa * v, py + sa * u + ca * v, z), A = plan(W0, L0), B = plan(W1, L1);
+            const RA = [A[0], A[5], A[4], A[3], A[2], A[1]], RB = [B[0], B[5], B[4], B[3], B[2], B[1]];
+            for (let i = 0; i < 6; i++) { const j = (i + 1) % 6, h = (z1 - z0) / 2, l = Math.hypot(RA[j][0] - RA[i][0], RA[j][1] - RA[i][1]) / 2; geo.quad(toW(RA[i], z0), toW(RA[j], z0), toW(RB[j], z1), toW(RB[i], z1), [0, 0, l, 0, l, h, 0, h]); }
+            geo.quad(toW(RB[0], z1), toW(RB[1], z1), toW(RB[2], z1), toW(RB[3], z1), [0, 0, 1, 0, 1, 1, 0, 1]); geo.quad(toW(RB[3], z1), toW(RB[4], z1), toW(RB[5], z1), toW(RB[0], z1), [0, 0, 1, 0, 1, 1, 0, 1]); };
+          const zt = bot + hgt - 0.6, f = (z) => (z - bot) / (zt - bot), Wb = 2.9, Wt = 2.2, Lb = Lp / 2 + 0.3, Lt = Lp / 2 - 0.1, Wz = (z) => Wb + (Wt - Wb) * f(z), Lz = (z) => Lb + (Lt - Lb) * f(z), zi = Math.min(zt - 1, 0.9);
+          hexP(soff, bot, zi, Wb + 0.04, Wz(zi) + 0.04, Lb + 0.02, Lz(zi) + 0.02);   // water/ice stain band
+          hexP(kit, zi, zt - 1.1, Wz(zi), Wz(zt - 1.1), Lz(zi), Lz(zt - 1.1));
+          hexP(kit, zt - 1.1, zt - 0.85, Wz(zt - 1.1) + 0.24, Wz(zt - 1.1) + 0.24, Lz(zt - 1.1) + 0.12, Lz(zt - 1.1) + 0.12);   // string course
+          hexP(kit, zt - 0.85, zt, Wz(zt - 0.85), Wt, Lz(zt - 0.85), Lt);
           kit.box(px, bot + hgt - 0.3, -py, 3.0, 0.6, Lp + 1.6, a, undefined, 0.5);
           for (const sg of [-1, 1]) kit.box(px - sa * sg * (w / 2 + 0.2), bot + hgt + 0.1, -(py + ca * sg * (w / 2 + 0.2)), 1.0, 0.25, 1.0, a, undefined, 0.5); }   // bearings
         colliders?.addBox(px, py, 3.2, w + 4, a);
