@@ -1,3 +1,4 @@
+import { chunkStatic } from './chunker.js';
 import './seed.js';
 import './mgjob.js';
 import * as THREE from 'three';
@@ -466,6 +467,9 @@ async function main() {
   try { const RAIL = buildRail({ scene, S, ground, T, col, DAY, player, MS, life: LIFE }); window.__RAIL = RAIL; if (RAIL) (window.__TICKS ||= []).push(dt => RAIL.update(dt)); } catch (e) { console.warn('rail', e); }
   try { const BUS = buildBus({ scene, S, ground, T, col, DAY, player, MS, life: LIFE }); window.__BUS = BUS; if (BUS) (window.__TICKS ||= []).push(dt => BUS.update(dt)); } catch (e) { console.warn('bus', e); }
   try { const JOBS = installFactionJobs({ MS, life: LIFE, ground }); window.__JOBS = JOBS; MS?.gate?.(); } catch (e) { console.warn('factionjobs', e); }   // t359u: six faction jobs
+  // M6c: split the merged city-sized static meshes into culled 220 m chunks + fog-distance cull (was ~9 M tris every frame)
+  let CHUNK = null; if (new URLSearchParams(location.search).get('chunk') !== '0') try { const inGrp = (o, nm) => { for (let q = o; q; q = q.parent) if (nm.includes(q.name)) return true; return false; };
+    scene.updateMatrixWorld(true); CHUNK = chunkStatic(scene, { skip: [o => (inGrp(o, ['eastside']) && !inGrp(o, ['eastcoast'])) || inGrp(o, ['cars', 'traffic', 'npcs', 'player'])] }); window.__QA.CHUNK = CHUNK; } catch (e) { console.warn('chunker', e); }
   window.__SETPIECES = { INT, VIC, MQ };
   let EYES = null; try { EYES = new EyeFX({ camera, rt }); EYES.lists = [() => MS?.zombies || [], () => LIFE?.zombies || []]; EYES.hordes = () => LIFE?.hordes || []; EYES.hordeEye = LIFE?.hordeGeo?.userData?.eye; EYES.resize(IW, IH); window.__EYES = EYES; } catch (e) { console.warn('eyes', e); }
   let EGG = null; try { EGG = new Easter({ scene, ground, player, missions: MS }); window.__EGG = EGG; } catch (e) { console.warn('easter', e); }
@@ -553,7 +557,7 @@ async function main() {
     flur.material.color.setScalar(0.95 - 0.72 * (window.__DAY?.n || 0));
     PSX.uniforms.uSunDirV.value.copy(sunDir).transformDirection(camera.matrixWorldInverse);
     PSX.uniforms.uUpV.value.set(0, 1, 0).transformDirection(camera.matrixWorldInverse);
-    DAY.update(ui.paused ? 0 : dt, clock.elapsedTime, camera); scene.fog.color.copy(PSX.uniforms.uFogCol.value); scene.fog.near = PSX.uniforms.uFog.value.x; scene.fog.far = PSX.uniforms.uFog.value.y * 1.1; GH?.update(dt, cam.yaw); PSX.uniforms.uTime.value = clock.elapsedTime; CARS?.userData.update(clock.elapsedTime);
+    DAY.update(ui.paused ? 0 : dt, clock.elapsedTime, camera); scene.fog.color.copy(PSX.uniforms.uFogCol.value); scene.fog.near = PSX.uniforms.uFog.value.x; scene.fog.far = PSX.uniforms.uFog.value.y * 1.1; CHUNK?.update(camera, PSX.uniforms.uFog.value.y * 1.1); GH?.update(dt, cam.yaw); PSX.uniforms.uTime.value = clock.elapsedTime; CARS?.userData.update(clock.elapsedTime);
     updateRigs(SHOT ? 1 / 30 : dt, camera); camera.updateMatrixWorld(); EYES?.update(SHOT ? 1 / 30 : dt, player);
     if (!window.__NORENDER) { renderer.setRenderTarget(rt); renderer.render(scene, camera); renderer.setRenderTarget(null); renderer.render(postScene, postCam); EYES?.render(renderer); }   // __NORENDER: trailer preview fast-forward   // eyes after the grade: never yellowed or fogged
     hud(player, ui, PH, input);

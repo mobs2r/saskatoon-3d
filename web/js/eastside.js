@@ -9,7 +9,7 @@
 // synthetic south land alike.
 import * as THREE from 'three';
 import { V, Geo, buildBuildings, buildRoadTile, buildTrees } from './world.js';
-import { terrainMaterial, psxMaterial } from './psx.js';
+import { terrainMaterial, psxMaterial, PSX } from './psx.js';
 import { Kit, mat, signTex, sstep, rng } from './kit3.js';
 import { YR } from './south.js';
 
@@ -154,6 +154,14 @@ export function buildEastSide({ scene, S, ground, T, col, DAY, treeCards, camera
   function filterTile(t) {   // what the coast cut lowered (the harbour cove, bluffs) is gone; trees/buildings sit on the ground
     t.b = t.b.filter(b => !b.f.some(([x, y]) => E.lowered(x, y) > 0.6));
     t.t = t.t.filter(([x, y]) => E.lowered(x, y) < 0.3);
+    // M6c QA: buildings on the coast-cut / ravine slopes were boxes half-sunk into the hill (relief up to 20 m under one house) → drop
+    // them; street lights standing in the carriageway (573 found) → moved to the kerb, arm facing the road; trees on the roadway → dropped
+    t.b = t.b.filter(b => { let lo = 1e9, hi = -1e9; for (const [x, y] of b.f) { const z = ground.at(x, y); lo = Math.min(lo, z); hi = Math.max(hi, z); } const big = b.f.length > 8 || b.k === 'commercial' || b.k === 'apartments' || b.k === 'industrial'; return hi - lo < (big ? 12 : 6.5); });
+    const drv = t.r.filter(r => !['footway', 'path', 'steps', 'cycleway', 'track', 'rail'].includes(r.k) && r.n !== 'rail');
+    const nearR = (x, y) => { let best = 1e9, bp = null, bw = 8; for (const r of drv) { const P = r.pts; for (let i = 0; i < P.length - 1; i++) { const a = P[i], b = P[i + 1], ex = b[0] - a[0], ey = b[1] - a[1], L2 = ex * ex + ey * ey || 1, u = Math.max(0, Math.min(1, ((x - a[0]) * ex + (y - a[1]) * ey) / L2)), px = a[0] + ex * u, py = a[1] + ey * u, d = Math.hypot(px - x, py - y); if (d < best) { best = d; bp = [px, py, ex, ey]; bw = r.w || 8; } } } return { d: best, bp, w: bw }; };
+    t.t = t.t.filter(([x, y]) => { const q = nearR(x, y); return !(q.bp && q.d < q.w / 2 - 0.3); });
+    if (t.p) for (const pl of t.p) { const q = nearR(pl[1], pl[2]); if (!q.bp || q.d > q.w / 2 + 0.6) continue; let nx = pl[1] - q.bp[0], ny = pl[2] - q.bp[1], L = Math.hypot(nx, ny); if (L < 0.05) { L = Math.hypot(q.bp[2], q.bp[3]) || 1; nx = -q.bp[3] / L; ny = q.bp[2] / L; } else { nx /= L; ny /= L; }
+      const off = q.w / 2 + 1.1; pl[1] = q.bp[0] + nx * off; pl[2] = q.bp[1] + ny * off; pl[3] = (Math.atan2(-ny, -nx) - Math.PI / 2) * 180 / Math.PI; }
     const out = []; for (const r of t.r) { let run = []; const fl = () => { if (run.length >= 2) out.push({ ...r, pts: run }); run = []; }; for (const p of r.pts) { if (E.lowered(p[0], p[1]) > 1.2) fl(); else run.push(p); } fl(); } t.r = out;
   }
   function buildLod1(t) {
@@ -282,7 +290,7 @@ function buildCoastProps({ root, S, ground, T, col, DAY, CO, E }) {
     // jib crane on the quay
     { const [x, y] = at(SH - 40, 4), a = fr(SH - 40).a; K.cyl(x, y, 3, 0.5, 9, yellow, { c: true }); const [x2, y2] = at(SH - 40, -9); K.beam([x, y, 11.5], [x2, y2, 10.5], 0.5, yellow); K.beam([x2, y2, 10.5], [x2, y2, 4.5], 0.05, black); K.box(x2, y2, 4.0, 1.2, 1.2, 0.5, rust, { a }); }
     // fish totes, drums, nets, pallets on the apron
-    for (let i = 0; i < 40; i++) { const s = SH - 240 + r() * 480, d = 6 + r() * 34; if (Math.abs(s - SH + 130) < 6 || Math.abs(s - SH - 120) < 6) continue; const [x, y] = at(s, d); const k = r();
+    for (let i = 0; i < 40; i++) { const s = SH - 240 + r() * 480, d = 6 + r() * 34; if (Math.abs(s - SH + 130) < 6 || Math.abs(s - SH - 120) < 6 || (d > 22 && (Math.abs(s - SH + 110) < 24 || Math.abs(s - SH - 130) < 24))) continue; const [x, y] = at(s, d); const k = r();
       if (k < 0.4) K.box(x, y, 3.0, 1.2, 1.0, 0.8, [mat(0x2a5a9a), mat(0xd8a020), white][i % 3], { a: r() * 3, c: true, top: true }); else if (k < 0.7) K.cyl(x, y, 3.0, 0.3, 0.9, [rust, navy, green][i % 3], { c: true, top: true }); else K.box(x, y, 3.0, 1.2, 1.0, 0.15, wood, { a: r() * 3, top: true }); }
     // sign at the head of the cove (8th Street)
     { const st = signTex(768, 192, '#203a2a', [{ t: 'EAST HARBOUR', size: 70, color: '#f2ecd8', y: 80 }, { t: '8th St E — Fish Co-op · Ice · Fuel', size: 30, color: '#d8d0b8', y: 150 }]); const e8 = E.e8th || [6874, -186]; const z = ground.at(e8[0], e8[1] + 9); K.box(e8[0] - 4, e8[1] + 9, z, 0.3, 0.3, 4.4, wood); K.box(e8[0] + 4, e8[1] + 9, z, 0.3, 0.3, 4.4, wood); K.plane(e8[0], e8[1] + 9.2, z + 3.3, 8.5, 2.1, mat({ map: st, side: THREE.DoubleSide }), 0); }
@@ -321,9 +329,15 @@ function buildCoastProps({ root, S, ground, T, col, DAY, CO, E }) {
     if (r() < 0.45) { const d = 2 + r() * 9, [x, y] = at(s, d); outc.push([x, y, ground.at(x, y) - 1.2, 1.8 + r() * 2.8, r() * 6]); } }
   for (let s = 600; s < L - 1500; s += 900 + r() * 500) { if (!ok(s, 'cliff', 0.95)) continue; const d0 = -26 - r() * 30, [x, y] = at(s, d0); const hgt = 10 + r() * 16; for (let z = -8; z < hgt; z += 3.2) outc.push([x + (r() - 0.5) * 2, y + (r() - 0.5) * 2, z, 4.5 - z / hgt * 1.8 + r(), r() * 6]); }
   const rockMs = [mat({ map: T.concrete, tint: 0x7e7a74 }), mat({ map: T.concrete, tint: 0x5e5a55 }), mat({ map: T.concrete, tint: 0x948e84 })];
+  // M6c rock: subdivided icosahedron, hashed radial jitter (same position → same offset, so no cracks), sheared flat facets,
+  // flat base and a slightly flattened top so they read as fractured shale/limestone blocks, not blobs
+  const rockGeo = (seed, flat) => { const g = new THREE.IcosahedronGeometry(1, 1), P = g.attributes.position, hh = (x, y, z) => { const v = Math.sin(x * 127.1 + y * 311.7 + z * 74.7 + seed * 19.3) * 43758.5453; return v - Math.floor(v); };
+    for (let i = 0; i < P.count; i++) { let x = P.getX(i), y = P.getY(i), z = P.getZ(i); const k = 0.72 + 0.5 * hh(Math.round(x * 100), Math.round(y * 100), Math.round(z * 100)); x *= k; y *= k; z *= k;
+      if (y < -0.35) y = -0.35 - (y + 0.35) * 0.15; if (y > 0.6) y = 0.6 + (y - 0.6) * flat; const cut = 0.55 + 0.25 * hh(seed, 1, 2); if (x > cut) x = cut + (x - cut) * 0.2; P.setXYZ(i, x, y, z); }
+    g.computeVertexNormals(); return g; };
   const inst = (list, geo) => { const per = [[], [], []]; list.forEach((p, i) => per[i % 3].push(p)); per.forEach((lst, m) => { if (!lst.length) return; const im = new THREE.InstancedMesh(geo, rockMs[m], lst.length), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
     lst.forEach(([x, y, z, sc, a], i) => { e.set(a, a * 1.7, a * 0.3); q.setFromEuler(e); m4.compose(V(x, y, z), q, new THREE.Vector3(sc * 1.3, sc * (0.7 + (i % 5) * 0.12), sc * 1.1)); im.setMatrixAt(i, m4); }); im.frustumCulled = false; root.add(im); }); };
-  inst(talus, new THREE.DodecahedronGeometry(1, 0)); inst(outc, new THREE.IcosahedronGeometry(1, 0)); inst(boul, new THREE.DodecahedronGeometry(1, 0));
+  inst(talus, rockGeo(11, 0.55)); inst(outc, rockGeo(23, 0.42)); inst(boul, rockGeo(37, 0.7));   // M6c: faceted, flat-bottomed, strata-cut rocks (were plain dodecahedra)
   for (const p of outc) if (p[3] > 2.4 && p[2] > -1) col.addCircle(p[0], p[1], p[3] * 0.9, { zTop: p[2] + p[3], kind: 'rock' });
   // beach grass + shrubs on the bluff tops (cards)
   { const list = []; for (let s = 0; s < L; s += 5) { const d = 8 + r() * 40, [x, y] = at(s, d), z = ground.at(x, y); if (z < 2 || r() < 0.4) continue; list.push([x, y, z]); }
@@ -366,6 +380,59 @@ function buildCoastProps({ root, S, ground, T, col, DAY, CO, E }) {
     for (let s = sa + 20; s < Math.min(sb - 20, sa + 140); s += 2.5) { const [x, y] = at(s, 44), z = ground.at(x, y); if (z < 1.5) continue; K.box(x, y, z, 0.08, 0.08, 1.2, wood); K.box(x, y, z + 0.35, 2.5, 0.03, 0.8, mat({ map: T.planks, tint: 0xb04a32 }), { a: fr(s).a }); } }
   // mooring buoys off the Lakewood docks
   for (let k = 0; k < 6; k++) { const [x, y] = at(950 + k * 60, -70 - r() * 30); K.cyl(x, y, -0.4, 0.45, 0.9, white); K.box(x, y, 0.5, 0.12, 0.12, 0.25, steel); }
+  // ---------- M6c coast variety: warehouses on the harbour apron, a beach boardwalk + amusement pier with buildings ----------
+  { const corr = mat({ map: T.steel, tint: 0xa8aca8 }), corr2 = mat({ map: T.steel, tint: 0x6e7f8e }), dark = mat(0x22201e), roofM = mat({ map: T.steel, tint: 0x5a5650 });
+    const nearRoad = (x, y, R) => { for (const rd of E.roads) { const P = rd.pts; for (let i = 0; i < P.length - 1; i++) { const a = P[i], b = P[i + 1], dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / L2)); if (Math.hypot(a[0] + dx * t - x, a[1] + dy * t - y) < R + (rd.w || 8) / 2) return true; } } return false; };
+    const ware = (s00, d00, lx, ly, h, wm, sign, sc) => { let s0 = null, d0 = null; const R = Math.hypot(lx, ly) / 2;
+      for (const ds of [0, -25, 25, -50, 50, -80, 80]) { for (const dd of [0, 8, -6, 16, 26]) { const [tx, ty] = at(s00 + ds, d00 + dd); if (!nearRoad(tx, ty, R) && Math.hypot(tx - 6831, ty + 53) > 30 && ground.at(tx, ty) > 1.5) { s0 = s00 + ds; d0 = d00 + dd; break; } } if (s0 !== null) break; }
+      if (s0 === null) { console.log('coast: skip warehouse', sign); return; } console.log('coast: warehouse', sign, 'at s', s0, 'd', d0); const [x, y] = at(s0, d0), a = fr(s0).a;
+      const z = Math.min(...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([u, v]) => ground.at(x + Math.cos(a) * u * lx / 2 - Math.sin(a) * v * ly / 2, y + Math.sin(a) * u * lx / 2 + Math.cos(a) * v * ly / 2))) - 0.2;
+      K.box(x, y, z, lx, ly, h, wm, { a, c: true, rep: 3 }); K.box(x, y, z + h, lx + 0.8, ly + 0.8, 0.5, roofM, { a, top: true });
+      // low gable: two shallow ridge boxes stepping up, plus roof vents
+      K.box(x, y, z + h + 0.5, lx + 0.4, ly * 0.55, 0.45, roofM, { a, top: true }); K.box(x, y, z + h + 0.95, lx, ly * 0.18, 0.3, roofM, { a, top: true });
+      for (let k = -1; k <= 1; k++) { const vx = x + Math.cos(a) * k * lx * 0.3, vy = y + Math.sin(a) * k * lx * 0.3; K.cyl(vx, vy, z + h + 1.25, 0.45, 0.7, steel); }
+      // seaward face: roll-up doors + loading dock + sign
+      const fx = Math.sin(a), fy = -Math.cos(a);   // unit toward the sea (−d)
+      const nD = Math.max(2, Math.floor(lx / 11)); for (let k = 0; k < nD; k++) { const u = (k + 0.5) / nD - 0.5, dx = x + Math.cos(a) * u * lx + fx * (ly / 2 + 0.06), dy = y + Math.sin(a) * u * lx + fy * (ly / 2 + 0.06);
+        K.box(dx, dy, z + 0.2, 4.2, 0.12, 4.4, k % 3 === 1 ? corr2 : dark, { a }); K.box(dx + fx * 1.4, dy + fy * 1.4, z, 5.2, 2.6, 1.2, conc2, { a, c: true, top: true }); }
+      const st = signTex(768, 128, sc[0], [{ t: sign, size: 52, color: sc[1] }]); K.plane(x + fx * (ly / 2 + 0.09), y + fy * (ly / 2 + 0.09), z + h - 1.3, Math.min(lx * 0.8, 24), 2.4, mat({ map: st, side: THREE.DoubleSide }), a); };
+    ware(SH - 110, 35, 40, 18, 9, corr, 'PRAIRIE NATIONAL · PORT FREIGHT', ['#1e1e22', '#ff8a2a']);
+    ware(SH + 130, 37, 38, 16, 8, corr2, 'SALTLINE COLD STORAGE', ['#e8eef2', '#16365a']);
+    ware(1090 + 200, 20, 28, 14, 7, corr, 'LAKEWOOD NET & TWINE', ['#3a2a1e', '#f0e0c0']);
+    // beach 3 (s 4150–4800): boardwalk at the top of the sand + an amusement pier with three shacks at the end
+    const sP = 4475, fP = fr(sP); let d0 = 70; while (d0 > -10 && ground.at(...at(sP, d0)) > 2.7) d0 -= 1;
+    for (let s1 = 4200; s1 < 4750; s1 += 3) { const [x, y] = at(s1, d0 + 3), z = ground.at(x, y); if (z < 0.8 || z > 6) continue; const zz = z + 0.55, a = fr(s1).a;
+      K.box(x, y, zz - 0.25, 3.2, 4.2, 0.25, planks, { a, top: true }); for (const o of [-1.9, 1.9]) { const [px, py] = at(s1, d0 + 3 + o); K.cyl(px, py, ground.at(px, py) - 0.4, 0.12, zz - ground.at(px, py) + 0.4, wood); }
+      if (Math.round(s1) % 6 === 0) { const [rx, ry] = at(s1, d0 + 1.1); K.box(rx, ry, zz, 0.1, 0.1, 1.0, wood); } if (Math.round(s1) % 48 === 0) { const [lx, ly] = at(s1, d0 + 5.4); K.cyl(lx, ly, zz, 0.08, 4.6, steel); K.box(lx, ly, zz + 4.6, 0.6, 0.6, 0.25, mat(0xffd890)); } }
+    { const rl = []; for (let s1 = 4200; s1 < 4750; s1 += 6) { const [x, y] = at(s1, d0 + 1.1), z = ground.at(x, y); if (z < 0.8 || z > 6) { if (rl.length > 1) K.grind('rail_abs', rl.splice(0)); else rl.length = 0; continue; } rl.push([x, y, z + 1.55]); } if (rl.length > 1) K.grind('rail_abs', rl); }
+    const DZ = 3.0, PW = 10;
+    for (let d = d0; d > -150; d -= 3) { const [x, y] = at(sP, d); K.box(x, y, DZ - 0.3, PW, 3.1, 0.3, planks, { a: fP.a, top: true, c: false }); if (Math.round(d) % 6 === 0) for (const o of [-PW / 2 + 0.3, 0, PW / 2 - 0.3]) { const px = x + fP.ux * o, py = y + fP.uy * o; K.cyl(px, py, -7, 0.28, DZ + 6.7, wood); } }
+    for (const side of [-1, 1]) { const rl = []; for (let d = d0; d > -150; d -= 3) { const [x, y] = at(sP + side * (PW / 2 - 0.2), d); K.box(x, y, DZ, 0.12, 0.12, 1.05, wood); rl.push([x, y, DZ + 1.08]); } K.grind('rail_abs', rl); }
+    const shack = (ds, d, lx, ly, h, m, t, bg, fg, boarded) => { const [x, y] = at(sP + ds, d), a = fP.a; K.box(x, y, DZ, lx, ly, h, m, { a, c: true, rep: 2 }); K.box(x, y, DZ + h, lx + 1, ly + 1, 0.35, rust, { a, top: true });
+      const fx = -Math.sin(a), fy = Math.cos(a), st = signTex(512, 96, bg, [{ t, size: 44, color: fg }]); K.plane(x + fx * (ly / 2 + 0.08), y + fy * (ly / 2 + 0.08), DZ + h - 0.7, lx * 0.9, 1.2, mat({ map: st, side: THREE.DoubleSide }), a + Math.PI);
+      if (boarded) for (let k = 0; k < 3; k++) K.box(x + fx * (ly / 2 + 0.1), y + fy * (ly / 2 + 0.1), DZ + 0.6 + k * 0.7, lx * 0.7, 0.06, 0.3, wood, { a: a + (k - 1) * 0.08 }); };
+    shack(-2.5, -118, 9, 7, 4.2, mat({ map: T.board, tint: 0xd8d0b8 }), 'FISH & CHIPS', '#f2ecd8', '#b02a22', false);
+    shack(2.5, -132, 8, 6, 3.8, mat({ map: T.board, tint: 0x4a6a8a }), 'BAIT & TACKLE', '#1e2a3a', '#f0e8d0', false);
+    shack(0, -146, 9.6, 6, 4.8, mat({ map: T.board, tint: 0x8a3a6a }), 'PIER ARCADE', '#201a28', '#ffd84a', true);
+    { const st = signTex(768, 160, '#203a2a', [{ t: 'BRIARWOOD PIER', size: 64, color: '#f2ecd8', y: 70 }, { t: 'est. 1958 · fishing · arcade', size: 30, color: '#d8d0b8', y: 130 }]); const [x, y] = at(sP, d0 - 2); for (const o of [-4.6, 4.6]) K.box(x + fP.ux * o, y + fP.uy * o, DZ, 0.3, 0.3, 4.6, wood); K.plane(x, y, DZ + 4.0, 9.4, 1.9, mat({ map: st, side: THREE.DoubleSide }), fP.a); }
+  }
+  // ---------- M6c foam: a surf ribbon hugging the whole coastline (bands roll shoreward, broken by noise; quieter at quays) ----------
+  { const pos = [], uvA = [], idx = []; const N = 2; let row = 0;
+    for (let s1 = 0; s1 <= L; s1 += 4) { const t = typeAt(s1), w = t === 'beach' ? 26 : t === 'cliff' ? 12 : 6, k = t === 'beach' ? 1 : t === 'cliff' ? 0.8 : 0.35;
+      for (let j = 0; j <= N; j++) { const d = 1.5 - (j / N) * w, [x, y] = at(s1, d); pos.push(x, 0.07, -y); uvA.push(s1, j / N, k); }
+      if (row) { const b = (row - 1) * (N + 1); for (let j = 0; j < N; j++) idx.push(b + j, b + j + N + 1, b + j + 1, b + j + 1, b + j + N + 1, b + j + N + 2); } row++; }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aF', new THREE.Float32BufferAttribute(uvA, 3)); g.setIndex(idx);
+    const fm = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { uTime: PSX.uniforms.uTime, uFog: PSX.uniforms.uFog, uFogCol: PSX.uniforms.uFogCol },
+      vertexShader: 'attribute vec3 aF; varying vec3 vF; varying float vD; void main(){ vF = aF; vec4 mv = modelViewMatrix * vec4(position, 1.0); vD = length(mv.xyz); gl_Position = projectionMatrix * mv; }',
+      fragmentShader: `uniform float uTime; uniform vec2 uFog; uniform vec3 uFogCol; varying vec3 vF; varying float vD;
+        float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); } float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+        void main(){ float s = vF.x, v = vF.y; float br = n(vec2(s * 0.06, uTime * 0.15)) * 0.6 + n(vec2(s * 0.21, 3.0 + uTime * 0.3)) * 0.4;
+          float band = fract(v * 3.0 + uTime * 0.11 + br * 0.5); float line = smoothstep(0.0, 0.08, band) * (1.0 - smoothstep(0.12, 0.3, band));
+          float lace = smoothstep(0.45, 0.75, n(vec2(s * 0.5, v * 9.0 - uTime * 0.8)));
+          float edge = (1.0 - smoothstep(0.0, 0.18, v)) * (0.55 + 0.45 * n(vec2(s * 0.35, uTime * 0.5)));
+          float a = clamp(edge * 1.2 + line * lace * (1.0 - v * 0.7), 0.0, 1.0) * vF.z * smoothstep(0.25, 0.6, br + 0.35) * 0.95;
+          float f = smoothstep(uFog.x, uFog.y, vD); gl_FragColor = vec4(mix(vec3(0.88, 0.9, 0.9), uFogCol, f), a * (1.0 - f)); }` });
+    const fo = new THREE.Mesh(g, fm); fo.name = 'east-foam'; fo.renderOrder = 2; root.add(fo); }
   // ---------- shore ice pans ----------
   { const n = 260, pans = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 7).rotateX(-Math.PI / 2), mat({ map: T.ice, tint: 0xf2f4f6 }), n), m4 = new THREE.Matrix4(), q = new THREE.Quaternion();
     for (let i = 0; i < n; i++) { const s = r() * (L - 2500), t = typeAt(s), d = -(t === 'beach' ? 34 : 6) - r() * 60; if (t === 'harbour') { pans.setMatrixAt(i, m4.makeScale(0, 0, 0)); continue; } const [x, y] = at(s, d), sc = 1.5 + r() * 5; m4.compose(V(x, y, 0.1), q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), r() * 6), new THREE.Vector3(sc, 1, sc * (0.6 + r() * 0.5))); pans.setMatrixAt(i, m4); }

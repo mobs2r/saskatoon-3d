@@ -253,7 +253,8 @@ export function terrainMaterial(T, meta) {
         }
         if (cls == 3 || cls == 5 || cls == 12) base = texture2D(tDirt, uv).rgb;
         else if (cls == 6) base = texture2D(tAsph, uv).rgb;
-        else if (cls == 7 || cls == 11) base = texture2D(tConc, uv).rgb;
+        else if (cls == 7 || cls == 11) { base = texture2D(tConc, uv).rgb * (0.74 + 0.16 * vnoise(wxy * 0.07) - 0.1 * smoothstep(0.6, 0.85, vnoise(wxy * 0.5 + 2.0)));   // M6c: lots read snow-white → weathered, oil-stained
+          if (cls == 11) base = mix(base, texture2D(tAsph, uv).rgb * 0.95, 0.55); }
         else if (cls == 8) base = mix(texture2D(tDirt, uv).rgb, texture2D(tLeaves, uv).rgb, 0.6);
         else if (cls == 13) base = texture2D(tDirt, uv).rgb * 0.9;
         else if (cls == 14) base = texture2D(tRock, uv).rgb * 0.6;
@@ -301,6 +302,16 @@ export function riverMaterial(T, meta) {
         ice *= 0.94 + 0.08 * smoothstep(0.06, 0.0, rr) - 0.12 * smoothstep(0.1, 0.04, rr) * step(0.03, rr);
         ice *= 0.85 + 0.15 * vnoise(wxy * 0.5);
         vec3 water = mix(texture2D(tWater, uv + vec2(uTime * 0.02, uTime * 0.03)).rgb * vec3(0.55, 0.62, 0.66), vec3(0.30, 0.34, 0.37), 0.6) * (0.9 + 0.2 * vnoise(wxy * 0.3 + uTime * 0.2));
+        // M6c open water: two scrolling noise swells → normal; fresnel toward the overcast sky (fog colour) at grazing angles,
+        // dark troughs, sparse whitecaps on the open sea (wind from the north-west)
+        { vec2 sw = vec2(vnoise(wxy * 0.045 + vec2(uTime * 0.05, uTime * 0.08)) - vnoise(wxy * 0.045 + vec2(3.1 + uTime * 0.05, 7.7 + uTime * 0.08)),
+                         vnoise(wxy * 0.11 - vec2(uTime * 0.12, -uTime * 0.07)) - vnoise(wxy * 0.11 + vec2(5.3, 1.9) - vec2(uTime * 0.12, -uTime * 0.07)));
+          vec3 N = normalize(vec3(sw.x * 0.55 + sw.y * 0.3, 1.0, sw.y * 0.45 - sw.x * 0.2)); vec3 Vd = normalize(cameraPosition - vWorld);
+          float fres = pow(1.0 - max(dot(N, Vd), 0.0), 3.0);
+          water *= 0.82 + 0.36 * (vnoise(wxy * 0.045 + vec2(uTime * 0.05, uTime * 0.08)));
+          water = mix(water, uFogCol * 0.95, clamp(fres * 0.75, 0.0, 0.7));
+          float cap = smoothstep(0.86, 0.95, vnoise(wxy * 0.09 + vec2(uTime * 0.25, -uTime * 0.18))) * smoothstep(0.55, 0.8, vnoise(wxy * 0.6 + uTime * 0.9));
+          water = mix(water, vec3(0.86, 0.88, 0.88), cap * 0.55 * uSeaOn); }
         float edge = smoothstep(0.35, 0.55, open);
         vec3 col = mix(ice, water, edge);
         col *= 1.0 - 0.18 * smoothstep(0.15, 0.4, open) * (1.0 - edge);   // wet, darker slush at lead edges (no bright rim)
