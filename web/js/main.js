@@ -98,8 +98,8 @@ async function main() {
   const EAST_ON = /[?&]east=1/.test(location.search) || (FLAGS.east && !/[?&]east=0/.test(location.search));   // ?east=0/1 overrides the gate (QA)
   let EASTD = null; if (EAST_ON) try { EASTD = await loadEast(vurl); installEastGround(EASTD, ground); window.__EASTDATA = EASTD; } catch (e) { console.warn('east load', e); EASTD = null; }   // M5b: the whole east side (8 m grid) under the LiDAR
   try { prepSouth(S, ground); prepRiverLanding(S); } catch (e) { console.warn('prepSouth', e); }
-  try { prepRail(S, ground); } catch (e) { console.warn('prepRail', e); }   // M4: synthetic land south of Ruth St down to the sea
   if (EASTD) try { prepEastCoast(S, ground, EASTD); } catch (e) { console.warn('prepEastCoast', e); }   // M5b: the coast at the 2009 eastern edge
+  try { prepRail(S, ground); } catch (e) { console.warn('prepRail', e); }   // M4 + M7: after the coast cut so the east loop grades the final ground
   const T = {};
   for (const n of ['asphalt', 'asphalt_old', 'concrete', 'grass_dormant', 'dirt', 'snow', 'rock', 'leaves', 'water', 'ice', 'facades', 'roofs', 'copper', 'steel', 'bridge_concrete',
     'tree_elm', 'tree_ash', 'tree_poplar', 'tree_shrub', 'tree_spruce', 'bark', 'sawhorse', 'sign_closed', 'caution', 'jersey', 'fabric', 'board', 'planks', 'fence_wood', 'chainlink']) T[n] = tex('tex/' + n + '.png');

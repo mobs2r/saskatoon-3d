@@ -160,6 +160,9 @@ export function buildEastSide({ scene, S, ground, T, col, DAY, treeCards, camera
     const drv = t.r.filter(r => !['footway', 'path', 'steps', 'cycleway', 'track', 'rail'].includes(r.k) && r.n !== 'rail');
     const nearR = (x, y) => { let best = 1e9, bp = null, bw = 8; for (const r of drv) { const P = r.pts; for (let i = 0; i < P.length - 1; i++) { const a = P[i], b = P[i + 1], ex = b[0] - a[0], ey = b[1] - a[1], L2 = ex * ex + ey * ey || 1, u = Math.max(0, Math.min(1, ((x - a[0]) * ex + (y - a[1]) * ey) / L2)), px = a[0] + ex * u, py = a[1] + ey * u, d = Math.hypot(px - x, py - y); if (d < best) { best = d; bp = [px, py, ex, ey]; bw = r.w || 8; } } } return { d: best, bp, w: bw }; };
     t.t = t.t.filter(([x, y]) => { const q = nearR(x, y); return !(q.bp && q.d < q.w / 2 - 0.3); });
+    // M7: clear the island loop's right-of-way (buildings whose footprint comes within 7 m / centre 11 m, trees 5 m, lights 4 m)
+    const RD = window.__RAILDIST; if (RD) { t.b = t.b.filter(b => { if (b.f.some(([x, y]) => RD(x, y) < 7)) return false; const cx = b.f.reduce((a, q) => a + q[0], 0) / b.f.length, cy = b.f.reduce((a, q) => a + q[1], 0) / b.f.length; return RD(cx, cy) >= 11; });
+      t.t = t.t.filter(([x, y]) => RD(x, y) >= 5); if (t.p) t.p = t.p.filter(p => RD(p[1], p[2]) >= 4); }
     if (t.p) for (const pl of t.p) { const q = nearR(pl[1], pl[2]); if (!q.bp || q.d > q.w / 2 + 0.6) continue; let nx = pl[1] - q.bp[0], ny = pl[2] - q.bp[1], L = Math.hypot(nx, ny); if (L < 0.05) { L = Math.hypot(q.bp[2], q.bp[3]) || 1; nx = -q.bp[3] / L; ny = q.bp[2] / L; } else { nx /= L; ny /= L; }
       const off = q.w / 2 + 1.1; pl[1] = q.bp[0] + nx * off; pl[2] = q.bp[1] + ny * off; pl[3] = (Math.atan2(-ny, -nx) - Math.PI / 2) * 180 / Math.PI; }
     const out = []; for (const r of t.r) { let run = []; const fl = () => { if (run.length >= 2) out.push({ ...r, pts: run }); run = []; }; for (const p of r.pts) { if (E.lowered(p[0], p[1]) > 1.2) fl(); else run.push(p); } fl(); } t.r = out;
@@ -386,8 +389,33 @@ function buildCoastProps({ root, S, ground, T, col, DAY, CO, E }) {
     const ware = (s00, d00, lx, ly, h, wm, sign, sc) => { let s0 = null, d0 = null; const R = Math.hypot(lx, ly) / 2;
       for (const ds of [0, -25, 25, -50, 50, -80, 80]) { for (const dd of [0, 8, -6, 16, 26]) { const [tx, ty] = at(s00 + ds, d00 + dd); if (!nearRoad(tx, ty, R) && Math.hypot(tx - 6831, ty + 53) > 30 && ground.at(tx, ty) > 1.5) { s0 = s00 + ds; d0 = d00 + dd; break; } } if (s0 !== null) break; }
       if (s0 === null) { console.log('coast: skip warehouse', sign); return; } console.log('coast: warehouse', sign, 'at s', s0, 'd', d0); const [x, y] = at(s0, d0), a = fr(s0).a;
-      const z = Math.min(...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([u, v]) => ground.at(x + Math.cos(a) * u * lx / 2 - Math.sin(a) * v * ly / 2, y + Math.sin(a) * u * lx / 2 + Math.cos(a) * v * ly / 2))) - 0.2;
-      K.box(x, y, z, lx, ly, h, wm, { a, c: true, rep: 3 }); K.box(x, y, z + h, lx + 0.8, ly + 0.8, 0.5, roofM, { a, top: true });
+      // M7 yard: a level paved pad (concrete plinth on the downhill side), chain-link fence with a gate, light masts, containers,
+      // pallets, a trailer, and an asphalt spur from the gate to the nearest street so the shed doesn't sit alone on the grass
+      const ca = Math.cos(a), sa = Math.sin(a), P2 = (u, v) => [x + ca * u - sa * v, y + sa * u + ca * v];   // u along the coast, v inland (+d)
+      const YL = lx + 26, YW = ly + 30, v0 = -ly / 2 - 18, v1 = ly / 2 + 12;   // yard extents (seaward loading side deeper)
+      let zmax = -1e9, zmin = 1e9; for (let u = -YL / 2; u <= YL / 2; u += YL / 6) for (let v = v0; v <= v1; v += (v1 - v0) / 6) { const g = ground.at(...P2(u, v)); zmax = Math.max(zmax, g); zmin = Math.min(zmin, g); }
+      const z = (zmax * 0.6 + zmin * 0.4) + 0.12; {   // between the high and low corners: less plinth on the downhill side, a shallow cut uphill
+      const [px, py] = P2(0, (v0 + v1) / 2); K.box(px, py, zmin - 1.2, YL, v1 - v0, z - zmin + 1.2 - 0.12, conc, { a, top: true }); K.box(px, py, z - 0.12, YL - 0.2, (v1 - v0) - 0.2, 0.12, asph, { a, top: true }); }   // concrete retaining plinth, asphalt yard
+      // fence: posts every 3 m + chain-link panels, gate gap on the side facing the road
+      let best = null; for (const rd of E.roads) for (const q of rd.pts) { const dd = Math.hypot(q[0] - x, q[1] - y); if (!best || dd < best.d) best = { d: dd, q }; }
+      const gq = best ? best.q : P2(0, v1 + 40); const gu = (gq[0] - x) * ca + (gq[1] - y) * sa, gv = -(gq[0] - x) * sa + (gq[1] - y) * ca;
+      const side = Math.abs(gu) / (YL / 2) > Math.abs(gv - (v0 + v1) / 2) / ((v1 - v0) / 2) ? (gu > 0 ? 'E' : 'W') : (gv > 0 ? 'N' : 'S');
+      const fm = mat({ map: T.chainlink || T.fence || T.steel, tint: 0x8a9094, alphaTest: 0.3, side: THREE.DoubleSide });
+      const run = (A, B, gate) => { const L2 = Math.hypot(B[0] - A[0], B[1] - A[1]), n = Math.max(1, Math.round(L2 / 3)); for (let k = 0; k < n; k++) { const t0 = k / n, t1 = (k + 1) / n, tm = (t0 + t1) / 2; if (gate && Math.abs(tm - 0.5) < 6 / L2) continue;
+          const ax = A[0] + (B[0] - A[0]) * t0, ay = A[1] + (B[1] - A[1]) * t0, mx = A[0] + (B[0] - A[0]) * tm, my = A[1] + (B[1] - A[1]) * tm; K.cyl(ax, ay, z, 0.05, 2.3, steel); K.plane(mx, my, z + 1.15, L2 / n, 2.2, fm, -Math.atan2(B[1] - A[1], B[0] - A[0])); col.addBox(mx, my, L2 / n, 0.2, Math.atan2(B[1] - A[1], B[0] - A[0]), { zTop: z + 2.3, zBot: z - 0.5, kind: 'fence' }); } };
+      const c00 = P2(-YL / 2, v0), c10 = P2(YL / 2, v0), c11 = P2(YL / 2, v1), c01 = P2(-YL / 2, v1);
+      run(c00, c10, side === 'S'); run(c10, c11, side === 'E'); run(c11, c01, side === 'N'); run(c01, c00, side === 'W');
+      // gate posts + spur road to the street
+      const gm = side === 'S' ? P2(0, v0) : side === 'N' ? P2(0, v1) : side === 'E' ? P2(YL / 2, (v0 + v1) / 2) : P2(-YL / 2, (v0 + v1) / 2);
+      for (const o of [-6, 6]) { const ux = side === 'E' || side === 'W' ? -sa : ca, uy = side === 'E' || side === 'W' ? ca : sa; K.box(gm[0] + ux * o, gm[1] + uy * o, z, 0.3, 0.3, 2.6, yellow); }
+      if (best && best.d < 400) { const L3 = Math.hypot(gq[0] - gm[0], gq[1] - gm[1]), ang = Math.atan2(gq[1] - gm[1], gq[0] - gm[0]); for (let t = 0; t < L3; t += 3) { const px = gm[0] + Math.cos(ang) * t, py = gm[1] + Math.sin(ang) * t, gz = Math.max(ground.at(px, py), t < 4 ? z - 0.1 : -9); K.box(px, py, gz - 0.25, 3.4, 7, 0.3, asph, { a: ang + Math.PI / 2, top: true }); } }
+      // light masts at the yard corners, containers + pallets + a trailer on the loading side
+      for (const c of [c00, c10, c11, c01]) { const m = [(c[0] * 0.92 + x * 0.08), (c[1] * 0.92 + y * 0.08)]; K.cyl(m[0], m[1], z, 0.14, 10, steel); K.box(m[0], m[1], z + 10, 1.4, 0.5, 0.35, mat(0xffd890)); }
+      const cont = [mat({ map: T.steel, tint: 0x2a5a8a }), mat({ map: T.steel, tint: 0x9a3a22 }), mat({ map: T.steel, tint: 0x3a6a3a }), mat({ map: T.steel, tint: 0xc8a020 })];
+      for (let k = 0; k < 5; k++) { const [cx2, cy2] = P2(-YL / 2 + 8 + k * 3.2, v0 + 7); K.box(cx2, cy2, z, 2.6, 6.1, 2.6, cont[k % 4], { a: a + Math.PI / 2, c: true, top: true }); if (k % 2 === 0) K.box(cx2, cy2, z + 2.6, 2.6, 6.1, 2.6, cont[(k + 1) % 4], { a: a + Math.PI / 2, c: true, top: true }); }
+      for (let k = 0; k < 6; k++) { const [px, py] = P2(YL / 2 - 6 - (k % 3) * 1.6, v0 + 5 + Math.floor(k / 3) * 1.4); K.box(px, py, z, 1.2, 1.0, 0.15 + (k % 2) * 0.6, wood, { a, top: true }); }
+      { const [tx, ty] = P2(4, v0 + 9); K.box(tx, ty, z + 1.0, 14, 2.6, 2.9, mat(0xd8d6d0), { a, c: true, top: true }); for (const o of [-5, -3.6]) { const [wx, wy] = P2(4 + o, v0 + 9); K.cyl(wx, wy, z + 0.5, 0.5, 2.6, tire, { rz: Math.PI / 2, a: a + Math.PI / 2 }); } }
+K.box(x, y, z, lx, ly, h, wm, { a, c: true, rep: 3 }); K.box(x, y, z + h, lx + 0.8, ly + 0.8, 0.5, roofM, { a, top: true });
       // low gable: two shallow ridge boxes stepping up, plus roof vents
       K.box(x, y, z + h + 0.5, lx + 0.4, ly * 0.55, 0.45, roofM, { a, top: true }); K.box(x, y, z + h + 0.95, lx, ly * 0.18, 0.3, roofM, { a, top: true });
       for (let k = -1; k <= 1; k++) { const vx = x + Math.cos(a) * k * lx * 0.3, vy = y + Math.sin(a) * k * lx * 0.3; K.cyl(vx, vy, z + h + 1.25, 0.45, 0.7, steel); }

@@ -18,16 +18,21 @@ FACTIONS.buscrew ||= { name: 'Bus Crew', turf: 'the armoured transit loop (never
 VOICES.rail ||= { name: 'Rail Crew', pitch: 128, speed: 22, wave: 'sawtooth', vary: 0.1, formant: 640, gain: 0.1 };
 VOICES.ida ||= { name: 'Foreman Ida Bilokury', pitch: 205, speed: 26, wave: 'triangle', vary: 0.12, formant: 980, gain: 0.13 };
 
-const CTRL = [[318, -1667], [318, -1985], [-1500, -1980], [-1500, -1640], [-760, -1640], [-400, -1652], [0, -1660]];   // corners (filleted), clockwise seen from above; the north leg keeps ~16 m south of Ruth St
+// M7 phase 1 (island markup: the line rings the island): the loop no longer turns south at x 318 — it runs east past Broadway's
+// south end, north up x 520 to the 8th St E corridor (65 m south of 8th, behind the south-side lots), east to the East Harbour
+// bluff, south along the east side (200+ m inland of the cliffs), and west along the south bluff back into the South Yard leg.
+const CTRL = [[520, -1660], [520, -130], [6640, -130], [6720, -260], [6720, -1880], [700, -1890], [400, -1985], [-1500, -1980], [-1500, -1640], [-760, -1640], [-400, -1652], [0, -1660]];
+const CTRL_OLD = [[318, -1667], [318, -1985], [-1500, -1980], [-1500, -1640], [-760, -1640], [-400, -1652], [0, -1660]];   // M4 loop (?rail=old)   // corners (filleted), clockwise seen from above; the north leg keeps ~16 m south of Ruth St
 const RAD = 70, STEP = 2, GAUGE = 1.435;
 export const YARD = { x0: -430, x1: -170, y0: -1980, y1: -1936 };
 const PLAT_X = -290;
 
 let PATH = null;
 function makePath(gat) {
-  const pts = []; const n = CTRL.length;
+  const CT = new URLSearchParams(location.search).get('rail') === 'old' ? CTRL_OLD : CTRL;
+  const pts = []; const n = CT.length;
   for (let i = 0; i < n; i++) {
-    const P = CTRL[i], A = CTRL[(i + n - 1) % n], B = CTRL[(i + 1) % n];
+    const P = CT[i], A = CT[(i + n - 1) % n], B = CT[(i + 1) % n];
     const u1 = norm([P[0] - A[0], P[1] - A[1]]), u2 = norm([B[0] - P[0], B[1] - P[1]]);
     const th = Math.acos(Math.max(-1, Math.min(1, u1[0] * u2[0] + u1[1] * u2[1]))), t = RAD * Math.tan(th / 2);
     const t1 = [P[0] - u1[0] * t, P[1] - u1[1] * t], t2 = [P[0] + u2[0] * t, P[1] + u2[1] * t];
@@ -66,17 +71,23 @@ export function prepRail(S, ground) {
   const at1 = ground.at; const samp = (A, x, y) => { const fx = (x - X0) / G, fy = (y - Y0) / G, i = Math.floor(fx), j = Math.floor(fy), tx = fx - i, ty = fy - j; const k = j * nx + i; return (A[k] * (1 - tx) + A[k + 1] * tx) * (1 - ty) + (A[k + nx] * (1 - tx) + A[k + nx + 1] * tx) * ty; };
   ground.at = (x, y) => { const h = at1(x, y); if (x <= X0 || x >= X1 - G || y <= Y0 || y >= YR - 2) return h; const w = samp(Wt, x, y); return w < 1e-4 ? h : h * (1 - w) + samp(WZ, x, y); };
   ground.atRail0 = at1;
+  // M7: the line now leaves the raster box — a 20 m spatial hash of the path grades the corridor everywhere else (same blend)
+  const HC = 20, HH = new Map(), hk = (i, j) => i * 65536 + j; for (let i = 0; i < P.N; i++) { const ci = Math.floor(P.X[i] / HC), cj = Math.floor(P.Y[i] / HC); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const k = hk(ci + a, cj + b); let l = HH.get(k); if (!l) HH.set(k, l = []); if (l[l.length - 1] !== i) l.push(i); } }
+  const near = (x, y) => { const l = HH.get(hk(Math.floor(x / HC), Math.floor(y / HC))); if (!l) return null; let bd = 1e9, bi = -1; for (const i of l) { const d = (P.X[i] - x) ** 2 + (P.Y[i] - y) ** 2; if (d < bd) { bd = d; bi = i; } } return bi < 0 ? null : [Math.sqrt(bd), P.Z[bi]]; };
+  const inR = (x, y) => !(x <= X0 || x >= X1 - G || y <= Y0 || y >= YR - 2);
+  const at2 = ground.at; ground.at = (x, y) => { const h = at2(x, y); if (inR(x, y)) return h; const q = near(x, y); if (!q || q[0] > 17) return h; const w = q[0] < 3.6 ? 1 : 1 - sstep(3.6, 17, q[0]); return h * (1 - w) + (q[1] - 0.05) * w; };
+  const railDist = (x, y) => { const q = near(x, y); return q ? q[0] : 1e9; }; window.__RAILDIST = railDist; ground.railDist = railDist;
   // clear the synthetic houses / trees / lamps off the right-of-way and the yard; re-seat what is left in the blend band
   const inBox = (x, y) => x > X0 && x < X1 && y > Y0 && y < Y1;
-  const dTrack = (x, y) => { if (!inBox(x, y)) return 1e9; const k = Math.round((y - Y0) / G) * nx + Math.round((x - X0) / G); return D[k] ?? 1e9; };
+  const dTrack = (x, y) => { if (!inBox(x, y)) return railDist(x, y); const k = Math.round((y - Y0) / G) * nx + Math.round((x - X0) / G); return D[k] ?? 1e9; };
   const inYard = (x, y, m = 0) => x > YARD.x0 - m && x < YARD.x1 + m && y > YARD.y0 - m && y < YARD.y1 + m;
   const nb0 = S.buildings.length;
-  S.buildings = S.buildings.filter(b => { if (!(b.id >= 9.1e9)) return true; const c = b.f.reduce((a, q) => [a[0] + q[0] / b.f.length, a[1] + q[1] / b.f.length], [0, 0]); if (b.f.some(q => dTrack(q[0], q[1]) < 7) || dTrack(c[0], c[1]) < 11 || inYard(c[0], c[1], 8)) return false; if (inBox(c[0], c[1])) b.b = Math.min(...b.f.map(q => ground.at(q[0], q[1]))); return true; });
+  S.buildings = S.buildings.filter(b => { if (!(b.id >= 9.1e9) && inBox(...b.f[0])) return true; const c = b.f.reduce((a, q) => [a[0] + q[0] / b.f.length, a[1] + q[1] / b.f.length], [0, 0]); if (b.f.some(q => dTrack(q[0], q[1]) < 7) || dTrack(c[0], c[1]) < 11 || inYard(c[0], c[1], 8)) return false; if (inBox(c[0], c[1])) b.b = Math.min(...b.f.map(q => ground.at(q[0], q[1]))); return true; });
   S.trees = S.trees.filter(t => !(dTrack(t[0], t[1]) < 5 || inYard(t[0], t[1], 2))); for (const t of S.trees) if (inBox(t[0], t[1]) && t[1] < -1628) t[2] = ground.at(t[0], t[1]);
   S.props = S.props.filter(p => !(typeof p[1] === 'number' && (dTrack(p[1], p[2]) < 4 || inYard(p[1], p[2], 1)))); for (const p of S.props) if (typeof p[1] === 'number' && inBox(p[1], p[2]) && p[2] < -1628) p[3] = ground.at(p[1], p[2]);
   // level crossings: road segments that cross the line
   const PG = new Map(), PC = 40; for (let k = 0; k < P.N; k++) { const key = Math.floor(P.X[k] / PC) + ',' + Math.floor(P.Y[k] / PC); (PG.get(key) || PG.set(key, []).get(key)).push(k); }
-  const X = []; for (const r of S.roads) { if (r.br || r.tu || !r.pts.some(q => inBox(q[0], q[1]))) continue; for (let i = 0; i < r.pts.length - 1; i++) { const a = r.pts[i], b = r.pts[i + 1]; const cand = new Set();
+  const X = []; const ER = (window.__EASTDATA?.roads || []).filter(r => !['rail', 'footway', 'path', 'steps', 'cycleway'].includes(r.k)); for (const r of S.roads.concat(ER)) { if (r.br || r.tu) continue; for (let i = 0; i < r.pts.length - 1; i++) { const a = r.pts[i], b = r.pts[i + 1]; const cand = new Set();
     const L = Math.hypot(b[0] - a[0], b[1] - a[1]); for (let t = 0; t <= L + PC / 2; t += PC / 2) { const f = Math.min(1, t / (L || 1)), x = a[0] + (b[0] - a[0]) * f, y = a[1] + (b[1] - a[1]) * f; for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) for (const k of PG.get((Math.floor(x / PC) + di) + ',' + (Math.floor(y / PC) + dj)) || []) cand.add(k); }
     for (const k of cand) { const c = [P.X[k], P.Y[k]], d = [P.X[(k + 1) % P.N], P.Y[(k + 1) % P.N]]; const q = segX(a, b, c, d); if (q && !X.some(o => Math.hypot(o.x - q[0], o.y - q[1]) < 6)) X.push({ x: q[0], y: q[1], s: k * STEP, w: r.w || 8, foot: ['footway', 'path', 'steps', 'cycleway'].includes(r.k), n: r.n || '' }); } } }
   S.railX = X; S.rail = { L: P.L };
@@ -190,7 +201,7 @@ export function buildRail({ scene, S, ground, T, col, DAY, player, MS, life }) {
     const tl = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff2010 })); tl.position.set(-L / 2 - 0.05, 3.4, 0.9); g.add(tl); textPlane(g, 'PN 79007', 3.6, 0.8, 0, 1.36, 2.6, 0); textPlane(g, 'PN 79007', 3.6, 0.8, 0, -1.36, 2.6, Math.PI); });
   const GAP = 1.3; const offs = []; { let o = 0; for (let i = 0; i < cars.length; i++) { if (i) o += cars[i - 1].L / 2 + GAP + cars[i].L / 2; offs.push(o); } }
   const NEST = 2, sStop = sP + offs[NEST];   // the flatcar stops square on the platform
-  const TRAIN = { s: sStop - 600, v: 12, vmax: 14, dwell: 0, state: 'run', hornT: 0, t: 0, riding: false, lastX: null };
+  const TRAIN = { s: sStop - 600, v: 12, vmax: 19, dwell: 0, state: 'run', hornT: 0, t: 0, riding: false, lastX: null };
   const headPos = new THREE.Vector3();
   DAY?.addLight({ pos: () => headPos, col: new THREE.Color(2.4, 2.2, 1.7), r: 26, pri: 0.12, k: () => (DAY?.n || 0) > 0.2 ? 1 : 0.25 });
   const pose = (i) => { const c = cars[i], sc = TRAIN.s - offs[i], A = at(sc - c.L / 2 + 2.4), B = at(sc + c.L / 2 - 2.4), C = at(sc);
@@ -248,7 +259,7 @@ export function buildRail({ scene, S, ground, T, col, DAY, player, MS, life }) {
     for (const [u, d, gun] of [[-22, 7, true], [18, 7, false], [36, 12.8, false], [-48, 19, true], [8, 19, false]]) { const [x, y] = off(d); add(makeRigged('civ', { coat: 0xff7a1a, hatc: 0xf0d020, plain: true, gun }), x + ux * u, y + uy * u, { role: gun ? 'guard' : 'civ', yaw: pa.a + (u > 0 ? Math.PI : 0) }); }
     const T2 = window.__EXPO?.talkers; if (T2 && ida) T2.push({ g: ida, name: 'Foreman Ida Bilokury', lines: () => [
       ['ida', "Prairie National, South Yard. Rail crew. What's left of the Chappell Yard night shift, anyway."],
-      ['ida', "We hauled one locomotive and a string of cars out here the week the bridges closed. Now she runs the island loop: port, Exhibition, round again. Every seven minutes, give or take a dead guy on the rails."],
+      ['ida', "We hauled one locomotive and a string of cars out here the week the bridges closed. Now she runs the island loop: port, Exhibition, round again. Since the crew pushed the line out east it's the long way round: Exhibition, the south bluff, the East Harbour, back along 8th. Twenty minutes a lap, give or take a dead guy on the rails."],
       ['player', "Can I ride?"],
       ['ida', "Wait on the platform. When she stops, climb on the flatcar behind Kenny's sandbags — T — and T again to hop off. Not at full speed, eh. The ballast doesn't forgive."],
       ['ida', `Stay off the tracks when she's moving. The plow doesn't check IDs. And keep your guns off my crew${(life.SV?.rep?.railcrew ?? 0) < 0 ? " — we haven't forgotten the last time" : ''}.`]] }); }
