@@ -72,7 +72,7 @@ void main(){
   #endif
   vCamD = length(mvPosition.xyz);
   float d = length(mvPosition.xyz);
-  vFog = smoothstep(uFog.x, uFog.y, d);
+  { float fx = max(d - uFog.x, 0.0) / max(uFog.y - uFog.x, 1.0) * 1.6; vFog = min(0.9, 1.0 - exp(-pow(fx, 1.35))); }   // M10b: exponential falloff, capped so far blocks keep a faint silhouette (was a hard smoothstep wall at uFog.y)
   #ifdef USE_CELL
     vCell = cell;
   #endif
