@@ -2,6 +2,7 @@
 // Music is mostly Klaus Veen. Only one Klaus track exists on the box (trailer/audavillage.wav → audio/klaus_audavillage.ogg), so
 // "CKLV 107.7 Klaus FM" plays it (random start, looped); the talk station is synthesized prairie AM static. Bass drives the
 // meme "bass-bounce" hop of the car body (vehicle.js reads RADIO.bounce()).
+import { bus } from './mix.js';
 const STATIONS = [
   { id: 'off', name: 'RADIO OFF' },
   { id: 'klaus', name: 'CKLV 107.7 · KLAUS FM', sub: 'Klaus Veen — "audavillage"', src: 'audio/klaus_audavillage.ogg' },
@@ -9,7 +10,7 @@ const STATIONS = [
 ];
 export function buildRadio({ input }) {
   let AC = null, gain = null, an = null, buf = new Uint8Array(64), el = null, src = null, st = 1, on = false, noise = null, pop = null, popT = 0, padPrev = false;
-  const ensure = () => { if (AC) return; AC = new (window.AudioContext || window.webkitAudioContext)(); gain = AC.createGain(); gain.gain.value = 0.55; an = AC.createAnalyser(); an.fftSize = 128; gain.connect(an); an.connect(AC.destination); };
+  const ensure = () => { if (AC) return; AC = new (window.AudioContext || window.webkitAudioContext)(); gain = AC.createGain(); gain.gain.value = 0.55; an = AC.createAnalyser(); an.fftSize = 128; gain.connect(an); an.connect(bus(AC, 'music')); };
   const hud = (t, sub) => { if (!pop) { pop = document.createElement('div'); pop.style.cssText = 'position:fixed;top:9vh;left:50%;transform:translateX(-50%);z-index:9;font:400 26px Questrial,sans-serif;letter-spacing:.12em;color:#f0e8d0;text-shadow:2px 2px 0 #000,0 0 12px rgba(0,0,0,.6);text-align:center;pointer-events:none'; document.body.appendChild(pop); }
     pop.innerHTML = `${t}${sub ? `<div style="font-size:14px;letter-spacing:.2em;color:#bfb6a0;margin-top:4px">${sub}</div>` : ''}`; pop.style.display = 'block'; popT = 2.6; };
   function stop() { if (el) { el.pause(); } if (noise) { try { noise.stop(); } catch {} noise = null; } }

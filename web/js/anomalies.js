@@ -5,6 +5,7 @@
 // Placed around the ruin / the riverbank / Rotary Park. Every field has a readable ground ring + shimmer so a skater sees it coming.
 import * as THREE from 'three';
 import { V } from './world.js';
+import { bus } from './mix.js';
 
 export const ANOMALY_KINDS = ['lodewell', 'rose', 'burn', 'bramble', 'frost', 'drift', 'bloom'];
 const LOOK = {
@@ -34,7 +35,7 @@ function dotTex() { const c = document.createElement('canvas'); c.width = c.heig
 // ---------- audio: one synth voice per field, gain by distance (own sounds) ----------
 let AC = null; const ac = () => { try { return AC ||= new (window.AudioContext || window.webkitAudioContext)(); } catch { return null; } };
 function voice(kind) {
-  const a = ac(); if (!a) return null; const out = a.createGain(); out.gain.value = 0; out.connect(a.destination); const L = LOOK[kind];
+  const a = ac(); if (!a) return null; const out = a.createGain(); out.gain.value = 0; out.connect(bus(a, 'amb')); const L = LOOK[kind];
   const mk = (type, f, g) => { const o = a.createOscillator(); o.type = type; o.frequency.value = f; const gg = a.createGain(); gg.gain.value = g; o.connect(gg); gg.connect(out); o.start(); return o; };
   const noise = (g, fq, q) => { const b = a.createBuffer(1, a.sampleRate * 2, a.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; const s = a.createBufferSource(); s.buffer = b; s.loop = true; const f = a.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = fq; f.Q.value = q; const gg = a.createGain(); gg.gain.value = g; s.connect(f); f.connect(gg); gg.connect(out); s.start(); return f; };
   const v = { out, kind };
@@ -47,8 +48,8 @@ function voice(kind) {
   else if (kind === 'bloom') { v.o = mk('sawtooth', 64, 0.08); noise(0.3, 300, 1.5); }                   // wet drone
   return v;
 }
-function blip(freq, dur = 0.25, type = 'sine', vol = 0.3, slide = 0) { const a = ac(); if (!a) return; const o = a.createOscillator(), g = a.createGain(); o.type = type; o.frequency.setValueAtTime(freq, a.currentTime); if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(20, freq * slide), a.currentTime + dur); g.gain.setValueAtTime(vol, a.currentTime); g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + dur); o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + dur + 0.05); }
-function boom(vol = 0.5, dur = 2.5, f = 140) { const a = ac(); if (!a) return; const b = a.createBuffer(1, a.sampleRate * dur, a.sampleRate), d = b.getChannelData(0); let l = 0; for (let i = 0; i < d.length; i++) { l = l * 0.985 + (Math.random() * 2 - 1) * 0.15; d[i] = l * Math.pow(1 - i / d.length, 2); } const s = a.createBufferSource(); s.buffer = b; const fl = a.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.value = f; const g = a.createGain(); g.gain.value = vol; s.connect(fl); fl.connect(g); g.connect(a.destination); s.start(); }
+function blip(freq, dur = 0.25, type = 'sine', vol = 0.3, slide = 0) { const a = ac(); if (!a) return; const o = a.createOscillator(), g = a.createGain(); o.type = type; o.frequency.setValueAtTime(freq, a.currentTime); if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(20, freq * slide), a.currentTime + dur); g.gain.setValueAtTime(vol, a.currentTime); g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + dur); o.connect(g); g.connect(bus(a, 'amb')); o.start(); o.stop(a.currentTime + dur + 0.05); }
+function boom(vol = 0.5, dur = 2.5, f = 140) { const a = ac(); if (!a) return; const b = a.createBuffer(1, a.sampleRate * dur, a.sampleRate), d = b.getChannelData(0); let l = 0; for (let i = 0; i < d.length; i++) { l = l * 0.985 + (Math.random() * 2 - 1) * 0.15; d[i] = l * Math.pow(1 - i / d.length, 2); } const s = a.createBufferSource(); s.buffer = b; const fl = a.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.value = f; const g = a.createGain(); g.gain.value = vol; s.connect(fl); fl.connect(g); g.connect(bus(a, 'amb')); s.start(); }
 
 export function buildAnomalies({ scene, ground, player, life, missions }) {
   const grp = new THREE.Group(); grp.name = 'anomalies'; scene.add(grp);

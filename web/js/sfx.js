@@ -1,7 +1,8 @@
 // M7 polish: tiny synthesized UI / mission sound set (no assets): menu move / select / back, objective ding, mission start
 // sting, mission passed fanfare, mission failed drop. One lazy AudioContext, resumed on the first key/click.
+import { bus } from './mix.js';
 let AC = null, M = null;
-function ctx() { if (!AC) { try { AC = new (window.AudioContext || window.webkitAudioContext)(); M = AC.createGain(); M.gain.value = 0.14; M.connect(AC.destination); } catch (e) { return null; } } if (AC.state === 'suspended') AC.resume?.(); return AC; }
+function ctx() { if (!AC) { try { AC = new (window.AudioContext || window.webkitAudioContext)(); M = AC.createGain(); M.gain.value = 0.14; M.connect(bus(AC, 'sfx')); } catch (e) { return null; } } if (AC.state === 'suspended') AC.resume?.(); return AC; }
 function tone(f, t0, dur, { type = 'triangle', g = 1, f2 = null, att = 0.006, q = null } = {}) { const a = ctx(); if (!a) return; const t = a.currentTime + t0, o = a.createOscillator(), e = a.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
   e.gain.setValueAtTime(0.0001, t); e.gain.exponentialRampToValueAtTime(g, t + att); e.gain.exponentialRampToValueAtTime(0.0001, t + dur); let n = o; if (q) { const lp = a.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = q; o.connect(lp); n = lp; } n.connect(e); e.connect(M); o.start(t); o.stop(t + dur + 0.05); }
 export const SFX = {

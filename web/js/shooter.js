@@ -2,6 +2,7 @@
 // slower look), a four-tick crosshair that blooms with spread (firing, moving, airborne, crippled arm) and settles, recoil camera
 // kick, hit markers + synthesized hit / kill sounds, aim assist (OFF by default, Options), aim sensitivity (Options).
 // main.js reads SH.cam() inside updateCamera; missions.js reads SH.spreadNdc() / SH.assist() when it fires and calls SH.hit().
+import { bus } from './mix.js';
 export function initShooter({ input, player }) {
   const OP = () => { const O = (window.__OPTS ||= {}); if (O.aimSens == null) O.aimSens = 0.6; if (O.aimAssist == null) O.aimAssist = false; if (O.shoulder == null) O.shoulder = 1; return O; };
   const st = { aimK: 0, side: OP().shoulder, sideK: OP().shoulder, spread: 0.25, kickP: 0, kickY: 0, hitT: 0, killT: 0, armed: false, aiming: false };
@@ -20,7 +21,7 @@ export function initShooter({ input, player }) {
   const T = xh.querySelector('.t'), B = xh.querySelector('.b'), Lf = xh.querySelector('.l'), R = xh.querySelector('.r');
   // sounds (WebAudio, no assets)
   let AC = null; const ac = () => (AC ||= new (window.AudioContext || window.webkitAudioContext)());
-  function blip(f0, f1, dur, vol, type = 'square') { try { const a = ac(), o = a.createOscillator(), g = a.createGain(); o.type = type; o.frequency.setValueAtTime(f0, a.currentTime); o.frequency.exponentialRampToValueAtTime(f1, a.currentTime + dur); g.gain.setValueAtTime(vol, a.currentTime); g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + dur); o.connect(g).connect(a.destination); o.start(); o.stop(a.currentTime + dur + 0.02); } catch (e) {} }
+  function blip(f0, f1, dur, vol, type = 'square') { try { const a = ac(), o = a.createOscillator(), g = a.createGain(); o.type = type; o.frequency.setValueAtTime(f0, a.currentTime); o.frequency.exponentialRampToValueAtTime(f1, a.currentTime + dur); g.gain.setValueAtTime(vol, a.currentTime); g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + dur); o.connect(g).connect(bus(a, 'sfx')); o.start(); o.stop(a.currentTime + dur + 0.02); } catch (e) {} }
   addEventListener('keydown', e => { if (e.repeat) return; if (e.code === 'KeyZ' && !player.driving) { st.side = -st.side; OP().shoulder = st.side; st._z = 0; try { localStorage.setItem('exhibit.opts', JSON.stringify(OP())); } catch (er) {} } });
   addEventListener('exhibit-shot', (e) => { if (e.detail?.melee) return; const W = window.__weaponInfo?.(player)?.key || ''; const big = /shotgun|rifle|frost|lmg|ar/i.test(W);
     st.spread = Math.min(1.8, st.spread + (big ? 0.7 : 0.38)); st.kickP += big ? 0.05 : 0.026; st.kickY += (Math.random() - 0.5) * (big ? 0.03 : 0.014); });

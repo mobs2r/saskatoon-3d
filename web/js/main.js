@@ -45,6 +45,8 @@ import { buildRotary } from './rotary.js';
 import { buildClowns } from './clowns.js';
 import { buildRadio } from './radio.js';
 import { buildTitle } from './title.js';
+import { SFX } from './sfx.js';
+import { MIX, BUSES } from './mix.js';
 import { Easter } from './easter.js';
 import { makeCapture } from './replay.js';
 import { buildPenthouse, penthousePad, PENTHOUSE_ID } from './penthouse.js';
@@ -292,6 +294,7 @@ async function main() {
     if (e.repeat) return;
     if (window.__GH?.open && (e.code === 'Escape' || e.code === 'KeyM')) { window.__GH.toggle(false); if (!SHOT) renderer.domElement.requestPointerLock?.(); return; }
     if (e.code === 'KeyM' && !ui.paused) { window.__GH?.toggle(true); return; }
+    if (ui.paused && !window.__GH?.open && menuKey(e.code)) { e.preventDefault(); return; }
     if (e.code === 'Escape' || e.code === 'KeyP') { if (e.code === 'KeyP' || !input.locked) setPause(!ui.paused); return; }
     if (e.code === 'Tab') { e.preventDefault(); ui.tab = true; return; }
     if (ui.paused) return;
@@ -304,18 +307,49 @@ async function main() {
   input.onUnlock = () => { if (!SHOT && !ui.tab && !ed.on) setPause(true); };
   input.onPad = id => player.pop('Controller connected', 2);
   function setPause(on) {
-    ui.paused = on; player.paused = on; $('pause').style.display = on ? 'flex' : 'none'; showPage('main');
+    if (on === ui.paused && on) return; if (window.__TITLE && on) return;
+    ui.paused = on; player.paused = on; $('pause').style.display = on ? 'flex' : 'none'; showPage('main'); if (on) SFX.select(); else SFX.back();
     if (on) { for (const k of [...player.keys]) player.keyUp(k); if (document.pointerLockElement) document.exitPointerLock(); }
     else renderer.domElement.requestPointerLock?.();
   }
-  function showPage(p) { ui.page = p; for (const el of document.querySelectorAll('#pause .page')) el.style.display = el.dataset.p === p ? 'block' : 'none'; }
-  document.querySelectorAll('#pause [data-go]').forEach(b => b.addEventListener('click', () => { const g = b.dataset.go; if (g === 'resume') setPause(false); else if (g === 'respawn') { PH?.state.inside && PH.exit(player); spawnAt(); setPause(false); } else showPage(g); }));
+  // M7d pause menu: keyboard / gamepad navigation, Map, Jobs & Crews (faction standing + job list), Audio (mix buses), Quit to Title
+  let msel = 0, quitArm = false;
+  const mItems = () => { const pg = document.querySelector(`#pause .page[data-p="${ui.page}"]`); return pg ? [...pg.querySelectorAll('button, .slrow')] : []; };
+  const mHi = () => { const it = mItems(); msel = Math.max(0, Math.min(it.length - 1, msel)); it.forEach((el, i) => el.classList.toggle('sel', i === msel)); it[msel]?.scrollIntoView?.({ block: 'nearest' }); };
+  function renderJobs() { const MSx = MS, el = $('pjobs'); if (!MSx || !el) return; const F = MSx.FACTIONS || {}, R = MSx.S?.rep || {}, tier = MSx.repTier || (() => '');
+    let h = '<h2>STANDING</h2>'; for (const [k, f] of Object.entries(F)) { const r = R[k] ?? 0, w = Math.abs(r) / 2, l = r >= 0 ? 50 : 50 - w; h += `<div class="jf"><span class="nm" style="color:${f.color}">${f.name}</span><span class="rb"><u></u><i style="left:${l}%;width:${w}%;background:${f.color}"></i></span><span class="tr">${r > 0 ? '+' : ''}${r} · ${tier(r)}</span></div>`; }
+    h += '<h2>JOBS</h2>'; const D = MSx.S?.done || {}; for (const d of MSx.defs || []) { if (d.hidden?.(MSx)) continue; const done = !!D[d.id], locked = d.requires && !D[d.requires], act = MSx.active?.def === d || MSx.active === d;
+      const st = act ? '<span class="st" style="color:#ffd23a">ACTIVE</span>' : done ? '<span class="st" style="color:#7ad07a">DONE ✓</span>' : locked ? '<span class="st" style="color:#8a8268">LOCKED</span>' : '<span class="st" style="color:#e8e6e0">AVAILABLE</span>';
+      h += `<div class="jl">${st}<b style="color:${F[d.faction]?.color || '#f2efe6'}">${(d.title || d.id).replace(/^.*? — /, '')}</b> · ${d.giver || ''}</div>`; }
+    el.innerHTML = h; }
+  function renderAudio() { const el = $('paudio'); if (!el) return; el.innerHTML = BUSES.map(([k, n]) => { const v = Math.round(MIX.get(k) * 100); return `<div class="slrow" data-bus="${k}"><span>${n}</span><span class="bar"><i style="width:${v}%"></i></span><b>${v}</b></div>`; }).join('');
+    el.querySelectorAll('.slrow').forEach(r => r.addEventListener('mousedown', (e) => { const b = r.querySelector('.bar').getBoundingClientRect(); if (e.clientX >= b.left) { MIX.set(r.dataset.bus, (e.clientX - b.left) / b.width); SFX.move(); const i = mItems().indexOf(r); renderAudio(); msel = i; mHi(); } })); }
+  function pInfo() { const el = $('pinfo'); if (!el) return; const h = DAY?.h ?? 12, hh = Math.floor(h), mm = Math.floor((h - hh) * 60); const area = window.__GH?.area || ''; el.textContent = `${area ? area.toUpperCase() + ' · ' : ''}${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} · NOV 2007`; }
+  function showPage(p) { ui.page = p; quitArm = false; const qb = document.querySelector('#pause [data-go="quit"]'); if (qb) qb.textContent = 'Quit to Title';
+    if (p === 'jobs') renderJobs(); if (p === 'audio') renderAudio(); if (p === 'main') pInfo();
+    for (const el of document.querySelectorAll('#pause .page')) el.style.display = el.dataset.p === p ? 'block' : 'none'; msel = 0; mHi(); }
+  function mGo(g, b) { if (g === 'resume') setPause(false); else if (g === 'respawn') { PH?.state.inside && PH.exit(player); spawnAt(); setPause(false); }
+    else if (g === 'map') { setPause(false); setTimeout(() => window.__GH?.toggle(true), 0); }
+    else if (g === 'audiodef') { MIX.reset(); renderAudio(); mHi(); SFX.select(); }
+    else if (g === 'quit') { if (!quitArm) { quitArm = true; b.textContent = 'Quit to Title — confirm (your progress is saved)'; SFX.move(); } else location.reload(); }
+    else { showPage(g); SFX.select(); } }
+  function menuKey(c) { if (!ui.paused) return false; const it = mItems();
+    if (c === 'ArrowUp' || c === 'KeyW') { msel = (msel - 1 + it.length) % it.length; mHi(); SFX.move(); return true; }
+    if (c === 'ArrowDown' || c === 'KeyS') { msel = (msel + 1) % it.length; mHi(); SFX.move(); return true; }
+    const cur = it[msel];
+    if ((c === 'ArrowLeft' || c === 'ArrowRight' || c === 'KeyA' || c === 'KeyD') && cur?.classList.contains('slrow')) { const k = cur.dataset.bus, d = (c === 'ArrowRight' || c === 'KeyD') ? 0.05 : -0.05; MIX.set(k, Math.round((MIX.get(k) + d) * 20) / 20); renderAudio(); mHi(); SFX.move(); return true; }
+    if (c === 'Enter' || c === 'Space') { if (cur?.tagName === 'BUTTON') cur.click(); return true; }
+    if (c === 'Escape' || c === 'Backspace') { if (ui.page !== 'main') { showPage('main'); SFX.back(); } else setPause(false); return true; }
+    return false; }
+  document.querySelectorAll('#pause [data-go]').forEach(b => b.addEventListener('click', () => mGo(b.dataset.go, b)));
+  document.querySelector('#pause')?.addEventListener('mousemove', (e) => { const it = mItems(), i = it.indexOf(e.target.closest('button, .slrow')); if (i >= 0 && i !== msel) { msel = i; mHi(); } });
   // gamepad buttons -> the same actions as keys
   const PADMAP = { a: 'Space', y: 'KeyE', x: 'KeyC', b: 'KeyQ' }, PAD_BOARD = { a: 'Space', x: 'KeyJ', b: 'KeyK', y: 'KeyL' };
   function padEdges() {
     for (const ev of input.edges.splice(0)) {
       const [kind, b] = ev.a.split('_');
       if (kind === 'pad' && b === 'start') { setPause(!ui.paused); continue; }
+      if (ui.paused && kind === 'pad' && !window.__GH?.open) { const m = { du: 'ArrowUp', dd: 'ArrowDown', dl: 'ArrowLeft', dr: 'ArrowRight', a: 'Enter', b: 'Escape' }[b]; if (m) { menuKey(m); continue; } }
       if (b === 'back') { ui.tab = kind === 'pad'; continue; }
       if (ui.paused) continue;
       if (PH?.state.inside && ed.on && kind === 'pad') { if (b === 'a') PH.commit(); else if (b === 'b') PH.remove(player.p.x, player.p.y); else if (b === 'lb') cycle(-1); else if (b === 'rb') cycle(1); else if (b === 'x') PH.rotate(Math.PI / 4); else if (b === 'y') toggleEd(); continue; }

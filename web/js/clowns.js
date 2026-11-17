@@ -7,6 +7,7 @@ import { V } from './world.js';
 import { makePerson, inLWTurf } from './life.js';
 import { boneProp } from './npc.js';
 import { sfx } from './dialogue.js';
+import { bus } from './mix.js';
 
 const mm = {}; const mat = (c) => mm[c] ??= new THREE.MeshBasicMaterial({ color: c });
 const SUITS = [
@@ -61,7 +62,7 @@ export function makeClown(i = Math.floor(Math.random() * SUITS.length)) {
 }
 
 let AC; function laughSfx(vol = 0.5, scream = false) { try { AC ||= new (window.AudioContext || window.webkitAudioContext)(); const t = AC.currentTime, o = AC.createOscillator(), gn = AC.createGain(), f = AC.createBiquadFilter();
-  o.type = scream ? 'sawtooth' : 'square'; f.type = 'bandpass'; f.frequency.value = scream ? 1400 : 900; f.Q.value = 3; o.connect(f); f.connect(gn); gn.connect(AC.destination);
+  o.type = scream ? 'sawtooth' : 'square'; f.type = 'bandpass'; f.frequency.value = scream ? 1400 : 900; f.Q.value = 3; o.connect(f); f.connect(gn); gn.connect(bus(AC, 'sfx'));
   const n = scream ? 1 : 5; for (let k = 0; k < n; k++) { const tk = t + k * 0.17, base = scream ? 700 : 420 + Math.random() * 120; o.frequency.setValueAtTime(base * 1.4, tk); o.frequency.exponentialRampToValueAtTime(base * (scream ? 0.6 : 0.8), tk + (scream ? 0.9 : 0.14));
     gn.gain.setValueAtTime(0.0001, tk); gn.gain.exponentialRampToValueAtTime(0.06 * vol, tk + 0.02); gn.gain.exponentialRampToValueAtTime(0.0001, tk + (scream ? 0.95 : 0.13)); }
   o.start(t); o.stop(t + n * 0.17 + 1); } catch {} }

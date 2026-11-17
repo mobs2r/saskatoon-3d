@@ -1,6 +1,7 @@
 // Babble dialogue: real readable English typed out, each letter/syllable voiced by a procedural WebAudio "blerb" (no voice acting).
 // Voice profile: { pitch Hz, speed chars/s, wave, vary (0..1 random pitch spread), formant Hz (band-pass colour), gain }.
 // Punctuation: pauses on , ; : . ! ?  —  '!' sentences are louder/higher, '?' rises in pitch toward the end of the sentence.
+import { bus } from './mix.js';
 export const VOICES = {
   vlad: { name: 'Vlad Norton', pitch: 118, speed: 19, wave: 'triangle', vary: 0.05, formant: 600, gain: 0.12 },   // flat, tired, proud
   darlene: { name: 'Darlene Kowalchuk', pitch: 330, speed: 34, wave: 'triangle', vary: 0.18, formant: 1400, gain: 0.16 },
@@ -23,7 +24,7 @@ export function blip(v, opts = {}) {
   f.type = 'bandpass'; f.frequency.value = v.formant * (0.8 + Math.random() * 0.4); f.Q.value = 1.4;
   const gn = v.gain * (opts.loud ? 1.6 : 1);
   g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gn, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.075);
-  o.connect(f); f.connect(g); g.connect(a.destination); o.start(t); o.stop(t + 0.09);
+  o.connect(f); f.connect(g); g.connect(bus(a, 'voice')); o.start(t); o.stop(t + 0.09);
 }
 export class Dialogue {
   constructor() {
@@ -62,7 +63,7 @@ export class Dialogue {
 // one-shot sound effects (procedural): 'shot' (rifle crack), 'thud' (stick hit), 'moan' (low groan), 'buy' (till ding)
 export function sfx(kind, vol = 1) {
   try {
-    const a = AC(), t = a.currentTime, g = a.createGain(); g.connect(a.destination);
+    const a = AC(), t = a.currentTime, g = a.createGain(); g.connect(bus(a, 'voice'));
     if (kind === 'shot' || kind === 'thud') {
       const n = a.sampleRate * (kind === 'shot' ? 0.35 : 0.12), buf = a.createBuffer(1, n, a.sampleRate), d = buf.getChannelData(0);
       for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, kind === 'shot' ? 5 : 2);
@@ -81,7 +82,7 @@ export function sfx(kind, vol = 1) {
       for (const fr of [420, 520]) { const o = a.createOscillator(), f = a.createBiquadFilter(); o.type = 'square'; o.frequency.value = fr; f.type = 'lowpass'; f.frequency.value = 1400; o.connect(f); f.connect(g); o.start(t); o.stop(t + 0.45); }
       g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.06 * vol, t + 0.02); g.gain.setValueAtTime(0.06 * vol, t + 0.38); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.45);
     } else if (kind === 'buy') {
-      for (const [k, fr] of [[0, 1320], [0.09, 1760]]) { const o = a.createOscillator(), gg = a.createGain(); o.type = 'triangle'; o.frequency.value = fr; o.connect(gg); gg.connect(a.destination);
+      for (const [k, fr] of [[0, 1320], [0.09, 1760]]) { const o = a.createOscillator(), gg = a.createGain(); o.type = 'triangle'; o.frequency.value = fr; o.connect(gg); gg.connect(bus(a, 'voice'));
         gg.gain.setValueAtTime(0.0001, t + k); gg.gain.exponentialRampToValueAtTime(0.12, t + k + 0.01); gg.gain.exponentialRampToValueAtTime(0.0001, t + k + 0.3); o.start(t + k); o.stop(t + k + 0.32); }
     }
   } catch { }

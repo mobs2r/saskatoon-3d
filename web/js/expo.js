@@ -10,6 +10,7 @@ import { EXPO, WDM, STANS, EARLS } from './south.js';
 import { makeRigged, boneProp } from './npc.js';
 import { makeClown } from './clowns.js';
 import { VOICES } from './dialogue.js';
+import { bus } from './mix.js';
 
 VOICES.klaus ||= { name: 'Klaus Veen', pitch: 138, speed: 25, wave: 'triangle', vary: 0.1, formant: 820, gain: 0.12 };
 VOICES.stan ||= { name: 'Stan', pitch: 112, speed: 22, wave: 'sawtooth', vary: 0.1, formant: 620, gain: 0.1 };
@@ -302,7 +303,7 @@ function buildClubInterior({ INT, DAY, MS, player, T, talkers }) {
         K.add(g, u, v, 0, Math.random() * 6.28); Object.assign(g.userData, { dance: true, dstyle: i % 3, ph: Math.random() * 6, alwaysAnim: true, pocket: d.g }); g.userData.baseY = g.position.y; crowd.push(g); }
       return { spawn: [2.5, 15, 0], exits: [{ u: 1.2, v: 15, label: 'EXIT', sub: 'TO THE EXHIBITION' }], ceilZ: d.O.h + 9 };
     },
-    onEnter() { window.__CLUB = true; try { if (!audio) { audio = new Audio('audio/klaus_audavillage.ogg'); audio.loop = true; audio.volume = 0.8; const ac = new (window.AudioContext || window.webkitAudioContext)(); const src = ac.createMediaElementSource(audio); an = ac.createAnalyser(); an.fftSize = 256; buf = new Uint8Array(an.frequencyBinCount); src.connect(an); an.connect(ac.destination); audio._ac = ac; }
+    onEnter() { window.__CLUB = true; try { if (!audio) { audio = new Audio('audio/klaus_audavillage.ogg'); audio.loop = true; audio.volume = 0.8; const ac = new (window.AudioContext || window.webkitAudioContext)(); const src = ac.createMediaElementSource(audio); an = ac.createAnalyser(); an.fftSize = 256; buf = new Uint8Array(an.frequencyBinCount); src.connect(an); an.connect(bus(ac, 'music')); audio._ac = ac; }
       audio._ac?.resume?.(); audio.currentTime = audio.currentTime || Math.random() * 60; audio.play().catch(() => {}); } catch (e) { console.warn('club audio', e); }
       MS?.pop?.("KLAUS VEEN'S — everyone's friendly while the music plays", '#d0a0ff'); },
     onExit() { window.__CLUB = false; try { audio?.pause(); } catch {} },
