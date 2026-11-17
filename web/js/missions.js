@@ -202,7 +202,7 @@ export class Missions {
   flash() { this.cross.classList.add('fire'); setTimeout(() => this.cross.classList.remove('fire'), 80); }
   pop(t, c = '#ffd040') { const e = document.createElement('div'); e.className = 'mpop'; e.style.color = c; e.textContent = t; document.body.appendChild(e); setTimeout(() => e.remove(), 2200); }
   fail(why) {
-    const A = this.active; if (!A) return; this.active = null; this.cleanup(); try { SFX.fail(); } catch (e) {}
+    const A = this.active; if (!A) return; this.active = null; this.cleanup(); try { SFX.fail(); } catch (e) {} if (window.__GH?.waypoint?.auto) window.__GH.waypoint = null;
     this.showScreen(`<h1 style="color:#ff5040">MISSION FAILED</h1><h2>${A.d.title}</h2><p>${why}</p><p>Score ${A.score} · Lameshots ${A.lames}</p><p class="k">R — retry now · SPACE to close · or talk to them again (look for the !)</p>`);
     // M7: one-key retry — back to the giver and straight into the job (briefing skipped)
     const d = A.d, k = (e) => { if (this.screen.style.display !== 'block') { removeEventListener('keydown', k, true); return; } if (e.code !== 'KeyR') return; e.preventDefault(); e.stopImmediatePropagation(); removeEventListener('keydown', k, true); this.screen.style.display = 'none';
@@ -221,8 +221,15 @@ export class Missions {
     this.showScreen(`<h1>MISSION COMPLETE</h1><h2>${d.title}</h2>
       <p>Score <b>${A.score}</b> (time bonus ${timeBonus}, trick shots ${A.tshots}, lameshots ${A.lames}, bites ${A.bites}) · rank #${rank}</p>
       <p>${d.type === 'stranger' ? `<span style="color:#e8e8e8">! Strangers &amp; Freaks — ${d.giver}</span>` : ''}${Object.entries(d.rep || {}).map(([f, v]) => `<span style="color:${FACTIONS[f]?.color}">${FACTIONS[f]?.name ?? f} ${v > 0 ? '+' : ''}${v}</span> → ${S.rep[f]} (${repTier(S.rep[f])})`).join(' · ')}</p>
-      <table><tr><th>#</th><th>Score</th><th>Time</th><th>Date</th></tr>${rows}</table><p class="k">Local leaderboard · SPACE to close</p>`);
+      <table><tr><th>#</th><th>Score</th><th>Time</th><th>Date</th></tr>${rows}</table>${this.jobLine(d)}<p class="k">Local leaderboard · SPACE to close</p>`); if (window.__GH?.waypoint?.auto) window.__GH.waypoint = null;
   }
+  objTarget() { const P = this.player, cp = (this.cps || []).find(c => c.visible !== false && c.parent); if (cp) return { x: cp.userData.x, y: cp.userData.y };
+    let b = null, bd = 1e18; for (const z of this.zombies || []) { const u = z.userData; if (u.dead) continue; const x = u.x ?? z.position.x, y = u.y ?? -z.position.z, d = (x - P.p.x) ** 2 + (y - P.p.y) ** 2; if (d < bd) { bd = d; b = { x, y }; } } return b; }
+  nextJobs(after) { const D = this.S.done, P = this.player; const av = this.defs.filter(d => d !== after && !(d.once && D[d.id]) && (!d.requires || D[d.requires]) && !d.hidden?.(this) && d.start);
+    const unlocked = av.filter(d => d.requires === after?.id); const rest = av.filter(d => !unlocked.includes(d)).sort((a, b) => Math.hypot(a.start[0] - P.p.x, a.start[1] - P.p.y) - Math.hypot(b.start[0] - P.p.x, b.start[1] - P.p.y));
+    return unlocked.concat(rest).slice(0, 2); }
+  jobLine(after) { const n = this.nextJobs(after); if (!n.length) return ''; const P = this.player;
+    return `<p class="nx">NEXT ${n.map(d => `<span style="color:${FACTIONS[d.faction]?.color || '#ffd23a'}">${(d.title || '').replace(/^.*? — /, '')}</span> · ${d.giver || ''} (${(Math.hypot(d.start[0] - P.p.x, d.start[1] - P.p.y) / 1000).toFixed(1)} km)${d.requires === after?.id ? ' <b>NEW</b>' : ''}`).join(' &nbsp;|&nbsp; ')}</p>`; }
   showScreen(h) { this.screen.innerHTML = h; this.screen.style.display = 'block'; }
   cleanup() { try { this._lastD?.onCleanup?.(this); } catch (e) { console.warn('onCleanup', e); } this.clearObjectiveObjects(); for (const z of this.zombies) this.scene.remove(z); this.zombies = []; this.markers.forEach(m => m.visible = true); this.cross.style.display = 'none'; }
   update(dt) {
@@ -266,7 +273,11 @@ export class Missions {
     if (!this.active) return;
     this.cross.style.display = A.armed && !this.blocking ? 'block' : 'none';
     const oo = A.d.objectives[A.step];
-    this.ui.innerHTML = `<div class="mt">${A.d.title}</div><div class="mo">▸ ${oo ? (oo.hud ? oo.hud(this, A) : oo.title) : ''}</div><div class="ms">SCORE ${A.score} · ${Math.floor((this.t - A.t0) / 60)}:${String(Math.floor((this.t - A.t0) % 60)).padStart(2, '0')}${A.armed ? ' · CLICK = shoot (trick shots only) / hockey stick up close' : ''}</div>`;
+    // M7e job flow: the current objective drives an automatic radar/map waypoint (next checkpoint, else the nearest target) + range
+    const tg = this.objTarget(), PP = this.player, GH = window.__GH; let rng = '';
+    if (tg) { const dm = Math.hypot(tg.x - PP.p.x, tg.y - PP.p.y); rng = dm > 12 ? `<span class="mr">${dm >= 1000 ? (dm / 1000).toFixed(1) + ' km' : Math.round(dm / 5) * 5 + ' m'}</span>` : ''; if (GH && (!GH.waypoint || GH.waypoint.auto)) GH.waypoint = { x: tg.x, y: tg.y, auto: true }; }
+    else if (GH?.waypoint?.auto) GH.waypoint = null;
+    this.ui.innerHTML = `<div class="mt">${A.d.title}</div><div class="mo">▸ ${oo ? (oo.hud ? oo.hud(this, A) : oo.title) : ''}${rng}</div><div class="ms">SCORE ${A.score} · ${Math.floor((this.t - A.t0) / 60)}:${String(Math.floor((this.t - A.t0) % 60)).padStart(2, '0')}${A.armed ? ' · CLICK = shoot (trick shots only) / hockey stick up close' : ''}</div>`;
   }
 }
 
