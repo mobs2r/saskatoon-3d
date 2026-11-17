@@ -13,6 +13,8 @@ export const VOICES = {
   ron: { name: 'Ron Kowalchuk', pitch: 128, speed: 26, wave: 'sawtooth', vary: 0.12, formant: 640, gain: 0.11 },
   kid: { name: 'Tyson', pitch: 470, speed: 42, wave: 'square', vary: 0.28, formant: 2000, gain: 0.08 },
   player: { name: 'You', pitch: 210, speed: 30, wave: 'triangle', vary: 0.12, formant: 1000, gain: 0.13 },
+  hermit: { name: 'The Swordsman', pitch: 92, speed: 15, wave: 'triangle', vary: 0.04, formant: 480, gain: 0.13 },   // t364u: slow, hollow
+  hermit_laugh: { name: 'The Swordsman', pitch: 150, speed: 34, wave: 'sawtooth', vary: 0.55, formant: 900, gain: 0.12 },   // cackling blerbs
   radio: { name: 'CKUK 650 (radio)', pitch: 240, speed: 38, wave: 'square', vary: 0.06, formant: 1800, gain: 0.06 },
 };
 let ctx = null;

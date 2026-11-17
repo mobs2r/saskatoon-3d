@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import { weaponInfo, weaponOf } from './gtahud.js';
 import { SK } from './player.js';
+import { swordMesh } from './swordmesh.js';
 
 const M = {}; const mat = (c) => M[c] ??= new THREE.MeshBasicMaterial({ color: c });
 function part(g, geo, c, x, y, z, rx = 0, ry = 0, rz = 0) { const m = new THREE.Mesh(geo, mat(c)); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); g.add(m); return m; }
@@ -32,11 +33,12 @@ function makeGun(key) {
     part(g, box(0.034, 0.13, 0.05), BL, 0, -0.04, 0.12, 0.35); part(g, box(0.034, 0.09, 0.3), 0x8a4a22, 0, 0.01, -0.22, 0.12); mz = 0.51; fg = 0.26; }
   else if (key === 'lmg') { long = true; part(g, box(0.07, 0.1, 0.42), GR, 0, 0.05, 0.1); part(g, cyl(0.016, 0.5), BL, 0, 0.06, 0.55); part(g, box(0.08, 0.11, 0.1), 0x3a4a2a, -0.06, -0.02, 0.06);
     part(g, box(0.04, 0.09, 0.28), BL, 0, 0.02, -0.25); for (const s of [-1, 1]) part(g, cyl(0.005, 0.24), MET, s * 0.04, -0.03, 0.62, 1.2, 0, s * 0.3); mz = 0.8; fg = 0.32; }
+  else if (key === 'sword') { const sw = swordMesh(); sw.rotation.x = -Math.PI / 2; sw.position.z = 1.0; g.add(sw); mz = 1.0; long = true; }
   else if (key === 'melee') { part(g, cyl(0.014, 1.35), 0xc8a26a, 0, 0, 0.55); part(g, box(0.02, 0.09, 0.3), 0x1a1a1a, 0, -0.03, 1.27, 0, 0, 0); mz = 1.3; long = true; }
   else { part(g, box(0.03, 0.035, 0.18), BL, 0, 0.045, 0.06); part(g, box(0.026, 0.1, 0.036), GR, 0, -0.01, -0.012, -0.25); mz = 0.16; }
   const fs = long ? 0.34 : 0.22, fl = new THREE.Mesh(new THREE.PlaneGeometry(fs, fs), new THREE.MeshBasicMaterial({ map: flashTex(), color: 0xffe0a0, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));   // M6b: star-burst texture (was a flat square)
   const fl2 = fl.clone(); fl2.rotation.y = Math.PI / 2; fl.add(fl2); fl.position.set(0, 0.06, mz + 0.08); fl.visible = false; g.add(fl);
-  g.userData = { mz, fg, long, fl, key }; g.traverse(o => { o.frustumCulled = false; }); return g;
+  g.userData = { mz, fg, long, fl, key: key === 'sword' ? 'melee' : key, v: key }; g.traverse(o => { o.frustumCulled = false; }); return g;
 }
 
 // muzzle flash: hot core + 5 ragged spikes, soft falloff (one shared canvas texture)
@@ -106,8 +108,8 @@ export function buildPlayerFx({ player: P, input, scene, cam, camState }) {
     const name = P.weapon(), wi = name ? weaponOf(name) : null; let key = wi ? wi.key : null; if (key === 'board') key = null;
     const aiming = !driving && (input?.rmb || now - shotT < 0.9 || P.downed) && P.sub !== 'parkour' && P.sub !== 'hang' && P.sub !== 'bail';
     if (!key && aiming && now - shotT < 0.9) key = '22';   // the bottomless fallback .22
-    const want = key && !driving && P.obj.visible !== false && (!skate || aiming || U0long(key)) ? key : null;
-    if ((cur?.userData.key || null) !== want) { if (cur) cur.visible = false; cur = want ? (guns[want] ||= (() => { const g = makeGun(want); scene.add(g); return g; })()) : null; if (cur) cur.visible = true; }
+    const want0 = key && !driving && P.obj.visible !== false && (!skate || aiming || U0long(key)) ? key : null, want = want0 === 'melee' && /sword/i.test(name || '') ? 'sword' : want0;
+    if ((cur?.userData.v || null) !== want) { if (cur) cur.visible = false; cur = want ? (guns[want] ||= (() => { const g = makeGun(want); scene.add(g); return g; })()) : null; if (cur) cur.visible = true; }
     if (!cur) return;
     let gripOn = false; const U = cur.userData, melee = U.key === 'melee', ka = ease('aim', aiming && !melee ? 1 : 0, 14, dt); recoil = Math.max(0, recoil - dt * 7);
     const reloading = (P.reloadUntil || 0) > performance.now(), bolting = U.key === 'frost' && (P.boltUntil || 0) > performance.now() && now - shotT > 0.35;

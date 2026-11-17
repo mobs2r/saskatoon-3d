@@ -313,20 +313,31 @@ export function buildRoads(S, ground, T) {
   return grp;
 }
 
+// roads that pass UNDER decks (pier placement): carriageway half-width + 0.5 m clearance
+export const PIERMOVED = [];
+let _ru = null; const RW_ = { motorway: 11, motorway_link: 7, trunk: 11, primary: 13, secondary: 12, tertiary: 11, residential: 9, unclassified: 8, service: 6, footway: 2.5, path: 2.5, cycleway: 3, steps: 2, pedestrian: 4 };
+function onRoadUnder(x, y, r) { if (!_ru) return false; const k = Math.floor(x / 16) * 100003 + Math.floor(y / 16); for (const [a, b, hw] of _ru.get(k) || []) { const ex = b[0] - a[0], ey = b[1] - a[1], L2 = ex * ex + ey * ey || 1, t = Math.max(0, Math.min(1, ((x - a[0]) * ex + (y - a[1]) * ey) / L2)); if (Math.hypot(x - a[0] - ex * t, y - a[1] - ey * t) < hw + r + 0.5) return true; } return false; }
+function indexRoadsUnder(S) { _ru = new Map(); for (const r of S.roads) { if (r.br || r.tu || r.k === 'rail' || !r.pts) continue; const hw = (r.w || RW_[r.k] || 8) / 2;
+  for (let i = 0; i < r.pts.length - 1; i++) { const a = r.pts[i], b = r.pts[i + 1], m = hw + 3; for (let gx = Math.floor((Math.min(a[0], b[0]) - m) / 16); gx <= Math.floor((Math.max(a[0], b[0]) + m) / 16); gx++) for (let gy = Math.floor((Math.min(a[1], b[1]) - m) / 16); gy <= Math.floor((Math.max(a[1], b[1]) + m) / 16); gy++) { const k = gx * 100003 + gy; if (!_ru.has(k)) _ru.set(k, []); _ru.get(k).push([a, b, hw]); } } } }
 // ---------- bridges ----------
+export const TRAFFIC_PADZ = 0.38;   // Traffic Bridge sheared centre pier pad top (river surface 0.02)
 export function buildBridges(S, ground, T, colliders, walkable) {
   const conc = new Geo(), steel = new Geo(), asph = new Geo(), ASPH = T.asphalt, led = new Geo(false, true), lampHeads = new Geo(false, true);
   const Pts = b => b.pts.map(p => ({ x: p[0], y: p[1], z: p[2] }));
+  indexRoadsUnder(S); window.__PIERMOVED = PIERMOVED;
   for (const b of S.bridges) {
     const pts = Pts(b); if (pts.length < 2) continue;
     const truss = b.k === 'truss1907';
-    // Outbreak state: the 1907 Traffic Bridge's centre pier has failed — the two middle spans have dropped into the river in a V,
-    // torn free at the outer piers. End spans stand, their lights still on. (Not crossable.)
+    // Outbreak state (user t364u): the 1907 Traffic Bridge's west-side (downtown) middle span is gone — fully submerged under the
+    // ice. The centre pier has sheared off at the waterline into a flat concrete pad; the east middle span still hangs from its
+    // south pier and ramps straight down onto that pad (walkable / skateable from Victoria Ave). End spans stand, lights still on.
+    // A torn girder of the sunken span leans half out of the water beside the pad. (Not crossable; swordsman.js lives on the pad.)
     let cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
     const BL = cum[cum.length - 1], c0 = BL / 4, c1 = BL * 3 / 4, cm = BL / 2;
-    const fallen = d => truss && d > c0 && d < c1, torn = d => truss && ((d > c0 - 0.5 && d < c0 + 3.5) || (d > c1 - 3.5 && d < c1 + 0.5));
+    const fallen = d => truss && d > c0 && d < c1, torn = d => truss && ((d > cm - 0.6 && d < cm + 3.0) || (d > c1 - 3.5 && d < c1 + 0.5));
     let zc = 0; if (truss) { let i = 1; while (i < cum.length - 1 && cum[i] < cm) i++; zc = pts[i].z; }
-    const dropAt = d => fallen(d) ? -(1.2 + (zc + 1.6 - 1.2) * (1 - Math.abs(d - cm) / (cm - c0))) : 0;
+    const PADZ = TRAFFIC_PADZ;   // pad top: just proud of the river surface (0.02)
+    const dropAt = d => !fallen(d) ? 0 : d <= cm ? -(zc - PADZ - 0.05) * (d - c0) / (cm - c0) : -(zc + 9);   // east middle span: hinge→pad ramp; west middle span: sunk
     if (truss) {   // densify so the V shape bends at the centre, then apply the drop
       const dense = []; for (let i = 0; i < pts.length - 1; i++) { const a = pts[i], c = pts[i + 1], n = Math.max(1, Math.ceil((cum[i + 1] - cum[i]) / 4)); for (let k = 0; k < n; k++) { const t = k / n; dense.push({ x: a.x + (c.x - a.x) * t, y: a.y + (c.y - a.y) * t, z: a.z + (c.z - a.z) * t }); } }
       dense.push(pts[pts.length - 1]); pts.length = 0; pts.push(...dense);
@@ -356,6 +367,10 @@ export function buildBridges(S, ground, T, colliders, walkable) {
     for (let i = 0; i < pts.length - 1; i++) {
       if (torn((cum[i] + cum[i + 1]) / 2)) continue;
       const a = pts[i], c = pts[i + 1]; const dx = c.x - a.x, dy = c.y - a.y, L = Math.hypot(dx, dy) || 1, nx = -dy / L * w / 2, ny = dx / L * w / 2;
+      if (truss && colliders) { const hw = w / 2 - 0.3, ux = dx / L, uy = dy / L, az = a.z, cz = c.z;   // walkable deck: standing spans + the ramp down to the pad
+        colliders.addPlatform({ minx: Math.min(a.x, c.x) - hw, maxx: Math.max(a.x, c.x) + hw, miny: Math.min(a.y, c.y) - hw, maxy: Math.max(a.y, c.y) + hw,
+          h: (x, y) => { const t = ((x - a.x) * ux + (y - a.y) * uy) / L, o = Math.abs(-(x - a.x) * uy + (y - a.y) * ux); return t >= -0.02 && t <= 1.02 && o <= hw ? az + (cz - az) * Math.max(0, Math.min(1, t)) : null; } });
+        for (const sg of [-1, 1]) colliders.addSeg([a.x - uy * sg * (w / 2), a.y + ux * sg * (w / 2)], [c.x - uy * sg * (w / 2), c.y + ux * sg * (w / 2)], { zTop: Math.max(az, cz) + 5, zBot: Math.min(az, cz) - 0.6, kind: 'wall' }); }   // the truss sides are solid steel
       const al = V(a.x + nx, a.y + ny, a.z), ar = V(a.x - nx, a.y - ny, a.z), cl = V(c.x + nx, c.y + ny, c.z), cr = V(c.x - nx, c.y - ny, c.z);
       asph.quad(ar, cr, cl, al, [w / 4, 0, w / 4, L / 4, 0, L / 4, 0, 0]);
       const dn = v => v.clone().add(new THREE.Vector3(0, -thick, 0));
@@ -374,9 +389,20 @@ export function buildBridges(S, ground, T, colliders, walkable) {
     }
     // piers
     const ang0 = i => Math.atan2(pts[Math.min(i + 1, pts.length - 1)].y - pts[Math.max(i - 1, 0)].y, pts[Math.min(i + 1, pts.length - 1)].x - pts[Math.max(i - 1, 0)].x);
-    for (const [px, py, gz, dz, ang] of b.piers) {
+    for (let [px, py, gz, dz, ang] of b.piers) {
+      // bridge sweep: a pier column standing in a carriageway / footway under the deck slides along the deck to the nearest clear
+      // spot (≤ 12 m; the deck spans the gap). Deck height + grade are re-read at the new spot.
+      if (!truss && dz - gz > 2) { const a = ang * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), cols = w > 9 ? [-1, 1].map(sg => [-sa * sg * w * 0.28, ca * sg * w * 0.28, 1.0]) : [[0, 0, 0.9]];
+        const ok = (x, y) => cols.every(([ox, oy, r]) => !onRoadUnder(x + ox, y + oy, r));
+        if (!ok(px, py)) { let got = null; for (const o of [2, -2, 4, -4, 6, -6, 8, -8, 10, -10, 12, -12]) if (ok(px + ca * o, py + sa * o)) { got = o; break; }
+          if (got == null) continue; px += ca * got; py += sa * got; let best = 1e9, bz = dz; for (let i = 0; i < pts.length - 1; i++) { const A = pts[i], C = pts[i + 1], ex = C.x - A.x, ey = C.y - A.y, L2 = ex * ex + ey * ey || 1, t = Math.max(0, Math.min(1, ((px - A.x) * ex + (py - A.y) * ey) / L2)), d = Math.hypot(px - A.x - ex * t, py - A.y - ey * t); if (d < best) { best = d; bz = A.z + (C.z - A.z) * t; } }
+          dz = bz; gz = ground.at(px, py); PIERMOVED.push([b.n || b.k, got]); } }
       if (truss) { let bi = 0; for (let i = 1; i < pts.length; i++) if (Math.hypot(pts[i].x - px, pts[i].y - py) < Math.hypot(pts[bi].x - px, pts[bi].y - py)) bi = i;
-        if (Math.abs(cum[bi] - cm) < 8) { conc.box(px, gz + 0.4, -py, 4.5, 2.2, w + 3, ang * Math.PI / 180 + 0.3, undefined, 1 / 3); continue; } }   // failed centre pier: a broken stump
+        if (Math.abs(cum[bi] - cm) < 8) {   // failed centre pier: sheared at the waterline into a flat pad (swordsman.js) + broken edge blocks
+          const pa = ang0(bi), PADZ = TRAFFIC_PADZ, bot = Math.min(gz, -1) - 1; conc.box(px, (PADZ + bot) / 2, -py, 5.2, PADZ - bot, w + 5, pa, undefined, 1 / 3);
+          for (const [u, v, s0, h0, r0] of [[1.4, 5.6, 1.2, 0.5, 0.4], [-1.6, -5.9, 1.0, 0.35, -0.6], [1.9, -4.8, 0.8, 0.3, 1.1]]) { const ca = Math.cos(pa), sa = Math.sin(pa); conc.box(px + ca * u - sa * v, PADZ + h0 / 2 - 0.05, -(py + sa * u + ca * v), s0, h0, s0 * 0.8, pa + r0, undefined, 1 / 3); }
+          colliders?.addPlatform(boxPlatform(px, py, 5.2, w + 5, pa, PADZ)); (window.__PADS ||= []).push({ x: px, y: py, r: 7.5, z: PADZ, a: pa });
+          b.__pad = { x: px, y: py, z: PADZ, a: pa }; continue; } }
       const a = ang * Math.PI / 180, bot = gz - 1, topz = dz - thick; const hgt = topz - bot; if (hgt < 0.5) continue;
       if (truss) {
         conc.box(px, bot + hgt / 2, -py, 3.2, hgt, w + 4, a, undefined, 1 / 3);
@@ -433,6 +459,11 @@ export function buildBridges(S, ground, T, colliders, walkable) {
       }
     }
   }
+  // the sunken west-middle span: one torn truss panel leans half out of the water off the pad's downtown edge (user t364u: the beam
+  // that hasn't fully sunk), a stub of its deck still resting on the pad edge
+  { const tb = S.bridges.find(b => b.k === 'truss1907'), P = tb?.__pad; if (P) { const ca = Math.cos(P.a), sa = Math.sin(P.a), at = (u, v, z) => V(P.x + ca * u - sa * v, P.y + sa * u + ca * v, z);
+    for (const v of [-4.2, 4.2]) { steel.beam(at(3.0, v, P.z + 0.15), at(15, v * 1.15, -2.6), 0.42); steel.beam(at(4.5, v, P.z + 0.15), at(7.5, v * 1.05, 3.6), 0.3); steel.beam(at(7.5, v * 1.05, 3.6), at(13, v * 1.12, 1.2), 0.38); steel.beam(at(9.5, v * 1.08, P.z - 0.4), at(10, v * 1.08, 2.8), 0.22); }
+    steel.beam(at(7.5, -4.4, 3.6), at(7.5, 4.4, 3.6), 0.2); conc.box(P.x + ca * 3.6, P.z + 0.02, -(P.y + sa * 3.6), 3.0, 0.3, 7.6, P.a - 0.08, undefined, 1 / 3); } }
   const grp = new THREE.Group();
   const add = (geo, map, tint, snow) => { const g = geo.build(); if (!g) return; const m = new THREE.Mesh(g, psxMaterial({ map, tint, snow })); m.frustumCulled = false; grp.add(m); };
   add(conc, T.bridge_concrete); add(steel, T.steel, 0x8e9a94, 0.3); add(asph, T.asphalt);

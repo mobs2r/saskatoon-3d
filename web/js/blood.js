@@ -2,7 +2,7 @@
 // Palettes: humans dark red, zombies dark brown-red, KILLER CLOWNS pink + green (user 10:53), alternating per particle / per decal.
 import * as THREE from 'three';
 import { V } from './world.js';
-const PAL = { human: [0x7a0808, 0x5a0505], zombie: [0x3a160a, 0x4a220e], clown: [0xff3fae, 0x2cff5e] };
+const PAL = { human: [0x7a0808, 0x5a0505], zombie: [0x3a160a, 0x4a220e], clown: [0xff3fae, 0x2cff5e], purple: [0x6a1aa8, 0x3e0c6a] };   // purple: the swordsman's severed clown head only (user t364u)
 const MAXP = 480, MAXD = 64;
 let S = null;
 const gz = (x, y) => { const g = S.ground.at(x, y), W = window.__player?.W || S.player?.W; const s = W?.surface ? W.surface(x, y, g + 2) : g; return Math.max(g, Number.isFinite(s) ? s : g); };   /* top of road/kerb meshes */

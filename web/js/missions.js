@@ -5,8 +5,9 @@ import * as THREE from 'three';
 import { npcReady, makeRigged } from './npc.js';
 import { useRound } from './gtahud.js';
 import { V } from './world.js';
-import { sever, limbOfHit } from './gore.js';
+import { sever, limbOfHit, initGore } from './gore.js';
 import { Dialogue } from './dialogue.js';
+import { meleeOf } from './items.js';
 const KEY = 'saskatoon07.campaign.v1';
 export const FACTIONS = {
   lanewatch: { name: 'Lane Watch', turf: 'Kestrel base · the Penthouse · Buena Vista south of 8th, west of Victoria', color: '#e8c040', blurb: 'Neighbourhood militia. Works with Task Force Kestrel, takes the army\'s rifles and rations, and doesn\'t ask questions. Kills the dead and the clowns, keeps its streets clean.' },
@@ -153,6 +154,15 @@ export class Missions {
     if (z.userData.essential) { const mk = new THREE.Sprite(essentialMat()); mk.scale.set(0.55, 0.7, 1); mk.position.set(0, 2.35, 0); mk.renderOrder = 999; z.add(mk); z.userData.marker = mk; }
     this.scene.add(z); this.zombies.push(z); return z;
   }
+  // melee gore (t364u/t365u): the hockey stick POPS heads (head hit or a running swing always, otherwise MEL.pop); the Swordsman's
+  // Sword beheads or takes limbs. Blood colour follows the victim (gore.js: zombies brown-red, killer clowns pink + green).
+  meleeGore(z, lb, MEL = meleeOf(this.player.weapon())) {
+    const P = this.player, zu = z.userData; let popped = null; if (!zu.rig || zu.lost?.head || zu.bossHp) return null; initGore(this.scene, this.ground); const strong = !!P.sprint;
+    if (MEL.pop && (lb === 'head' || strong || Math.random() < MEL.pop) && sever(z, 'head', P.p, { power: 2.6 })) popped = 'HEAD POP';
+    else if (MEL.cls === 'sharp') { if (Math.random() < (MEL.head || 0) && sever(z, 'head', P.p, { power: 1.6 })) popped = 'BEHEADED';
+      else if (Math.random() < (MEL.cut || 0)) { const lim = lb && /arm|leg/.test(lb) && (MEL.legs || !lb.startsWith('leg')) ? lb : Math.random() < 0.5 ? 'armL' : 'armR'; if (sever(z, lim, P.p, { power: 1.6, full: true })) popped = lim.startsWith('leg') ? 'LEG OFF' : 'ARM OFF'; } }
+    if (popped && window.__MELEESTAT) window.__MELEESTAT[popped] = (window.__MELEESTAT[popped] || 0) + 1; return popped;
+  }
   trickActive() { return ['air', 'grind', 'manual'].includes(this.player.sub) && this.player.mode === 'skate'; }
   fire() {
     // one click = the stick up close on foot, otherwise Walt's .22 (free roam unlocks after Bins Night). Survivors can be hit too —
@@ -173,9 +183,9 @@ export class Missions {
     const o = hits[0].object;
     { const hu = o.userData.zombie || o.userData.npc; if (hu) queueMicrotask(() => { const kill = !!hu.userData?.dead; SH?.hit(kill); dispatchEvent(new CustomEvent('exhibit-hit', { detail: { kill, melee: melee0 } })); }); }   // t359u hit marker + tick
     if (o.userData.npc && !o.userData.zombie) { const n = o.userData.npc, melee = n.position.distanceTo(pp) < 2.6 && P.mode === 'walk'; L.attackNpc(n, melee, hits[0]); return; }
-    const z = o.userData.zombie, d = z.position.distanceTo(pp), amb = !!z.userData.ambient;
+    const z = o.userData.zombie, d = z.position.distanceTo(pp), amb = !!z.userData.ambient, MEL = d < 2.6 && P.mode === 'walk' ? meleeOf(P.weapon()) : null;   // t364u/t365u melee balance (items.js MELEE)
     const FR = /frost/i.test(P.weapon() || '');   // Frost's Rifle: most powerful gun in the game — one-shot kills, no lameshot rule, 4 dmg on bosses
-    if (z.userData.bossHp > 1) { z.userData.bossHp -= FR ? 4 : 1; z.userData.stagger = 0.35; if (z.userData.bossHp > 0) { this.pop(`${z.userData.bossName || 'BOSS'} — ${Math.max(0, z.userData.bossHp)} HP`, '#ff8040'); return; } }
+    if (z.userData.bossHp > 1) { z.userData.bossHp -= FR ? 4 : MEL ? MEL.boss : 1; z.userData.stagger = 0.35; if (z.userData.bossHp > 0) { this.pop(`${z.userData.bossName || 'BOSS'} — ${Math.max(0, z.userData.bossHp)} HP`, '#ff8040'); return; } }
     // limb hits (M3): free-roam / ambient dead lose an arm or a leg instead of dropping (legs → crawler). A maim isn't a kill: no
     // lameshot penalty, and trick shots still pay. Big guns can take the head clean off (that one is a kill).
     { const zu = z.userData, lb = zu.rig && !zu.bossHp && !zu.onKill && (amb || !A) && !(d < 2.6 && P.mode === 'walk') ? limbOfHit(hits[0]) : null, nl = Object.keys(zu.lost || {}).length;
@@ -185,7 +195,10 @@ export class Missions {
         this.pop(`${lb.startsWith('leg') ? 'LEG OFF — CRAWLER' : 'ARM OFF'}${pts ? ' +' + pts : ''}`, '#ff7050'); return; }
       if (lb === 'head' && big && Math.random() < 0.7) sever(z, 'head', P.p, { power: 2 }); }
     const award = (label, pts) => { if (A && !amb) this.kill(z, label, pts); else { L.killZombie(z, 'player'); if (A) A.score += pts; else P.score += pts; this.pop(`${label} +${pts}`); } };
-    if (d < 2.6 && P.mode === 'walk') { award('ZOMBIE CLICK', 250); return; }        // hockey-stick clear, up close on foot
+    // melee gore: the hockey stick POPS heads (head hit or a running swing always, otherwise MEL.pop); the Swordsman's Sword beheads or
+    // takes limbs. Blood colour follows the victim (gore.js: zombies brown-red, killer clowns pink + green).
+    const popped = MEL ? this.meleeGore(z, limbOfHit(hits[0]), MEL) : null;
+    if (d < 2.6 && P.mode === 'walk') { if (popped) award(popped === 'HEAD POP' ? 'HEAD POP!' : popped, popped === 'HEAD POP' || popped === 'BEHEADED' ? 400 : 300); else award('ZOMBIE CLICK', 250); return; }        // hockey-stick clear, up close on foot
     if (z.userData.melee) { this.pop('Up close, on foot — hockey stick!'); return; }
     const grace = this.t - this.lastTrick < 0.75;
     // two-handed long gun fired from the board: stance penalty (1 in 3 shots go wide unless you're airborne)

@@ -190,6 +190,7 @@ export function updateRigs(dt, cam) {
     if (u.crawl) crawlPose(r, u); else if (u.downed) downPose(r, u); else if (r.model.rotation.z) { r.model.rotation.z = 0; r.model.position.set(0, 0, 0); }
     if (u.dance && !u.dead && !u.crawl) dancePose(r, u);
     if (u.gun && !u.dead && (u.aimT > 0 || u.downed)) aimPose(r, u);
+    if (u.poseFn) u.poseFn(r, u, rotModel);   // bespoke poses (swordsman.js: cross-legged meditation / slumped)
     if (u.lostBones) applyLost(u);
     r.posed = true;
   }

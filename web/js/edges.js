@@ -131,7 +131,8 @@ export function buildEdges({ scene, S, ground, col, life, cars, player }) {
         if (onDeck) { st.warnT -= dt; st.shotT -= dt;
           if (y > KESTREL_NORTH + 3.6) { if (st.shotT <= 0) { st.shotT = 0.35; sfx('shot', 1); L.hurt(34, 'Kestrel sentry'); if (L.hp <= 0 || L.dead) { L.dead || L.die('Shot crossing the Kestrel line.', 'SHOT BY SENTRIES'); } } }
           else if (y > KESTREL_NORTH - 8 && st.warnT <= 0) { st.warnT = 4.5; L.MS?.pop('KESTREL SENTRY: Turn around! Military checkpoint — no further!', '#d8e070'); sfx('shot', 0.7); setTimeout(() => sfx('shot', 0.6), 260); } } }
-      const wet = inWater(x, y) && z < 0.9 && Pl.sub !== 'air';
+      const onPad = (window.__PADS || []).some(q => Math.hypot(x - q.x, y - q.y) < q.r && z > q.z - 0.25);   // standing on a waterline pier pad (Traffic Bridge)
+      const wet = inWater(x, y) && z < 0.9 && Pl.sub !== 'air' && !onPad;
       if (wet) {
         const sea = !!S.seaAt?.(x, y); if (st.inT === 0) { splash(x, y); L.MS?.pop(sea ? (Pl.driving ? 'INTO THE SEA' : 'INTO THE FREEZING SEA') : Pl.driving ? 'THROUGH THE ICE' : 'FELL THROUGH THE ICE', '#bfe4ff'); if (Pl.driving && veh) { veh.v *= 0.2; veh.dead = true; } }
         st.inT += dt; st.cold = Math.min(1, st.cold + dt / 2.5);

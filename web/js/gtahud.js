@@ -8,7 +8,7 @@ import { TOM_SITES, tomAt } from './tomhortons.js';
 // ---------- weapons + ammo ----------
 const WT = [
   [/frost/i, 'frost', 'rifle', 5, 15],   // Frost's Rifle: Peter Frost's scoped bolt-action (unique reward) — 5-round internal mag, scarce reserve
-  [/skate/i, 'board', 'skateboard'], [/hockey/i, 'melee', 'hockey'], [/bat\b/i, 'melee', 'baseball-bat'], [/crowbar/i, 'melee', 'crowbar'], [/machete/i, 'melee', 'machete'],
+  [/skate/i, 'board', 'skateboard'], [/sword/i, 'melee', 'sword'], [/hockey/i, 'melee', 'hockey'], [/bat\b/i, 'melee', 'baseball-bat'], [/crowbar/i, 'melee', 'crowbar'], [/machete/i, 'melee', 'machete'],
   [/revolver|magnum/i, 'revolver', 'revolver', 6, 36], [/uzi|smg|mac-?10/i, 'smg', 'uzi', 32, 128], [/lmg|machine/i, 'lmg', 'machine-gun', 100, 200],
   [/\bAR\b|ak|assault|carbine/i, 'ar', 'ak47', 30, 120], [/rifle|\.30|hunting/i, 'rifle', 'rifle', 5, 30], [/shotgun|sawed/i, 'shotgun', 'sawed-off-shotgun', 2, 24],
   [/pistol|9mm|glock|\.22/i, 'pistol', 'pistol-gun', 12, 96],

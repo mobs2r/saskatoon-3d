@@ -7,6 +7,7 @@ import { npcReady, makeRigged, bakeZombie, boneProp } from './npc.js';
 import { V } from './world.js';
 import { psxMaterial, tex } from './psx.js';
 import { initGore, sever, limbOfHit } from './gore.js';
+import { meleeOf } from './items.js';
 import { makeZombie, Save, repTier, ragdollStart, ragdollStep, FACTIONS } from './missions.js';
 import { sfx, VOICES } from './dialogue.js';
 import { tomAt, TOM_MENU, TOM_VOICES, TOM_RADIUS, tomLine } from './tomhortons.js';
@@ -314,12 +315,14 @@ export class Life {
   // ---------------- provocation ----------------
   attackNpc(n, melee, hit) {
     const u = n.userData; if (u.dead || u.essential) return;
+    if (u.onHit) { u.onHit(n, melee, hit, this); return; }   // bespoke NPCs (swordsman.js)
     // limb hits (M3): ranged shots (and machete swings) can take an arm or leg off; the target stays up for this hit
-    let cut = null, head = false; const W = window.__weaponInfo?.(this.player), big = /frost|shotgun|lmg|rifle/.test(W?.key || ''), blade = melee && /machete/i.test(this.player.weapon() || '');
+    let cut = null, head = false; const W = window.__weaponInfo?.(this.player), big = /frost|shotgun|lmg|rifle/.test(W?.key || ''), MEL = melee ? meleeOf(this.player.weapon()) : null, blade = MEL?.cls === 'sharp';
     if ((!melee || blade) && hit && u.rig) { const lb = limbOfHit(hit); initGore(this.scene, this.ground);
-      if (lb && lb !== 'torso' && lb !== 'head' && !(blade && lb.startsWith('leg')) && Math.random() < (big ? 0.8 : blade ? 0.5 : 0.45) && sever(n, lb, this.player.p, { power: big ? 2 : 1 })) cut = lb;
-      else if (lb === 'head' && big && Math.random() < 0.6 && sever(n, 'head', this.player.p, { power: 2 })) head = true; }
-    u.hp -= head ? 99 : melee ? 1 : 2; if (cut && u.hp <= 0) u.hp = 1;
+      if (lb && lb !== 'torso' && lb !== 'head' && !(blade && lb.startsWith('leg') && !MEL.legs) && Math.random() < (big ? 0.8 : blade ? MEL.cut : 0.45) && sever(n, lb, this.player.p, { power: big ? 2 : 1 })) cut = lb;
+      else if (((lb === 'head' && big && Math.random() < 0.6) || (blade && Math.random() < (MEL.head || 0))) && sever(n, 'head', this.player.p, { power: 2 })) head = true; }
+    if (melee && MEL?.pop && hit && u.rig && !head) { initGore(this.scene, this.ground); const lb = limbOfHit(hit); if ((lb === 'head' || this.player.sprint || Math.random() < MEL.pop) && sever(n, 'head', this.player.p, { power: 2.6 })) { head = true; this.MS.pop('HEAD POP!', '#ff5050'); } }   // t365u: the hockey stick pops heads
+    u.hp -= head ? 99 : melee ? MEL.dmg : 2; if (cut && u.hp <= 0) u.hp = 1;
     if (cut) this.MS.pop(cut.startsWith('leg') ? (u.crawl ? 'LEG OFF — CRAWLER' : 'LEG OFF — FINAL STAND') : 'ARM OFF', '#ff7050'); sfx(melee ? 'thud' : 'shot'); const fac = u.faction || 'lanewatch'; { const bk = fac === 'clowns' ? 'clown' : 'human', pp = this.player.p, l = Math.hypot(u.x - pp.x, u.y - pp.y) || 1; initBlood(this.scene, this.ground); spray(u.x, u.y, this.ground.at(u.x, u.y) + 1.3, bk, (u.x - pp.x) / l, (u.y - pp.y) / l); if (u.hp <= 0) setTimeout(() => pool(u.x, u.y, bk), 700); }
     const killed = u.hp <= 0; this.repHit(killed ? -25 : -10, fac);
     if (killed) { this.revive(); u.dead = true; ragdollStart(n, this.player.p.x, this.player.p.y, melee ? 0.6 : 1); this.dropLoot?.(n); this.MS.pop(fac === 'clowns' ? 'KILLER CLOWN DOWN' : fac === 'marquee' ? 'YOU KILLED AN OMERTA MEMBER' : fac === 'midway' ? 'YOU KILLED A FURRY' : u.role === 'civ' || u.role === 'vendor' ? 'YOU KILLED A SURVIVOR' : 'YOU KILLED A LANE WATCH GUARD', '#ff5040'); }
@@ -341,7 +344,7 @@ export class Life {
     else if (e.code === 'KeyH') { this.useHeal(); }
   }
   talk(n) {
-    const u = n.userData, P = this.player; n.rotation.y = Math.atan2(P.p.y - u.y, P.p.x - u.x);
+    const u = n.userData, P = this.player; if (u.onTalk) { u.onTalk(n, this); return; } n.rotation.y = Math.atan2(P.p.y - u.y, P.p.x - u.x);
     if (this.hostileOnSight()) { this.MS.dlg.play([['guard', "We know what you did. Walk away while you still can."]]); return; }
     if (u.medic) { this.medicTalk(n); return; }
     if (u.vendor?.tom) { this.MS.dlg.play([['tom', tomLine()]], () => { this.offer = u.vendor; this.offerT = this.t; }); return; }
@@ -367,7 +370,7 @@ export class Life {
   buyTom(m) {
     const S = this.SV; if (S.cash < m.price) { this.MS.pop(`Need $${m.price} (have $${S.cash})`, '#ff9040'); return; }
     S.cash -= m.price; sfx('buy');
-    if (m.coffee) { this.hp = Math.min(100, this.hp + m.heal); this.player.coffeeT = 45; this.player.stam = 1; this.player.winded = false; this.MS.pop(`${m.item} +${m.heal} HP · full stamina · push boost 45s`, '#ffd040'); }
+    if (m.coffee) { this.hp = Math.min(100, this.hp + m.heal); this.player.coffeeT = 45; this.MS.pop(`${m.item} +${m.heal} HP · push boost 45s`, '#ffd040'); }
     else if (m.instant) { this.hp = Math.min(100, this.hp + m.heal); this.MS.pop(`${m.item} (−$${m.price}) +${m.heal} HP`, '#ffd040'); }
     else { S.inv[m.item] = (S.inv[m.item] || 0) + 1; this.MS.pop(`Bought ${m.item} (−$${m.price}) · H to eat`); }
     Save.save(S);
@@ -463,7 +466,7 @@ export class Life {
     if (this.offer && (t - this.offerT > 12 || !talkable || talkable.userData.vendor !== this.offer)) this.offer = null;
     const S = this.SV;
     this.prompt.style.display = (talkable || this.offer) && !blocking && !P.driving ? 'block' : 'none';
-    this.prompt.innerHTML = this.offer?.menu ? `${this.offer.menuName || "VLAD NORTON'S"} — ${this.offer.menu.map((m, i) => `${i + 1} ${m.item} ($${m.price})`).join(' · ')}` : this.offer ? `B — buy ${this.offer.item} ($${this.offer.price})` : talkable ? `T — talk${talkable.userData.name ? ' to ' + talkable.userData.name : ''}${talkable.userData.role === 'vendor' ? ' / trade' : ''}` : '';
+    this.prompt.innerHTML = this.offer?.menu ? `${this.offer.menuName || "VLAD NORTON'S"} — ${this.offer.menu.map((m, i) => `${i + 1} ${m.item} ($${m.price})`).join(' · ')}` : this.offer ? `B — buy ${this.offer.item} ($${this.offer.price})` : talkable ? talkable.userData.prompt || `T — talk${talkable.userData.name ? ' to ' + talkable.userData.name : ''}${talkable.userData.role === 'vendor' ? ' / trade' : ''}` : '';
     const heals = VENDORS.filter(v => v.heal > 0).reduce((a, v) => a + (S.inv[v.item] || 0), 0);
     this.ui.innerHTML = heals ? `<div class="lz">H heal (${heals})</div>` : '';   // health/armor/money live in the GTA HUD (gtahud.js)
   }

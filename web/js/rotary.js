@@ -126,14 +126,14 @@ export function buildRotary({ scene, S, ground, col, T = {}, campRect }) {
   { const x = (CR.x0 + CR.x1) / 2, y = CR.y0 - 4.9, z = gz(x, y), m = new THREE.Mesh(new THREE.PlaneGeometry(6, 1.1), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, map: ctex(512, 96, (g, w, h) => { g.fillStyle = '#e8e4d8'; g.fillRect(0, 0, w, h); g.fillStyle = '#1e2a1e'; g.font = 'bold 52px Questrial, sans-serif'; g.textAlign = 'center'; g.fillText('LANE WATCH — SASK CRES', w / 2, 66); g.fillStyle = '#a02020'; g.fillRect(0, h - 10, w, 10); }) }));
     m.position.copy(V(x, y, z + 1.55)); grp.add(m); }
 
-  // ---------- Traffic Bridge ruins (around the dropped middle spans) ----------
+  // ---------- Traffic Bridge ruins (over the sunken west-middle span) ----------
   const tb = S.bridges.find(b => b.k === 'truss1907');
   if (tb) { const P = tb.pts; let cum = [0]; for (let i = 1; i < P.length; i++) cum.push(cum[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1])); const BL = cum[cum.length - 1];
     const at = (d) => { let i = 1; while (i < P.length - 1 && cum[i] < d) i++; const t = (d - cum[i - 1]) / (cum[i] - cum[i - 1] || 1), a = P[i - 1], b = P[i]; return { x: a[0] + (b[0] - a[0]) * t, y: a[1] + (b[1] - a[1]) * t, a: Math.atan2(b[1] - a[1], b[0] - a[0]) }; };
-    const mid = at(BL / 2), nx = -Math.sin(mid.a), ny = Math.cos(mid.a);
-    for (let i = 0; i < 5; i++) { const d = BL / 2 + (i - 2) * 9 + (rnd() - 0.5) * 4, p = at(d), off = (i % 2 ? 1 : -1) * (3.2 + rnd() * 1.5), x = p.x + nx * off, y = p.y + ny * off;   // torn stringers: long, leaning along the span, half sunk
+    const MD = BL / 2 + 27, mid = at(MD), nx = -Math.sin(mid.a), ny = Math.cos(mid.a);   // t364u: debris field over the sunken west-middle span (clear of the pad at BL/2 + the ramp)
+    for (let i = 0; i < 5; i++) { const d = MD + (i - 2) * 7 + (rnd() - 0.5) * 4, p = at(d), off = (i % 2 ? 1 : -1) * (3.2 + rnd() * 1.5), x = p.x + nx * off, y = p.y + ny * off;   // torn stringers: long, leaning along the span, half sunk
       const L = 7 + rnd() * 5, g = new THREE.BoxGeometry(0.3, L, 0.55).translate(0, L / 2, 0).rotateZ(1.05 + rnd() * 0.25); put(i % 2 ? 'steel' : 'rust', g, x, y, -0.8, mid.a + (rnd() - 0.5) * 0.3 + (i % 2 ? Math.PI : 0)); }
-    for (let i = 0; i < 5; i++) { const p = at(BL / 2 + (rnd() - 0.5) * BL * 0.35), off = (rnd() - 0.5) * 12; put('conc', new THREE.BoxGeometry(3 + rnd() * 3, 0.45, 2 + rnd() * 2).rotateX((rnd() - 0.5) * 0.7).rotateZ((rnd() - 0.5) * 0.5), p.x + nx * off, p.y + ny * off, 0.05, rnd() * 6); }   // deck slabs
+    for (let i = 0; i < 5; i++) { const p = at(MD + (rnd() - 0.5) * BL * 0.15), off = (rnd() - 0.5) * 12; put('conc', new THREE.BoxGeometry(3 + rnd() * 3, 0.45, 2 + rnd() * 2).rotateX((rnd() - 0.5) * 0.7).rotateZ((rnd() - 0.5) * 0.5), p.x + nx * off, p.y + ny * off, 0.05, rnd() * 6); }   // deck slabs
     for (let i = 0; i < 14; i++) { const off = (rnd() - 0.5) * 9, alg = (rnd() - 0.5) * 8; put('conc', new THREE.DodecahedronGeometry(0.6 + rnd() * 1.1, 0), mid.x + nx * off + Math.cos(mid.a) * alg, mid.y + ny * off + Math.sin(mid.a) * alg, 0.1); }   // centre-pier rubble
     { const p = at(BL / 2 - 14); put('truck', new THREE.BoxGeometry(1.9, 1.3, 1.7).translate(0, 0.35, 0).rotateZ(0.5).rotateX(0.25), p.x + nx * 4, p.y + ny * 4, -0.4, mid.a + 0.4); } }
 

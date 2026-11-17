@@ -15,7 +15,7 @@ import { uvBox } from './uvbox.js';
 // a 6 m × 3.2 m lit box under the freeway, 2 m-thick retaining walls whose caps hide the terrain seam, a terrain-material roof
 // patch that matches the surrounding heightfield exactly, pipe railings on every wall (all grindable), and a collider pass that
 // clears foreign walls/poles out of the pits and lifts anything crossing the tunnel onto the deck (zBot) so nothing invisible blocks it.
-const T = { yc: 445, w: 6, x0: -622, x1: -590, xW: -646, xE: -562, F: 10.4, clear: 3.2, GE: 14.3, GW: 12.8, roof: 14.0 };
+const T = { yc: 445, w: 6, x0: -622, x1: -590, xW: -634, xE: -576, F: 10.4, clear: 3.2, GE: 14.3, GW: 12.8, roof: 14.0 };
 const Y0 = T.yc - T.w / 2, Y1 = T.yc + T.w / 2;              // 442 / 448: inner wall faces (grid rows)
 const CAPW = 2;                                               // retaining-wall thickness = one heightfield cell
 // is (x,y) inside the corridor footprint (pits + tunnel), optionally including the wall caps (m = margin)

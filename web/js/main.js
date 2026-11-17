@@ -50,6 +50,9 @@ import { MIX, BUSES } from './mix.js';
 import { Easter } from './easter.js';
 import { makeCapture } from './replay.js';
 import { buildPenthouse, penthousePad, PENTHOUSE_ID } from './penthouse.js';
+import { underClear } from './underclear.js';
+import { buildSwordsman } from './swordsman.js';
+import { MELEE, meleeOf } from './items.js';
 import { garagePersist } from './phgarage.js';
 import { buildVladBays } from './vladbays.js';
 import { initGore } from './gore.js';
@@ -151,7 +154,7 @@ async function main() {
   const scene = new THREE.Scene();
   const SKY = buildSky(T); scene.add(SKY); const DEV = /[?&](dev|step)(&|=|$)/.test(location.search) || /^(localhost|127\.0\.0\.1)$/.test(location.hostname); window.__DEV = DEV; if (DEV) window.__QA = { renderer, SKY, PSX, rtCtor: THREE.WebGLRenderTarget };   // M8d: QA hooks only behind the dev flag (?dev / ?step / localhost) window.__scene = scene; window.__cam = camera; window.__camera = camera;
   scene.fog = new THREE.Fog(0xb4b8bc, 10, 125);   // built-in fog for the few unlit (MeshBasic) props/signs, synced to the PSX fog every frame
-  penthousePad(S, ground); const TUNH = carveTunnel(ground); const [fb0, fb1, fb2, fb3] = S.play.bounds; const terrain = EASTD ? ground.mesh(terrainMaterial(T, meta), EAST_FINE, true) : ground.mesh(terrainMaterial(T, meta), [fb0 - 120, fb1 - 120, Math.min(fb2 + 120, S.play.fineMaxX ?? 1e9), Math.max(fb3 + 120, 1040)]); scene.add(terrain);
+  penthousePad(S, ground); try { underClear(S, ground); } catch (e) { console.warn('underclear', e); } const TUNH = carveTunnel(ground); const [fb0, fb1, fb2, fb3] = S.play.bounds; const terrain = EASTD ? ground.mesh(terrainMaterial(T, meta), EAST_FINE, true) : ground.mesh(terrainMaterial(T, meta), [fb0 - 120, fb1 - 120, Math.min(fb2 + 120, S.play.fineMaxX ?? 1e9), Math.max(fb3 + 120, 1040)]); scene.add(terrain);
   TUNH.restore(); S.grind = S.grind.filter(([, pts]) => !pts.some(q => inTunnelZone(q[0], q[1], 0.3, false))); S.grind.push(...tunnelRails((x, y) => ground.at(x, y)), ...militaryRails(S));   // roads/props drape at grade; re-carved for physics after the world is built
   { // 11th St E tunnel: foot/cycle paths stop at the ramp walls (the ramp slab is the path) — split them around the corridor
     const out = []; for (const r of S.roads) { if (!['footway', 'path', 'cycleway', 'steps', 'pedestrian'].includes(r.k) || !r.pts.some(q => inTunnelZone(q[0], q[1], 0.5))) { out.push(r); continue; }
@@ -496,6 +499,8 @@ async function main() {
   try { const NAV = makeNav({ col, ground, scene, player }); (window.__TICKS ||= []).push(dt => NAV.update(dt)); } catch (e) { console.warn('nav', e); }
   try { const AN = buildAnomalies({ scene, ground, player, life: LIFE, missions: MS }); window.__ANOM = AN; (window.__TICKS ||= []).push(dt => AN.update(dt)); } catch (e) { console.warn('anomalies', e); }
   try { const ST = buildStorm({ scene, camera }); window.__STORM = ST; (window.__TICKS ||= []).push(dt => ST.update(dt)); } catch (e) { console.warn('storm', e); }
+  try { const SW = buildSwordsman({ scene, S, life: LIFE, MS }); window.__SW = SW; } catch (e) { console.warn('swordsman', e); }
+  if (window.__QA) { window.__meleeOf = meleeOf; window.__MELEE_TABLE = MELEE.map(([re, m]) => [String(re), m]); window.__MELEESTAT = {}; }
   try { const VL = buildVlad({ INT, life: LIFE, GAS: GAS_SITES[0] }); window.__VLAD = VL; if (VL) (window.__TICKS ||= []).push(dt => VL.update(dt)); } catch (e) { console.warn('vlad', e); }
   let MQ = null; try { MQ = buildMarquee({ scene, ground, col, life: LIFE, missions: MS, player, INT, VIC }); window.__MQ = MQ; (window.__TICKS ||= []).push(dt => MQ.update(dt)); } catch (e) { console.warn('marquee', e); }
   try { const EX = buildExpo({ scene, S, ground, T, col, DAY, INT, life: LIFE, MS, player, CLOWNS }); (window.__TICKS ||= []).push(dt => EX.update(dt)); } catch (e) { console.warn('expo', e); }
@@ -505,7 +510,7 @@ async function main() {
   try { const JOBS = installFactionJobs({ MS, life: LIFE, ground }); window.__JOBS = JOBS; MS?.gate?.(); } catch (e) { console.warn('factionjobs', e); }   // t359u: six faction jobs
   // M6c: split the merged city-sized static meshes into culled 220 m chunks + fog-distance cull (was ~9 M tris every frame)
   let CHUNK = null; if (new URLSearchParams(location.search).get('chunk') !== '0') try { const inGrp = (o, nm) => { for (let q = o; q; q = q.parent) if (nm.includes(q.name)) return true; return false; };
-    scene.updateMatrixWorld(true); CHUNK = chunkStatic(scene, { skip: [o => (inGrp(o, ['eastside']) && !inGrp(o, ['eastcoast'])) || inGrp(o, ['cars', 'traffic', 'npcs', 'player'])] }); window.__QA.CHUNK = CHUNK; } catch (e) { console.warn('chunker', e); }
+    scene.updateMatrixWorld(true); CHUNK = chunkStatic(scene, { skip: [o => (inGrp(o, ['eastside']) && !inGrp(o, ['eastcoast'])) || inGrp(o, ['cars', 'traffic', 'npcs', 'player'])] }); if (window.__QA) window.__QA.CHUNK = CHUNK; } catch (e) { console.warn('chunker', e); }
   window.__SETPIECES = { INT, VIC, MQ };
   let EYES = null; try { EYES = new EyeFX({ camera, rt }); EYES.lists = [() => MS?.zombies || [], () => LIFE?.zombies || []]; EYES.hordes = () => LIFE?.hordes || []; EYES.hordeEye = LIFE?.hordeGeo?.userData?.eye; EYES.resize(IW, IH); window.__EYES = EYES; } catch (e) { console.warn('eyes', e); }
   let EGG = null; try { EGG = new Easter({ scene, ground, player, missions: MS }); window.__EGG = EGG; } catch (e) { console.warn('easter', e); }
@@ -769,8 +774,8 @@ function setupShot(name, player, cam, S, ground, PH) {
     rec2: () => { const k = window.__SETS.keys.recPan[1]; window.__SETS.show('rec'); return { pos: V(k.pos[0], k.pos[1], k.pos[2]), look: V(k.look[0], k.look[1], k.look[2]), frames: 20 }; },
     nightsky: () => ({ pos: at(-466.5, 302.5, 17.5), look: at(-760, 640, 95), frames: 40 }),
     hud: () => ({ pos: at(-495, 596, 2.6), look: at(-505, 608, 1.4), frames: 30, hud: true }),
-    tunnelE: () => ({ pos: at(-566, 445, 2.2), look: V(-600, 445, TUNNEL.F + 1.4), frames: 40 }),
-    tunnelW: () => ({ pos: at(-643, 445, 2.2), look: V(-612, 445, TUNNEL.F + 1.4), frames: 40 }),
+    tunnelE: () => ({ pos: at(-572, 445, 2.2), look: V(-600, 445, TUNNEL.F + 1.4), frames: 40 }),
+    tunnelW: () => ({ pos: at(-638, 445, 2.2), look: V(-612, 445, TUNNEL.F + 1.4), frames: 40 }),
     tunnelIn: () => ({ pos: V(-588, 445.6, TUNNEL.F + 1.8), look: V(-618, 445, TUNNEL.F + 1.3), frames: 40 }),
     culdesac: () => ({ pos: at(-627.5, 437.5, 1.7), look: at(-650, 419, 2.2), frames: 40 }),
     culdesac2: () => ({ pos: at(-640.0, 437.0, 1.7), look: at(-622, 432, 1.6), frames: 40 }),

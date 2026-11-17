@@ -3,7 +3,7 @@
 // a kitchen pass with the grill behind, pie case, coffee pots on the warmers, a menu board (Vlad Norton's coffee + diner plates, one
 // line in Cyrillic), and the gas-bar till with the smokes / lotto rack. VLAD NORTON runs it: plain businessman, short-sleeve dress
 // shirt + tie, tired but proud, neutral (never hostile). He sells Vlad Norton's: double double, iced capp (coffee = push boost +
-// stamina), maple dip, Vladbits, breakfast sandwich (food = small instant heal). T to talk, 1–5 to buy.
+// skate push boost — t369u: stamina is gone), maple dip, Vladbits, breakfast sandwich (food = small instant heal). T to talk, 1–5 to buy.
 import * as THREE from 'three';
 import { V } from './world.js';
 import { makePerson } from './life.js';

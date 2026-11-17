@@ -353,8 +353,8 @@ export class Player {
     if (this.sub === 'hang') return this.stepHang(dt, left, right, fwd);
     const ix = right - left, iy = fwd - back, run = this.sprint;
     let tx = 0, ty = 0;
-    // stamina: sprinting drains it (faster when heavy), walking/standing refills; empty = no sprint until it recovers to 25%
-    const lm = this.loadMul ?? 1; this.stam ??= 1; if (run && (ix || iy) && !this.winded) { this.stam -= dt * (0.09 + (1 - lm) * 0.35); if (this.stam <= 0) { this.stam = 0; this.winded = true; this.pop?.('Winded — too heavy to keep sprinting', 1.2); } } else { this.stam = Math.min(1, this.stam + dt * 0.12); if (this.winded && this.stam > 0.25) this.winded = false; }
+    // t369u: NO STAMINA — sprint is unlimited (weight still slows you via loadMul)
+    const lm = this.loadMul ?? 1; this.stam = 1; this.winded = false;
     const CR = window.__CRIP, lk = CR ? CR.legK() : 1, lame = lk < 1;   // crippled legs: no sprint, slower walk
     const AIM = !!window.__SHOOT?.aiming;   // t359u: aiming = strafe at a careful walk, body faces the crosshair, no auto-vault (stay in cover)
     if (ix || iy) { const a = camYaw + Math.atan2(-ix, iy); const sp = AIM ? 1.45 * lk * lm : (run && !this.winded && !lame ? 5.4 : 1.8 * lk) * lm; tx = Math.cos(a) * sp; ty = Math.sin(a) * sp; }
