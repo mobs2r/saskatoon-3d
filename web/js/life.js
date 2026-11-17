@@ -136,7 +136,7 @@ export class Life {
       for (let i = 0; i < r.pts.length - 1; i++) { const a = r.pts[i], b = r.pts[i + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]); for (let s = 0; s < L; s += 10) { const x = a[0] + (b[0] - a[0]) * s / L, y = a[1] + (b[1] - a[1]) * s / L; if (this.inPlay(x, y)) this.roadPts.push([x, y]); } } }
     addEventListener('keydown', (e) => this.key(e), true);
   }
-  inPlay(x, y) { const B = this.S.play.bounds; return x > B[0] + 5 && x < B[2] - 5 && y > B[1] + 5 && y < B[3] - 5; }
+  inPlay(x, y) { const B = this.S.play.bounds; return ((x > B[0] + 5 && x < B[2] - 5 && y > B[1] + 5 && y < B[3] - 5) || (this.S.play.extra || []).some(e => x > e[0] && x < e[2] && y > e[1] && y < e[3])) && !this.S.seaAt?.(x, y) && !(y < -1640 && this.ground.at(x, y) < 0.6); }
   // ---------------- camp ----------------
   buildCamp() {
     const g = this.ground, C = CAMP, trees = this.S.trees.filter(t => t[0] > C.x0 - 5 && t[0] < C.x1 + 5 && t[1] > C.y0 - 5 && t[1] < C.y1 + 5);

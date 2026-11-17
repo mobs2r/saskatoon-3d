@@ -290,6 +290,7 @@ export function riverMaterial(T, meta) {
         vec2 uv = vUvw.xy / vUvw.z;
         vec2 wxy = vec2(vWorld.x, -vWorld.z);
         float open = texture2D(mask, (wxy - uRegion.xy) / uRegion.zw).r;
+        open = max(open, smoothstep(-1640.0, -1700.0, wxy.y));   // M4: the sea south of the island is open water (shore ice is meshed)
         vec3 ice = mix(texture2D(tIce, uv).rgb, texture2D(tSnow, uv * 0.5).rgb, smoothstep(0.4, 0.8, vnoise(wxy * 0.05)));
         // pressure ridges: thin bright/dark bands following a warped noise field
         float rr = abs(fract(vnoise(wxy * 0.02) * 6.0 + vnoise(wxy * 0.15) * 0.4) - 0.5);

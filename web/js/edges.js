@@ -19,8 +19,9 @@ function ctex(w, h, draw, rep = true) { const c = document.createElement('canvas
 
 // fence lines (map metres). Each ends in the river so there is no way round.
 export const FENCES = [
-  { n: 'south', pts: [[335, -879], [-1546, -879]], out: [0, -1] },
-  { n: 'east', pts: [[335, -879], [335, 572]], out: [1, 0] },
+  // M4: the old CPR-line fence came down — the island runs south to the sea. East + west lines now end in the water.
+  { n: 'east', pts: [[335, -2120], [335, 572]], out: [1, 0], horde: [[335, -2060], [335, 572]] },
+  { n: 'west', pts: [[-1546, -870], [-1546, -2140]], out: [-1, 0], horde: [[-1546, -870], [-1546, -2050]] },
   { n: 'north', pts: [[335, 572], [200, 572]], out: [0, 1] },
   { n: 'north-w', pts: [[163, 572], [100, 640], [22, 712]], out: [-0.7, 0.7] },
 ];
@@ -28,7 +29,7 @@ const BROADWAY_GAP = [[200, 572], [163, 572]];   // Broadway Ave at 12th St: bur
 
 export function buildEdges({ scene, S, ground, col, life, cars, player }) {
   const grp = new THREE.Group(); grp.name = 'edges';
-  const W = S.water?.[0], inWater = (x, y) => W && pipF(x, y, W.o) && !(W.i || []).some(h => pipF(x, y, h));
+  const W = S.water?.[0], inWater = (x, y) => (W && pipF(x, y, W.o) && !(W.i || []).some(h => pipF(x, y, h))) || !!S.seaAt?.(x, y);
   // building footprints near the fence lines: panels inside a building are skipped (the wall is the barrier there)
   const near = (S.buildings || []).filter(b => b.f?.length > 2).map(b => { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const [x, y] of b.f) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); } return { f: b.f, x0, y0, x1, y1 }; });
   const inBld = (x, y) => near.some(b => x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1 && pipF(x, y, b.f));
@@ -109,7 +110,7 @@ export function buildEdges({ scene, S, ground, col, life, cars, player }) {
   { const jg = new THREE.BoxGeometry(3.0, 0.82, 0.6).translate(0, 0.41, 0); inst(jg, conc, jerseys, ([x, y, a], M) => { e.set(0, a, 0); q.setFromEuler(e); M.compose(V(x, y, ground.at(x, y)), q, one); }); }
 
   // the horde beyond the fence (out in the fog; never reachable)
-  if (life?.mkHorde) for (const f of FENCES) { const pts = f.pts.map(p => [p[0] + f.out[0] * 9, p[1] + f.out[1] * 9]); let L = 0; for (let i = 0; i < pts.length - 1; i++) L += Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
+  if (life?.mkHorde) for (const f of FENCES) { const pts = (f.horde || f.pts).map(p => [p[0] + f.out[0] * 9, p[1] + f.out[1] * 9]); let L = 0; for (let i = 0; i < pts.length - 1; i++) L += Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
     life.mkHorde('Quarantine ' + f.n, pts, 9, Math.round(L / 6), false, 'QUARANTINE LINE — nothing out there but the dead'); }
   scene.add(grp);
 
@@ -125,16 +126,16 @@ export function buildEdges({ scene, S, ground, col, life, cars, player }) {
       const Pl = player, L = life; if (!Pl || !L || L.dead) { st.cold = Math.max(0, st.cold - dt); frost.style.opacity = st.cold; return; }
       const veh = window.__VEH?.active, x = Pl.driving && veh ? veh.x : Pl.p.x, y = Pl.driving && veh ? veh.y : Pl.p.y, z = Pl.driving && veh ? veh.z : Pl.z;
       // Kestrel sentries at the crest gate: shout, warning shots over your head, then they shoot to kill if you're over the wall
-      if (BF.E && y > KESTREL_NORTH - 30 && y < KESTREL_NORTH + 60) { const a = BF.at(BF.E, Math.min(y, BF.E.pts[BF.E.pts.length - 1][1])), onDeck = a && Math.abs(x - a.x) < 24 && z > 8;
+      if (BF.E && !window.__KPASS && y > KESTREL_NORTH - 30 && y < KESTREL_NORTH + 60) { const a = BF.at(BF.E, Math.min(y, BF.E.pts[BF.E.pts.length - 1][1])), onDeck = a && Math.abs(x - a.x) < 24 && z > 8;
         if (onDeck) { st.warnT -= dt; st.shotT -= dt;
           if (y > KESTREL_NORTH + 3.6) { if (st.shotT <= 0) { st.shotT = 0.35; sfx('shot', 1); L.hurt(34, 'Kestrel sentry'); if (L.hp <= 0 || L.dead) { L.dead || L.die('Shot crossing the Kestrel line.', 'SHOT BY SENTRIES'); } } }
           else if (y > KESTREL_NORTH - 8 && st.warnT <= 0) { st.warnT = 4.5; L.MS?.pop('KESTREL SENTRY: Turn around! Military checkpoint — no further!', '#d8e070'); sfx('shot', 0.7); setTimeout(() => sfx('shot', 0.6), 260); } } }
       const wet = inWater(x, y) && z < 0.9 && Pl.sub !== 'air';
       if (wet) {
-        if (st.inT === 0) { splash(x, y); L.MS?.pop(Pl.driving ? 'THROUGH THE ICE' : 'FELL THROUGH THE ICE', '#bfe4ff'); if (Pl.driving && veh) { veh.v *= 0.2; veh.dead = true; } }
+        const sea = !!S.seaAt?.(x, y); if (st.inT === 0) { splash(x, y); L.MS?.pop(sea ? (Pl.driving ? 'INTO THE SEA' : 'INTO THE FREEZING SEA') : Pl.driving ? 'THROUGH THE ICE' : 'FELL THROUGH THE ICE', '#bfe4ff'); if (Pl.driving && veh) { veh.v *= 0.2; veh.dead = true; } }
         st.inT += dt; st.cold = Math.min(1, st.cold + dt / 2.5);
         if (!Pl.driving) { Pl.v *= Math.max(0, 1 - dt * 4); if (Pl.hv) { Pl.hv.x *= 0.85; Pl.hv.y *= 0.85; } if (Pl.mode === 'skate') Pl.bail?.('Through the ice'); Pl.obj && (Pl.obj.position.y -= Math.min(0.9, st.inT * 0.6)); }
-        if (st.cold >= 1) { st.inT = 0; if (Pl.driving && veh) window.__VEH.exit?.(); L.hp = 0; L.die('The river took you.', 'FROZE TO DEATH'); }
+        if (st.cold >= 1) { st.inT = 0; if (Pl.driving && veh) window.__VEH.exit?.(); L.hp = 0; L.die(sea ? 'The sea took you.' : 'The river took you.', 'FROZE TO DEATH'); }
       } else { st.inT = 0; st.cold = Math.max(0, st.cold - dt * 0.6); }
       frost.style.opacity = st.cold.toFixed(3);
     },

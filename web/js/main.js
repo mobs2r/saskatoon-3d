@@ -1,4 +1,5 @@
 import './seed.js';
+import './mgjob.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { EyeFX } from './eyefx.js';
@@ -51,6 +52,9 @@ import { buildVladBays } from './vladbays.js';
 import { initGore } from './gore.js';
 import { buildCripple } from './cripple.js';
 import { buildPlayerFx } from './playerfx.js';
+import { prepSouth, buildSouth } from './south.js';
+import { buildExpo } from './expo.js';
+import { prepRiverLanding, buildRiverLanding } from './riverlanding.js';
 
 const Q = new URLSearchParams(location.search);
 const SHOT = Q.get('shot'), STEP = Q.has('step'), FIXED = Q.has('fixed') || STEP, FPS = +(Q.get('fps') || 30);
@@ -83,6 +87,7 @@ async function main() {
   const [S, Hbuf] = await Promise.all([fetch('data/scene.json').then(r => r.json()), fetch('data/height.bin').then(r => r.arrayBuffer())]);
   S.buildings = S.buildings.filter(b => !TOM_REPLACES.has(b.id) && !TUNNEL_REPLACES.has(b.id));   // OSM footprints rebuilt as Vlad Norton's stores
   const meta = S.meta; const ground = new Ground(meta, new Float32Array(Hbuf));
+  try { prepSouth(S, ground); prepRiverLanding(S); } catch (e) { console.warn('prepSouth', e); }   // M4: synthetic land south of Ruth St down to the sea
   const T = {};
   for (const n of ['asphalt', 'asphalt_old', 'concrete', 'grass_dormant', 'dirt', 'snow', 'rock', 'leaves', 'water', 'ice', 'facades', 'roofs', 'copper', 'steel', 'bridge_concrete',
     'tree_elm', 'tree_ash', 'tree_poplar', 'tree_shrub', 'tree_spruce', 'bark', 'sawhorse', 'sign_closed', 'caution', 'jersey', 'fabric', 'board', 'planks', 'fence_wood', 'chainlink']) T[n] = tex('tex/' + n + '.png');
@@ -131,19 +136,19 @@ async function main() {
   const scene = new THREE.Scene();
   const SKY = buildSky(T); scene.add(SKY); window.__QA = { renderer, SKY, PSX, rtCtor: THREE.WebGLRenderTarget }; window.__scene = scene; window.__cam = camera; window.__camera = camera;
   scene.fog = new THREE.Fog(0xb4b8bc, 10, 125);   // built-in fog for the few unlit (MeshBasic) props/signs, synced to the PSX fog every frame
-  penthousePad(S, ground); const TUNH = carveTunnel(ground); const [fb0, fb1, fb2, fb3] = S.play.bounds; const terrain = ground.mesh(terrainMaterial(T, meta), [fb0 - 120, fb1 - 120, fb2 + 120, fb3 + 120]); scene.add(terrain);
+  penthousePad(S, ground); const TUNH = carveTunnel(ground); const [fb0, fb1, fb2, fb3] = S.play.bounds; const terrain = ground.mesh(terrainMaterial(T, meta), [fb0 - 120, fb1 - 120, fb2 + 120, Math.max(fb3 + 120, 1040)]); scene.add(terrain);
   TUNH.restore(); S.grind = S.grind.filter(([, pts]) => !pts.some(q => inTunnelZone(q[0], q[1], 0.3, false))); S.grind.push(...tunnelRails((x, y) => ground.at(x, y)), ...militaryRails(S));   // roads/props drape at grade; re-carved for physics after the world is built
   { // 11th St E tunnel: foot/cycle paths stop at the ramp walls (the ramp slab is the path) — split them around the corridor
     const out = []; for (const r of S.roads) { if (!['footway', 'path', 'cycleway', 'steps', 'pedestrian'].includes(r.k) || !r.pts.some(q => inTunnelZone(q[0], q[1], 0.5))) { out.push(r); continue; }
       let run = [], hr = []; const flush = () => { if (run.length >= 2) out.push({ ...r, pts: run, h: r.h ? hr : r.h }); run = []; hr = []; };
       r.pts.forEach((q, i) => { if (inTunnelZone(q[0], q[1], 0.5)) flush(); else { run.push(q); if (r.h) hr.push(r.h[i]); } }); flush(); }
     S.roads = out; }
-  // far prairie skirt beyond the data region (fogged)
-  const skirt = new THREE.Mesh(new THREE.RingGeometry(2600, 9000, 32, 1).rotateX(-Math.PI / 2).translate(-170, 26, 0), psxMaterial({ map: T.grass_dormant, tint: 0xb0a890 }));
+  // far skirt beyond the data region (fogged) — M4: below sea level, so the island is ringed by water at the horizon
+  const skirt = new THREE.Mesh(new THREE.RingGeometry(2600, 9000, 32, 1).rotateX(-Math.PI / 2).translate(-170, -3, 0), psxMaterial({ map: T.grass_dormant, tint: 0xb0a890 }));
   skirt.material.uniforms.uUvScale.value.set(400, 400); scene.add(skirt);
 
   const [xb0, yb0, xb1, yb1] = S.play.bounds;
-  const playBox = (x, y) => x > xb0 - 30 && x < xb1 + 30 && y > yb0 - 30 && y < yb1 + 30;
+  const playBox = (x, y) => (x > xb0 - 30 && x < xb1 + 30 && y > yb0 - 30 && y < yb1 + 30) || (S.play.extra || []).some(e => x > e[0] - 20 && x < e[2] + 20 && y > e[1] - 20 && y < e[3] + 20);
   const col = new Colliders(8);
   // no invisible walls (user): the outer play ring is replaced by the river (lethal ice), the quarantine fence and wreck pileups
   // (edges.js). The small inner rings are the freeway jersey runs, which are drawn.
@@ -231,6 +236,7 @@ async function main() {
     ground, col, surface: (x, y, zMax) => { const s = col.surfaceAt(x, y, zMax, ground), r = roadAt(x, y); return r !== null && r > s && r - s < 0.45 && (zMax === undefined || r <= zMax + 0.3) ? r : s; },   // stand on the drawn road strip, not the terrain under it
     paved(x, y) {
       if (PH && PH.paved(x, y)) return true;
+      if (window.__SOUTH?.paved(x, y)) return true;
       const [bx0, by0, pw, ph] = S.play.paved; const i = Math.floor(x - bx0), j = ph - 1 - Math.floor(y - by0);
       if (i >= 0 && j >= 0 && i < pw && j < ph && pavedImg.d[(j * pw + i) * 4] > 127) return true;
       const r = meta.region, gi = Math.floor((x - r[0]) / 2), gj = gmImg.h - 1 - Math.floor((y - r[1]) / 2);
@@ -400,6 +406,8 @@ async function main() {
       return (x > -500 && x < -420 && y > 270 && y < 330) || (x > -660 && x < -556 && y > 425 && y < 470) || inTunnelZone(x, y, 1) || !!tomAt(x, y, 30) || (x > -615 && x < -570 && y > 560 && y < 840); };
     const CL = buildClutter({ scene, S, ground, col, T, skip }); window.__CLUTTER = CL.counts; console.log('clutter', JSON.stringify(CL.counts));
   } catch (e) { console.warn('clutter', e); }
+  try { window.__SOUTH = buildSouth({ scene, S, ground, T, col, DAY }); } catch (e) { console.warn('south', e); }
+  try { const RL = buildRiverLanding({ scene, S, ground, T, col, DAY, player, MS }); window.__RL = RL; (window.__TICKS ||= []).push(() => RL.update()); } catch (e) { console.warn('riverlanding', e); }
   try { window.__MIL = buildMilitary({ scene, S, col, life: LIFE, makePerson, DAY, T }); } catch (e) { console.warn('military', e); }
   let INT = null; try { INT = new Interiors({ scene, ground, col, player }); } catch (e) { console.warn('interiors', e); }
   let VIC = null; try { VIC = buildVictoria({ scene, ground, col, life: LIFE, missions: MS, player }); window.__VIC = VIC; MS?.addDef(VIC.def); } catch (e) { console.warn('victoria', e); }
@@ -416,6 +424,7 @@ async function main() {
   try { const ST = buildStorm({ scene, camera }); window.__STORM = ST; (window.__TICKS ||= []).push(dt => ST.update(dt)); } catch (e) { console.warn('storm', e); }
   try { const VL = buildVlad({ INT, life: LIFE, GAS: GAS_SITES[0] }); window.__VLAD = VL; if (VL) (window.__TICKS ||= []).push(dt => VL.update(dt)); } catch (e) { console.warn('vlad', e); }
   let MQ = null; try { MQ = buildMarquee({ scene, ground, col, life: LIFE, missions: MS, player, INT, VIC }); window.__MQ = MQ; (window.__TICKS ||= []).push(dt => MQ.update(dt)); } catch (e) { console.warn('marquee', e); }
+  try { const EX = buildExpo({ scene, S, ground, T, col, DAY, INT, life: LIFE, MS, player, CLOWNS }); (window.__TICKS ||= []).push(dt => EX.update(dt)); } catch (e) { console.warn('expo', e); }
   window.__SETPIECES = { INT, VIC, MQ };
   let EYES = null; try { EYES = new EyeFX({ camera, rt }); EYES.lists = [() => MS?.zombies || [], () => LIFE?.zombies || []]; EYES.hordes = () => LIFE?.hordes || []; EYES.hordeEye = LIFE?.hordeGeo?.userData?.eye; EYES.resize(IW, IH); window.__EYES = EYES; } catch (e) { console.warn('eyes', e); }
   let EGG = null; try { EGG = new Easter({ scene, ground, player, missions: MS }); window.__EGG = EGG; } catch (e) { console.warn('easter', e); }
@@ -426,15 +435,15 @@ async function main() {
     for (const L of lamps) { hsh = (hsh * 16807) % 2147483647; const r = hsh / 2147483647; if (r < 0.18) continue; const fl = r > 0.93, ph = r * 100;
       DAY.addLight({ pos: V(L.x, L.y, L.z), col: SOD, r: 16, pri: 1.25, k: () => { const n = DAY.n || 0; if (n < 0.25) return 0; const f = fl ? (Math.sin(performance.now() / 1000 * 13 + ph) > -0.2 ? 1 : 0.1) : 1; return Math.min(1, (n - 0.25) * 2.5) * 0.85 * f; } }); }
     // the light pools: one merged additive decal mesh (a point light each would blow the 8-light budget)
-    const cv = document.createElement('canvas'); cv.width = cv.height = 64; { const x = cv.getContext('2d'), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,0.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64); }
-    const pos = [], uv = [], idx = []; const RP = 8.5; let hs2 = 1;
+    const cv = document.createElement('canvas'); cv.width = cv.height = 64; { const x = cv.getContext('2d'), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.45, 'rgba(255,255,255,0.72)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64); }   // M4: stronger pools
+    const pos = [], uv = [], idx = []; const RP = 9.5; let hs2 = 1;
     for (const L of lamps) { hs2 = (hs2 * 16807) % 2147483647; if (hs2 / 2147483647 < 0.18) continue; const n0 = pos.length / 3;
       for (const [dx, dy, u, v] of [[-RP, -RP, 0, 0], [RP, -RP, 1, 0], [RP, RP, 1, 1], [-RP, RP, 0, 1]]) { const x = L.x + dx, y = L.y + dy, g = ground.at(x, y), sz = world.surface ? world.surface(x, y, g + 1.5) : g; pos.push(x, Math.max(g, Number.isFinite(sz) ? sz : g) + 0.09, -y); uv.push(u, v); }
       idx.push(n0, n0 + 1, n0 + 2, n0, n0 + 2, n0 + 3); }
     const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); pg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); pg.setIndex(idx);
-    const pools = new THREE.Mesh(pg, new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), color: 0xff8a2a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -3 }));
+    const pools = new THREE.Mesh(pg, new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), color: 0xff9a36, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -3 }));
     pools.frustumCulled = false; pools.renderOrder = 2; pools.name = 'sodium-pools'; scene.add(pools);
-    (window.__TICKS ||= []).push(() => { const n = DAY.n || 0; if (lens) lens.visible = n > 0.3; pools.visible = n > 0.25; pools.material.opacity = Math.min(1, (n - 0.25) * 2.5) * 0.95; }); } catch (e) { console.warn('sodium', e); }
+    (window.__TICKS ||= []).push(() => { const n = DAY.n || 0; if (lens) lens.visible = n > 0.3; pools.visible = n > 0.25; pools.material.opacity = Math.min(1, (n - 0.25) * 2.5); }); } catch (e) { console.warn('sodium', e); }
   try { initGore(scene, ground); } catch (e) { console.warn('gore', e); }
   try { if (LIFE) { const CR = buildCripple({ player, life: LIFE }); (window.__TICKS ||= []).push(dt => CR.update(dt)); } } catch (e) { console.warn('cripple', e); }
   try { buildPlayerFx({ player, input, scene, cam: camera, camState: cam }); } catch (e) { console.warn('playerfx', e); }
@@ -548,6 +557,8 @@ function hud(p, ui, PH, input) {
 // shots of things built after setupShot runs (interiors): resolve pos/look on first use
 function lazyShot(f, ready) { let r = null; const g = () => r ??= (window.__INT && (!ready || ready()) ? f() : null), Z = new THREE.Vector3(); return { get pos() { return g()?.pos || Z; }, get look() { return g()?.look || Z; }, frames: 80 }; }
 function setupShot(name, player, cam, S, ground, PH) {
+  // M4 fix (errs.mjs): setupShot lives outside main()'s scope — DAY resolves lazily through window.__DAY
+  const DAY = new Proxy({}, { get: (t, k) => { const d = window.__DAY, v = d?.[k]; return typeof v === 'function' ? v.bind(d) : v; }, set: (t, k, v) => { if (window.__DAY) window.__DAY[k] = v; return true; } });
   if (!name) return null;
   const at = (x, y, dz = 0) => V(x, y, Math.max(0.05, ground.at(x, y)) + dz);
   const shots = {

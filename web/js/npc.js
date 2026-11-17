@@ -157,11 +157,21 @@ function aimPose(r, u) {
   rotModel(r, B.spine_03, [0, 1, 0], 0.25 * k); rotModel(r, B.neck_01, [0, 1, 0], -0.2 * k);
 }
 
+// dancing (Klaus Veen's club crowd + the DJ): three styles on a ~124 bpm groove; u.ph offsets each dancer
+function dancePose(r, u) {
+  const B = r.bones, t = performance.now() / 1000 * 6.5 + (u.ph || 0), s = Math.sin(t), c = Math.cos(t * 0.5), st = u.dstyle || 0;
+  if (st === 0) { rotModel(r, B.upperarm_l, [1, 0, 0], -2.5 - 0.35 * s); rotModel(r, B.upperarm_r, [1, 0, 0], -2.5 + 0.35 * s); rotModel(r, B.lowerarm_l, [1, 0, 0], -0.5); rotModel(r, B.lowerarm_r, [1, 0, 0], -0.5); }
+  else if (st === 1) { rotModel(r, B.upperarm_r, [1, 0, 0], -1.9 - 0.7 * Math.max(0, s)); rotModel(r, B.lowerarm_r, [1, 0, 0], -0.9); rotModel(r, B.upperarm_l, [0, 0, 1], 0.45); rotModel(r, B.lowerarm_l, [1, 0, 0], -1.2); }
+  else { rotModel(r, B.upperarm_l, [1, 0, 0], -1.0 - 0.6 * s); rotModel(r, B.upperarm_r, [1, 0, 0], -1.0 + 0.6 * s); rotModel(r, B.lowerarm_l, [1, 0, 0], -0.7); rotModel(r, B.lowerarm_r, [1, 0, 0], -0.7); }
+  rotModel(r, B.spine_01, [0, 0, 1], 0.12 * s); rotModel(r, B.spine_03, [0, 1, 0], 0.22 * c); rotModel(r, B.neck_01, [1, 0, 0], 0.28 * Math.abs(s));
+  rotModel(r, B.thigh_l, [1, 0, 0], -0.28 * Math.max(0, s)); rotModel(r, B.thigh_r, [1, 0, 0], -0.28 * Math.max(0, -s)); rotModel(r, B.calf_l, [1, 0, 0], 0.4 * Math.max(0, s)); rotModel(r, B.calf_r, [1, 0, 0], 0.4 * Math.max(0, -s));
+}
+
 // per frame: pick idle/walk from actual motion, LOD the mixer, zombie posture on top
 export function updateRigs(dt, cam) {
   const cx = cam.position.x, cz = cam.position.z;
   for (const g of rigs) {
-    if (!g.parent) { rigs.delete(g); continue; } if (!g.visible) continue;
+    if (!g.parent) { rigs.delete(g); continue; } if (!g.visible || (g.userData.pocket && !g.userData.pocket.visible)) continue;
     const r = g.userData.rig, u = g.userData, d = Math.hypot(g.position.x - cx, g.position.z - cz);
     const lp = r.last || g.position.clone(); const sp = Math.hypot(g.position.x - lp.x, g.position.z - lp.z) / Math.max(dt, 1e-3); r.last = (r.last || new THREE.Vector3()).copy(g.position);
     r.spd = (r.spd ?? 0) * 0.85 + sp * 0.15;
@@ -178,6 +188,7 @@ export function updateRigs(dt, cam) {
     if (r.kind === 'zombie' && !u.crawl) zombiePose(r, u.dead ? Math.max(0, 1 - (u.deadT || 0) * 3) : 1);
     else if (u.clown && !u.dead && !u.crawl) clownPose(r, u);
     if (u.crawl) crawlPose(r, u); else if (u.downed) downPose(r, u); else if (r.model.rotation.z) { r.model.rotation.z = 0; r.model.position.set(0, 0, 0); }
+    if (u.dance && !u.dead && !u.crawl) dancePose(r, u);
     if (u.gun && !u.dead && (u.aimT > 0 || u.downed)) aimPose(r, u);
     if (u.lostBones) applyLost(u);
     r.posed = true;
