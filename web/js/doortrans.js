@@ -8,7 +8,7 @@ import { bus } from './mix.js';
 const DUR = 2.6, SWAP = 2.25;
 export const DOOR_TYPES = ['glass', 'wood', 'steel', 'theatre', 'club', 'french'];
 export function buildDoorTrans() {
-  const scene = new THREE.Scene(); scene.background = new THREE.Color(0x000000);
+  const scene = new THREE.Scene(); scene.background = new THREE.Color(0x000000); scene.fog = new THREE.Fog(0x000000, 4.6, 13);   // M10b: only the room glimpse uses fog (aurora/stars are ShaderMaterials, door parts set fog:false below)
   const cam = new THREE.PerspectiveCamera(52, 16 / 9, 0.05, 400);
   // ---- stars ----
   { const N = 1800, pos = new Float32Array(N * 3), sz = new Float32Array(N), ph = new Float32Array(N); for (let i = 0; i < N; i++) { const u = Math.random() * 2 - 1, a = Math.random() * 6.283, r = 150, s = Math.sqrt(1 - u * u); pos.set([Math.cos(a) * s * r, Math.abs(u) * r * 0.9 - 20, Math.sin(a) * s * r], i * 3); sz[i] = Math.random() < 0.06 ? 3.2 : 1 + Math.random() * 1.4; ph[i] = Math.random() * 6.283; }
@@ -22,9 +22,9 @@ export function buildDoorTrans() {
     for (let i = 0; i < 4; i++) { const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { t: { value: 0 }, sd: { value: i * 1.7 } }, vertexShader: vs, fragmentShader: fs });
       const r = new THREE.Mesh(new THREE.PlaneGeometry(260, 34 + i * 6, 160, 1), m); r.position.set(-10 + i * 12, 22 + i * 7, -95 - i * 14); r.rotation.y = (i - 1.5) * 0.18; r.frustumCulled = false; scene.add(r); aur.push(m); } }
   // faint snowy ground glow under the door so it doesn't float in pure void
-  { const m = new THREE.Mesh(new THREE.CircleGeometry(5, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x1a2a2e, transparent: true, opacity: 0.55 })); m.position.y = -0.01; scene.add(m); }
+  { const m = new THREE.Mesh(new THREE.CircleGeometry(5, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x1a2a2e, transparent: true, opacity: 0.55, fog: false })); m.position.y = -0.01; scene.add(m); }
   // ---- door models ----
-  const B = (w, h, d, c, o = {}) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color: c, transparent: !!o.op, opacity: o.op ?? 1 })); return m; };
+  const B = (w, h, d, c, o = {}) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color: c, transparent: !!o.op, opacity: o.op ?? 1, fog: false })); return m; };
   const doorRig = new THREE.Group(); scene.add(doorRig); let hinge = null, glow = null;
   function buildDoor(type) {
     while (doorRig.children.length) doorRig.remove(doorRig.children[0]);
@@ -36,7 +36,7 @@ export function buildDoorTrans() {
     for (const sx of [-1, 1]) { const f = B(0.12, H + 0.12, 0.34, frameC); f.position.set(sx * (W / 2 + 0.06), (H + 0.12) / 2, 0); doorRig.add(f); }
     { const f = B(W + 0.24, 0.12, 0.34, frameC); f.position.set(0, H + 0.06, 0); doorRig.add(f); const th = B(W + 0.3, 0.04, 0.5, 0x3a3a3a); th.position.set(0, 0.02, 0.05); doorRig.add(th); }
     // light spilling out of the doorway (revealed as it opens)
-    glow = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshBasicMaterial({ color: type === 'club' ? 0xff3a6a : 0xffd8a0, transparent: true, opacity: 0.0 })); glow.position.set(0, H / 2, -0.12); doorRig.add(glow);
+    glow = new THREE.Mesh(new THREE.PlaneGeometry(W * 1.6, H * 1.3), new THREE.MeshBasicMaterial({ map: poolTex(), color: type === 'club' ? 0xff3a6a : 0xffd8a0, transparent: true, opacity: 0.0, depthWrite: false, blending: THREE.AdditiveBlending })); glow.position.set(0, H / 2, -0.35); doorRig.add(glow);
     // the leaf, hinged on the left edge
     hinge = new THREE.Group(); hinge.position.set(-W / 2, 0, 0); doorRig.add(hinge); const leaf = new THREE.Group(); leaf.position.set(W / 2, 0, 0); hinge.add(leaf);
     const add = (m, x, y, z = 0) => { m.position.set(x, y, z); leaf.add(m); return m; };
@@ -46,10 +46,35 @@ export function buildDoorTrans() {
       add(B(W - 0.2, H - 0.42, 0.012, 0xa8c4cc, { op: 0.35 }), 0, 0.32 + (H - 0.42) / 2); for (let k = 1; k < 5; k++) add(B(W - 0.2, 0.035, 0.04, c), 0, 0.32 + k * (H - 0.42) / 5); add(B(0.035, H - 0.42, 0.04, c), 0, 0.32 + (H - 0.42) / 2);
       add(B(0.14, 0.03, 0.05, 0xc8a040), W / 2 - 0.16, 1.0, 0.06); }
     else if (type === 'wood' || type === 'theatre') { const c = type === 'theatre' ? 0x7a2a1e : 0x8a5a34; add(B(W, H, 0.05, c), 0, H / 2); for (const [py, ph] of [[0.35, 0.5], [1.0, 0.6], [1.68, 0.5]]) for (const px of [-0.22, 0.22]) add(B(0.32, ph, 0.02, type === 'theatre' ? 0x6a2016 : 0x7a4e2c), px * W / 0.92, py + ph / 2 - 0.1, 0.035);
-      add(new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), new THREE.MeshBasicMaterial({ color: 0xc8a040 })), W / 2 - 0.1, 1.0, 0.06); if (type === 'wood') add(B(W * 0.7, 0.18, 0.02, 0xd8e0c8, { op: 0.5 }), 0, H - 0.2, 0.03); }
+      add(new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), new THREE.MeshBasicMaterial({ color: 0xc8a040, fog: false })), W / 2 - 0.1, 1.0, 0.06); if (type === 'wood') add(B(W * 0.7, 0.18, 0.02, 0xd8e0c8, { op: 0.5 }), 0, H - 0.2, 0.03); }
     else if (type === 'steel' || type === 'club') { const c = type === 'club' ? 0x16161a : 0x6a6e70; add(B(W, H, 0.05, c), 0, H / 2); add(B(W - 0.1, 0.25, 0.01, 0x8a8a8a), 0, 0.15, 0.03); add(B(W - 0.2, 0.05, 0.07, 0xc8c8c0), 0, 1.0, 0.06);
       for (let k = 0; k < 3; k++) add(B(0.04, 0.3 + k * 0.1, 0.005, 0x6a3a1a, { op: 0.5 }), -0.2 + k * 0.17, 0.5, 0.028); if (type === 'club') add(B(0.5, 0.08, 0.01, 0xff3a6a), 0, 1.7, 0.03); }
+    buildRoom(type, W, H);
     return { W, H };
+  }
+  // M10b: a dim room glimpse behind the doorway (was a flat peach glow plane that filled the frame as a beige wash at ~1.6 s).
+  // Kept within the wall chunk's footprint (±1.1 m, ≤2.5 m tall) so nothing pokes out into the starry void from the front.
+  const RP = { glass: [0xe8e4d8, 'check', 0xfff2d8], wood: [0xa8875a, 'plank', 0xffd8a0], theatre: [0x6a1414, 'carpet', 0xffc890], club: [0x1c1424, 'plain', 0xff3a6a], steel: [0x7a7a70, 'plain', 0xe8f0ff], french: [0xd8d0b8, 'plank', 0xffe2b0] };
+  const texC = {}; const ctex = (k, f) => { if (texC[k]) return texC[k]; const c = document.createElement('canvas'); c.width = c.height = 128; f(c.getContext('2d')); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.NearestFilter; t.colorSpace = THREE.SRGBColorSpace; return texC[k] = t; };
+  const floorTex = (kind) => ctex('f' + kind, (g) => { g.fillStyle = '#fff'; g.fillRect(0, 0, 128, 128);
+    if (kind === 'check') { g.fillStyle = '#2a2a2a'; for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) if ((x + y) & 1) g.fillRect(x * 32, y * 32, 32, 32); }
+    else if (kind === 'plank') { for (let i = 0; i < 8; i++) { { const v = 196 + (i * 37 % 44); g.fillStyle = `rgb(${v},${Math.round(v * 0.94)},${Math.round(v * 0.88)})`; } g.fillRect(i * 16, 0, 15, 128); g.fillStyle = '#9a9086'; g.fillRect(i * 16, (i * 41) % 128, 15, 1); } }
+    else if (kind === 'carpet') { g.fillStyle = '#c8b070'; for (let y = 0; y < 128; y += 16) for (let x = (y / 16 & 1) * 8; x < 128; x += 16) g.fillRect(x + 6, y + 6, 4, 4); }
+    else { g.fillStyle = '#d8d8d8'; for (let i = 0; i < 400; i++) g.fillRect((i * 97) % 128, (i * 61) % 128, 2, 2); } });
+  const poolTex = () => ctex('pool', (g) => { const r = g.createRadialGradient(64, 64, 2, 64, 64, 64); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.45, 'rgba(255,255,255,0.35)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 128, 128); });
+  const wallTex = () => ctex('wall', (g) => { const r = g.createLinearGradient(0, 0, 0, 128); r.addColorStop(0, '#606060'); r.addColorStop(0.35, '#ffffff'); r.addColorStop(0.8, '#c8c8c8'); r.addColorStop(1, '#505050'); g.fillStyle = r; g.fillRect(0, 0, 128, 128); g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(0, 118, 128, 10); });
+  function buildRoom(type, W, H) {
+    const [wc, fk, lc] = RP[type] || RP.wood, D = 6.2, RW = 2.2, RH = 2.5, z0 = -0.2, room = new THREE.Group(); doorRig.add(room);
+    const mat = (o) => new THREE.MeshBasicMaterial({ fog: true, ...o });
+    const fl = new THREE.Mesh(new THREE.PlaneGeometry(RW, D).rotateX(-Math.PI / 2), mat({ map: floorTex(fk).clone(), color: wc === 0xe8e4d8 ? 0xb8b4a8 : new THREE.Color(wc).multiplyScalar(0.55) })); fl.material.map.needsUpdate = true; fl.material.map.repeat.set(RW / 0.9, D / 0.9); fl.position.set(0, 0.005, z0 - D / 2); room.add(fl);
+    const ce = new THREE.Mesh(new THREE.PlaneGeometry(RW, D).rotateX(Math.PI / 2), mat({ color: new THREE.Color(wc).multiplyScalar(0.35) })); ce.position.set(0, RH, z0 - D / 2); room.add(ce);
+    for (const sx of [-1, 1]) { const w = new THREE.Mesh(new THREE.PlaneGeometry(D, RH).rotateY(-sx * Math.PI / 2), mat({ map: wallTex(), color: new THREE.Color(wc).multiplyScalar(0.8) })); w.position.set(sx * RW / 2, RH / 2, z0 - D / 2); room.add(w);
+      const bb = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.12, D), mat({ color: new THREE.Color(wc).multiplyScalar(0.3) })); bb.position.set(sx * (RW / 2 - 0.015), 0.06, z0 - D / 2); room.add(bb); }
+    const bw = new THREE.Mesh(new THREE.PlaneGeometry(RW, RH), mat({ map: wallTex(), color: wc })); bw.position.set(0, RH / 2, z0 - D); room.add(bw);
+    // a second doorway at the far end (dark), so the room reads as a hall, not a box
+    const dd = new THREE.Mesh(new THREE.PlaneGeometry(0.85, 2.0), mat({ color: 0x0a0806 })); dd.position.set(0.35, 1.0, z0 - D + 0.01); room.add(dd);
+    for (const zz of [z0 - 1.6, z0 - 4.4]) { const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.06, 0.34), new THREE.MeshBasicMaterial({ color: lc, fog: false })); lamp.position.set(0, RH - 0.04, zz); room.add(lamp);
+      const pool = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 2.0).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: poolTex(), color: lc, transparent: true, opacity: 0.32, depthWrite: false, blending: THREE.AdditiveBlending, fog: true })); pool.position.set(0, 0.012, zz); room.add(pool); }
   }
   // ---- audio ----
   let AC = null; const ac = () => { try { AC ??= new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === 'suspended') AC.resume?.(); return AC; } catch (e) { return null; } };
@@ -73,7 +98,7 @@ export function buildDoorTrans() {
       if (!st.active) return; st.t += Math.min(dt, 0.05); const t = st.t; cam.aspect = aspect || cam.aspect; cam.updateProjectionMatrix();
       scene.userData.stars.uniforms.t.value = t; for (const m of aur) m.uniforms.t.value = t + 10;
       const open = ease((t - 0.45) / 1.55) * 1.75; if (hinge) hinge.rotation.y = -open * (t < 0.42 && t > 0.33 ? 0.02 : 1);   // latch jolt then the slow swing
-      if (glow) glow.material.opacity = Math.min(0.9, open * 0.6);
+      if (glow) glow.material.opacity = Math.min(0.35, open * 0.25) * (1 - ease((t - 1.3) / 0.5));   // M10b: soft spill only while the leaf swings; gone before the camera reaches the doorway
       const push = ease((t - 0.85) / 1.5); cam.position.set(Math.sin(t * 0.7) * 0.06, 1.55 + Math.sin(t * 1.3) * 0.02, 4.4 - 1.1 * ease(t / 0.8) - 4.6 * push); cam.lookAt(0, 1.25 + 0.6 * ease((t - 1.6) / 1.0), -6);
       if (!st.swapped && t >= SWAP) { st.swapped = true; try { st.swap?.(); } catch (e) { console.warn('door swap', e); } }
       if (t >= DUR) { st.active = false; label.style.opacity = 0; try { st.done?.(); } catch (e) {} }
