@@ -146,7 +146,7 @@ export function buildPlayerFx({ player: P, input, scene, cam, camState }) {
         aim(B.upperarm_r, B.lowerarm_r, tmp.copy(grip).sub(sh).addScaledVector(D, 0.3).addScaledVector(R, 0.12), ka); const el = wp(B.lowerarm_r, new THREE.Vector3()); aim(B.lowerarm_r, B.hand_r, tmp.copy(grip).sub(el), ka); }
       else { aim(B.upperarm_r, B.lowerarm_r, aimDir, ka); aim(B.lowerarm_r, B.hand_r, aimDir, ka); }
     } else if (!melee && U.long) {   // low ready
-      aim(B.upperarm_r, B.lowerarm_r, tmp.copy(D).multiplyScalar(0.9).addScaledVector(R, 0.25).addScaledVector(F, -0.1), 0.8); aim(B.lowerarm_r, B.hand_r, tmp.copy(F).multiplyScalar(0.8).addScaledVector(L, 0.35).addScaledVector(D, 0.35), 0.8);
+      aim(B.upperarm_r, B.lowerarm_r, tmp.copy(D).multiplyScalar(0.75).addScaledVector(F, 0.3).addScaledVector(R, 0.12), 0.85); aim(B.lowerarm_r, B.hand_r, tmp.copy(F).multiplyScalar(0.65).addScaledVector(L, 0.6).addScaledVector(D, -0.15), 0.85);   // M10b: two-hand high/port ready across the chest (was hanging muzzle-down)
     } else if (melee) {   // stick: carried low; a click swings it through
       const st = now - swingT, s = st < 0.32 ? Math.sin(st / 0.32 * Math.PI) : 0, ph = st < 0.32 ? st / 0.32 : 1;
       if (s > 0) { aim(B.upperarm_r, B.lowerarm_r, tmp.copy(F).multiplyScalar(0.6 + ph * 0.4).addScaledVector(R, 0.6 - ph).addScaledVector(D, -0.4 + ph * 0.9), s); aim(B.lowerarm_r, B.hand_r, tmp.copy(F).addScaledVector(L, ph * 0.8 - 0.2), s); }
@@ -155,10 +155,10 @@ export function buildPlayerFx({ player: P, input, scene, cam, camState }) {
     P.obj.updateMatrixWorld(true); const hp = wp(B.hand_r, new THREE.Vector3()), lp = wp(B.lowerarm_r, new THREE.Vector3()); let gd;
     if (melee) { const st = now - swingT, ph = st < 0.32 ? st / 0.32 : 1; gd = st < 0.32 ? tmp.copy(F).multiplyScalar(0.3 + ph).addScaledVector(L, ph * 1.4 - 0.6).addScaledVector(D, 0.2 + ph * 0.5) : tmp.copy(F).multiplyScalar(0.45).addScaledVector(D, 0.9); }
     else if (ka > 0.01) gd = tmp.copy(hp).sub(lp).normalize().lerp(aimDir, ka);
-    else if (U.long) gd = tmp.copy(F).multiplyScalar(0.75).addScaledVector(D, 0.45).addScaledVector(L, 0.35);
+    else if (U.long) gd = tmp.copy(F).multiplyScalar(0.6).addScaledVector(L, 0.55).addScaledVector(D, -0.42);
     else gd = tmp.copy(hp).sub(lp).normalize().multiplyScalar(0.7).addScaledVector(F, 0.5);
-    if (reloading) gd.addScaledVector(L, 0.5).addScaledVector(D, 0.3);
-    gd.normalize(); cur.position.copy(hp); if (gripOn) cur.position.lerp(grip, ka); cur.position.addScaledVector(gd, -recoil * 0.05); cur.up.set(0, 1, 0); cur.lookAt(tmp2.copy(cur.position).add(gd));
+    if (reloading) gd.addScaledVector(L, 0.3).addScaledVector(D, -0.12);   // M10b: tilt in to load (was a muzzle-down hang)
+    gd.normalize(); cur.scale.setScalar(U.key === 'melee' ? 1.0 : 1.22); cur.position.copy(hp); /* M10b: guns read bigger at PS2 distance */ if (gripOn) cur.position.lerp(grip, ka); cur.position.addScaledVector(gd, -recoil * 0.05); cur.up.set(0, 1, 0); cur.lookAt(tmp2.copy(cur.position).add(gd));
     if (melee) cur.position.addScaledVector(gd, -0.45);
     // support hand: foregrip on long guns, cupping the pistol, working Frost's bolt, or at the mag while reloading
     if (!melee && (ka > 0.01 || U.long)) { cur.updateMatrixWorld(true); const T = new THREE.Vector3(0, 0.0, bolting ? -0.02 : reloading ? 0.05 : (U.long ? U.fg : -0.01)).applyMatrix4(cur.matrixWorld); if (bolting) T.addScaledVector(R, 0.06).y += 0.04;
