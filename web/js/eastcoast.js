@@ -87,17 +87,22 @@ export function buildEast({ scene, S, ground, T, col, DAY }) {
   const rock = mat({ map: T.concrete, tint: 0x8a8781 }), planks = mat({ map: T.planks, tint: 0xa89070 }), plankW = mat({ map: T.planks, tint: 0x7a6a58 }), wood = mat({ map: T.board, tint: 0x6a5038 });
   const steel = mat({ map: T.steel, tint: 0x8a9094 }), rust = mat({ map: T.steel, tint: 0x8a5a3a }), white = mat(0xe8e6e0), black = mat(0x1a1a1a), yellow = mat(0xd8a820), red = mat(0xb02a22), navy = mat(0x22304a), tire = mat(0x141414);
   const Y0 = -2140, Y1 = 1140, r = rng(2007);
-  // ---------- coast skin: re-draws the cut band (sand / rock / wet / grass) over the LiDAR + south terrain ----------
-  { const s = 2, X0 = 300, X1 = 620, W = (X1 - X0) / s + 1, Hh = (Y1 - Y0) / s + 1, pos = new Float32Array(W * Hh * 3), colA = new Float32Array(W * Hh * 3), uv = new Float32Array(W * Hh * 2), keep = new Uint8Array(W * Hh);
+  // ---------- coast skin: re-draws the cut band over the LiDAR + south terrain; per-triangle material (grass / rock / sand / wet / apron) ----------
+  { const s = 2, X0 = 300, X1 = 620, W = (X1 - X0) / s + 1, Hh = (Y1 - Y0) / s + 1, pos = new Float32Array(W * Hh * 3), colA = new Float32Array(W * Hh * 3), uv = new Float32Array(W * Hh * 2), keep = new Uint8Array(W * Hh), cls = new Uint8Array(W * Hh);
     for (let j = 0; j < Hh; j++) { const y = Y0 + j * s, cx = eastX(y), ty = eastType(y); for (let i = 0; i < W; i++) { const x = X0 + i * s, k = j * W + i, d = cx - x, h = ground.at(x, y), v = V(x, y, h);
       pos.set([v.x, v.y, v.z], k * 3); uv.set([x / 8, y / 8], k * 2);
       const sl = Math.abs(ground.at(x + 1.5, y) - ground.at(x - 1.5, y)) + Math.abs(ground.at(x, y + 1.5) - ground.at(x, y - 1.5));
-      let c = [0.62, 0.6, 0.52]; if (h < 0.6) c = [0.4, 0.38, 0.35]; else if (ty === 'beach' && d < 44) c = [0.95, 0.86, 0.66]; else if (sl > 3.0) c = [0.52, 0.5, 0.47]; else if (QP[ty] && d >= 0 && d < QP[ty][0] + 1) c = [0.7, 0.69, 0.66];
-      colA.set(c, k * 3); const p = eastProfile(x, y); keep[k] = p !== Infinity && (p < h + 0.05 || d < 50) ? 1 : 0; } }
-    const idx = []; for (let j = 0; j < Hh - 1; j++) for (let i = 0; i < W - 1; i++) { const a = j * W + i, b = a + 1, c = a + W, d = c + 1; if (keep[a] | keep[b] | keep[c] | keep[d]) idx.push(a, b, d, a, d, c); }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(colA, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
-    const gm = grass.clone(); gm.polygonOffset = true; gm.polygonOffsetFactor = -2; gm.polygonOffsetUnits = -6;
-    const m = new THREE.Mesh(g, gm); m.frustumCulled = false; m.name = 'east-coast-skin'; scene.add(m); }
+      let c = 0; if (h < 0.4) c = 3; else if (sl > 2.6) c = 1; else if (ty === 'beach' && d < 44) c = 2; else if (QP[ty] && d >= 0 && d < QP[ty][0] + 1) c = 4;
+      cls[k] = c; colA.set([1, 1, 1], k * 3);
+      const p = eastProfile(x, y); keep[k] = p !== Infinity && (p < h + 0.05 || d < 50) ? 1 : 0; } }
+    const idxs = [[], [], [], [], []], PRI = [0, 4, 2, 3, 1];   // precedence when a triangle mixes classes: rock > wet > sand > apron > grass
+    for (let j = 0; j < Hh - 1; j++) for (let i = 0; i < W - 1; i++) { const a = j * W + i, b = a + 1, c = a + W, d = c + 1; if (!(keep[a] | keep[b] | keep[c] | keep[d])) continue;
+      for (const tri of [[a, b, d], [a, d, c]]) { let best = 0; for (const q of tri) if (PRI[cls[q]] > PRI[best]) best = cls[q]; { const L = idxs[best]; L.push(tri[0], tri[1], tri[2]); } } }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(colA, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    const all = []; idxs.forEach((L, m) => { g.addGroup(all.length, L.length, m); for (const v of L) all.push(v); }); g.setIndex(all); g.computeVertexNormals();
+    const mats = [mat({ map: T.grass_dormant, vertexColors: true }), mat({ map: T.concrete, tint: 0x8a8580, vertexColors: true }), mat({ map: T.dirt, tint: 0xd8c8a0, vertexColors: true }), mat({ map: T.concrete, tint: 0x4e4b47, vertexColors: true }), mat({ map: T.concrete, tint: 0xa8a49c, vertexColors: true })];
+    for (const m of mats) { m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -6; }
+    const m = new THREE.Mesh(g, mats); m.frustumCulled = false; m.name = 'east-coast-skin'; scene.add(m); }
   // ---------- quays: walls, copes (grindable), aprons, bollards + tyre fenders ----------
   const QUAYS = []; { let run = null; for (let y = Y0; y <= Y1; y += 2) { const t = eastType(y), q = QP[t] && eastAt(y).w[t] > 0.98; if (q) { if (!run || run.t !== t) QUAYS.push(run = { t, pts: [] }); run.pts.push([eastX(y), y]); } else run = null; } }
   for (const q of QUAYS) { const a = q.pts[0], b = q.pts[q.pts.length - 1]; if (b[1] - a[1] < 6) continue; const x = a[0], ap = QP[q.t][0];
