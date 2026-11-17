@@ -43,3 +43,27 @@ export function underClear(S, ground) {
         for (let o = -hw; o <= hw; o += 1) { const x = cx - uy * o, y = cy + ux * o, ii = Math.round((x - G.x0) / st), jj = Math.round((y - G.y0) / st); if (ii < 0 || jj < 0 || ii >= gw || jj >= gh) continue; const k = jj * gw + ii; if (H[k] > z) { H[k] = z; UNDERCLEAR.pokes++; } } } } }
   window.__UNDERCLEAR = UNDERCLEAR; return UNDERCLEAR;
 }
+// M10 visual pass (user t372-375u): single/double-cell LiDAR spikes read as grass/rock PYRAMIDS at eye level (River Landing, under
+// several decks). Any 2 m cell standing > 1.6 m above every one of its 8 neighbours (or a 2-cell ridge > 2.2 m over its ring) drops to
+// the neighbours' mean. Real slopes/bluffs never trigger it (they always have a neighbour within 1.6 m).
+export function despike(ground) {
+  const H = ground.H, W = ground.w, Hn = H.length / W | 0; let n = 0;
+  for (let pass = 0; pass < 2; pass++) for (let j = 2; j < Hn - 2; j++) for (let i = 2; i < W - 2; i++) { const k = j * W + i, h = H[k]; let mx = -1e9, s = 0;
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { if (!di && !dj) continue; const v = H[k + dj * W + di]; if (v > mx) mx = v; s += v; }
+    if (h > mx + 1.6) { H[k] = s / 8; n++; continue; }
+    // 2-cell ridge: compare with the 5×5 ring
+    if (pass === 1) { let rm = -1e9, rs = 0, c = 0; for (let dj = -2; dj <= 2; dj++) for (let di = -2; di <= 2; di++) { if (Math.abs(di) < 2 && Math.abs(dj) < 2) continue; const v = H[k + dj * W + di]; if (v > rm) rm = v; rs += v; c++; }
+      if (h > rm + 2.2) { H[k] = rs / c; n++; } } }
+  console.log('despike: cells', n); return n;
+}
+// M10: River Landing riverside walk deck stands on the bank edge; the 2 m DTM made the bank a stair-stepped rock cliff ('pyramids').
+// Real promenade: a vertical concrete river wall straight down from the walk into the water. Cut the bank on the river side of the
+// deck to below water (≤ 14 m out) — world.js draws the wall (S.__rlWall: per-segment river side).
+export function riverWall(S, ground) {
+  const b = S.bridges.find(q => q.n === 'River Landing'); if (!b) return; const H = ground.H, st = ground.step, W = ground.w, pts = b.pts, sides = [];
+  const at = (x, y) => ground.at(x, y);
+  for (let i = 0; i < pts.length - 1; i++) { const a = pts[i], c = pts[i + 1], dx = c[0] - a[0], dy = c[1] - a[1], L = Math.hypot(dx, dy) || 1, nx = -dy / L, ny = dx / L, mx = (a[0] + c[0]) / 2, my = (a[1] + c[1]) / 2;
+    const s = at(mx + nx * 12, my + ny * 12) < at(mx - nx * 12, my - ny * 12) ? 1 : -1; sides.push(s);
+    for (let t = -1; t <= L + 1; t += st / 2) for (let o = b.w / 2 + 0.9; o <= b.w / 2 + 14; o += st / 2) { const x = a[0] + dx / L * t + nx * s * o, y = a[1] + dy / L * t + ny * s * o, i2 = Math.round((x - ground.x0) / st), j2 = Math.round((y - ground.y0) / st), k = j2 * W + i2; if (k >= 0 && k < H.length) H[k] = Math.min(H[k], -1.2); } }
+  S.__rlWall = sides;
+}

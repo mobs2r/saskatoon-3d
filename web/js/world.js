@@ -323,6 +323,20 @@ function indexRoadsUnder(S) { _ru = new Map(); for (const r of S.roads) { if (r.
 export const TRAFFIC_PADZ = 0.38;   // Traffic Bridge sheared centre pier pad top (river surface 0.02)
 export function buildBridges(S, ground, T, colliders, walkable) {
   const conc = new Geo(), steel = new Geo(), asph = new Geo(), ASPH = T.asphalt, led = new Geo(false, true), lampHeads = new Geo(false, true);
+  // M10 overpass kit (user t375u): deck slab on precast girders (dark soffit), concrete barrier parapets with a coping, hammerhead
+  // piers on footings, abutment walls + slope paving. soff = shadowed underside concrete, kit = lit barrier/abutment concrete.
+  const soff = new Geo(), kit = new Geo(), pave = new Geo();
+  // prism along a deck segment a→c between lateral offsets o0..o1 and heights dz0 (top) .. dz1 (bottom) relative to the deck line
+  const prism = (geo, a, c, o0, o1, dz0, dz1, ends = true) => { const dx = c.x - a.x, dy = c.y - a.y, L = Math.hypot(dx, dy) || 1, nx = -dy / L, ny = dx / L;
+    const P = (e, o, dz) => V(e.x + nx * o, e.y + ny * o, e.z + dz), u = L / 2, hh = Math.abs(dz0 - dz1) / 2, ww = Math.abs(o1 - o0) / 2;
+    geo.quad(P(a, o0, dz0), P(c, o0, dz0), P(c, o1, dz0), P(a, o1, dz0), [0, 0, u, 0, u, ww, 0, ww]);
+    geo.quad(P(a, o1, dz1), P(c, o1, dz1), P(c, o0, dz1), P(a, o0, dz1), [0, 0, u, 0, u, ww, 0, ww]);
+    geo.quad(P(a, o0, dz1), P(c, o0, dz1), P(c, o0, dz0), P(a, o0, dz0), [0, 0, u, 0, u, hh, 0, hh]);
+    geo.quad(P(c, o1, dz1), P(a, o1, dz1), P(a, o1, dz0), P(c, o1, dz0), [0, 0, u, 0, u, hh, 0, hh]);
+    if (ends) { geo.quad(P(a, o1, dz1), P(a, o0, dz1), P(a, o0, dz0), P(a, o1, dz0), [0, 0, ww, 0, ww, hh, 0, hh]); geo.quad(P(c, o0, dz1), P(c, o1, dz1), P(c, o1, dz0), P(c, o0, dz0), [0, 0, ww, 0, ww, hh, 0, hh]); } };
+  // round column (n-gon) from (x,y,z0) to z1
+  const column = (geo, x, y, z0, z1, r, n = 10) => { for (let k = 0; k < n; k++) { const a0 = k / n * Math.PI * 2, a1 = (k + 1) / n * Math.PI * 2, u0 = k / n * 2 * Math.PI * r / 2, u1 = (k + 1) / n * 2 * Math.PI * r / 2, h = (z1 - z0) / 2;
+    geo.quad(V(x + Math.cos(a0) * r, y + Math.sin(a0) * r, z0), V(x + Math.cos(a1) * r, y + Math.sin(a1) * r, z0), V(x + Math.cos(a1) * r, y + Math.sin(a1) * r, z1), V(x + Math.cos(a0) * r, y + Math.sin(a0) * r, z1), [u0, 0, u1, 0, u1, h, u0, h]); } };
   const Pts = b => b.pts.map(p => ({ x: p[0], y: p[1], z: p[2] }));
   indexRoadsUnder(S); window.__PIERMOVED = PIERMOVED;
   for (const b of S.bridges) {
@@ -374,10 +388,22 @@ export function buildBridges(S, ground, T, colliders, walkable) {
       const al = V(a.x + nx, a.y + ny, a.z), ar = V(a.x - nx, a.y - ny, a.z), cl = V(c.x + nx, c.y + ny, c.z), cr = V(c.x - nx, c.y - ny, c.z);
       asph.quad(ar, cr, cl, al, [w / 4, 0, w / 4, L / 4, 0, L / 4, 0, 0]);
       const dn = v => v.clone().add(new THREE.Vector3(0, -thick, 0));
-      conc.quad(dn(al), dn(cl), dn(cr), dn(ar), [0, 0, 1, 0, 1, 1, 0, 1]);
-      conc.quad(dn(ar), dn(cr), cr, ar, [0, 0, L / 3, 0, L / 3, thick / 3, 0, thick / 3]);
-      conc.quad(dn(cl), dn(al), al, cl, [0, 0, L / 3, 0, L / 3, thick / 3, 0, thick / 3]);
-      if (!truss && b.n !== 'Broadway Bridge') { // parapet walls (Broadway Bridge: open balustrade on the outer edges only, bwnorth.js)
+      if (truss) { conc.quad(dn(al), dn(cl), dn(cr), dn(ar), [0, 0, 1, 0, 1, 1, 0, 1]);
+        conc.quad(dn(ar), dn(cr), cr, ar, [0, 0, L / 3, 0, L / 3, thick / 3, 0, thick / 3]);
+        conc.quad(dn(cl), dn(al), al, cl, [0, 0, L / 3, 0, L / 3, thick / 3, 0, thick / 3]); }
+      else {   // M10 kit: slab (0.3) + overhang lip, girders below it, barrier parapets with coping
+        const foot = b.k === 'foot', ts = foot ? 0.25 : 0.32, gd = Math.max(0.3, thick - ts), ng = foot ? 2 : Math.max(3, Math.round(w / 2.4)), hw = w / 2;
+        prism(kit, a, c, -hw - 0.15, hw + 0.15, -0.02, -ts, false);                                   // slab with a small overhang lip
+        for (let k = 0; k < ng; k++) { const o = -hw + 0.9 + (w - 1.8) * (ng === 1 ? 0.5 : k / (ng - 1));
+          prism(soff, a, c, o - 0.14, o + 0.14, -ts, -ts - gd, false);                                // girder web
+          prism(soff, a, c, o - 0.38, o + 0.38, -ts - gd + 0.2, -ts - gd, false);                     // bottom flange
+          prism(soff, a, c, o - 0.3, o + 0.3, -ts, -ts - 0.12, false); }                              // top flange
+        if (b.n === 'River Landing' && S.__rlWall) { const sg = S.__rlWall[i] ?? 1, o0 = sg > 0 ? hw + 0.15 : -hw - 0.75, o1 = sg > 0 ? hw + 0.75 : -hw - 0.15;
+          prism(kit, a, c, o0, o1, 0.0, -(Math.max(a.z, c.z) + 1.6), true); }   // river wall: walk edge straight down into the water
+        if (b.n !== 'Broadway Bridge') for (const sg of [-1, 1]) { const o0 = sg < 0 ? -hw - 0.15 : hw - 0.2, o1 = sg < 0 ? -hw + 0.2 : hw + 0.15;
+          prism(kit, a, c, o0, o1, 0.86, -0.02, false); prism(kit, a, c, o0 - 0.04, o1 + 0.04, 0.94, 0.86, false); }   // barrier + coping
+      }
+      if (truss && b.n !== 'Broadway Bridge') { // parapet walls (Broadway Bridge: open balustrade on the outer edges only, bwnorth.js)
         const up = v => v.clone().add(new THREE.Vector3(0, 0.85, 0));
         conc.quad(ar, cr, up(cr), up(ar), [0, 0, L / 3, 0, L / 3, .3, 0, .3]); conc.quad(cl, al, up(al), up(cl), [0, 0, L / 3, 0, L / 3, .3, 0, .3]);
         conc.quad(up(cr), cr, ar, up(ar), [0, 0, 0, 0, 0, 0, 0, 0]); conc.quad(up(al), al, cl, up(cl), [0, 0, 0, 0, 0, 0, 0, 0]);
@@ -389,7 +415,10 @@ export function buildBridges(S, ground, T, colliders, walkable) {
     }
     // piers
     const ang0 = i => Math.atan2(pts[Math.min(i + 1, pts.length - 1)].y - pts[Math.max(i - 1, 0)].y, pts[Math.min(i + 1, pts.length - 1)].x - pts[Math.max(i - 1, 0)].x);
+    const roadPiers = (S.__roadPiers ||= S.bridges.filter(q => q.k !== 'foot').flatMap(q => q.piers || []));
     for (let [px, py, gz, dz, ang] of b.piers) {
+      // M10: a sidewalk/footway deck hung beside a road bridge shares that bridge's piers (no forest of extra columns)
+      if (b.k === 'foot' && roadPiers.some(q => Math.hypot(q[0] - px, q[1] - py) < 16)) continue;
       // bridge sweep: a pier column standing in a carriageway / footway under the deck slides along the deck to the nearest clear
       // spot (≤ 12 m; the deck spans the gap). Deck height + grade are re-read at the new spot.
       if (!truss && dz - gz > 2) { const a = ang * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), cols = w > 9 ? [-1, 1].map(sg => [-sa * sg * w * 0.28, ca * sg * w * 0.28, 1.0]) : [[0, 0, 0.9]];
@@ -407,19 +436,26 @@ export function buildBridges(S, ground, T, colliders, walkable) {
       if (truss) {
         conc.box(px, bot + hgt / 2, -py, 3.2, hgt, w + 4, a, undefined, 1 / 3);
         colliders?.addBox(px, py, 3.2, w + 4, a);
-      } else if (w > 9) {
-        for (const s of [-1, 1]) {
-          const ox = -Math.sin(a) * s * w * 0.28, oy = Math.cos(a) * s * w * 0.28;
-          conc.box(px + ox, bot + hgt / 2, -(py + oy), 1.4, hgt, 1.8, a, undefined, 1 / 3);
-          colliders?.addBox(px + ox, py + oy, 1.4, 1.8, a);
-        }
-        conc.box(px, topz - 0.6, -py, 1.8, 1.2, w * 0.95, a, undefined, 1 / 3);
-      } else { conc.box(px, bot + hgt / 2, -py, 1.2, hgt, w * 0.7, a, undefined, 1 / 3); colliders?.addBox(px, py, 1.2, w * 0.7, a); }
+      } else {   // M10: bent/hammerhead pier — round columns on footings at grade, a cap beam under the girders
+        const foot = b.k === 'foot', capH = foot ? 0.6 : 1.1, capT = topz - (foot ? 0 : 0) , ncol = w > 13 ? 3 : w > 7 ? 2 : 1, r = foot ? 0.35 : Math.min(0.65, 0.4 + w * 0.015);
+        kit.box(px, capT - capH / 2, -py, foot ? 0.9 : 1.5, capH, w * (ncol === 1 ? 0.75 : 0.92), a, undefined, 0.5);
+        for (let k = 0; k < ncol; k++) { const o = ncol === 1 ? 0 : (-0.5 + k / (ncol - 1)) * w * 0.62, ox = -Math.sin(a) * o, oy = Math.cos(a) * o, g = ground.at(px + ox, py + oy);
+          column(kit, px + ox, py + oy, g - 0.3, capT - capH + 0.05, r); kit.box(px + ox, g + 0.06, -(py + oy), r * 3.2, 0.5, r * 3.2, a, undefined, 0.5);   // column + footing (12 cm proud)
+          colliders?.addCircle(px + ox, py + oy, r + 0.05, { zTop: capT, kind: 'pole' }); }
+      }
     }
     // abutments at chain ends (fill down to ground)
     for (const e of [0, pts.length - 1]) {
       const p = pts[e], g0 = ground.at(p.x, p.y); if (p.z - g0 < 0.6) continue; const a = ang0(e);
-      conc.box(p.x, (g0 - 1 + p.z - thick) / 2, -p.y, 5, p.z - thick - g0 + 1, w + 0.6, a, undefined, 1 / 3);
+      if (truss) { conc.box(p.x, (g0 - 1 + p.z - thick) / 2, -p.y, 5, p.z - thick - g0 + 1, w + 0.6, a, undefined, 1 / 3); continue; }
+      // M10: vertical abutment wall (seat under the girders) + 2:1 concrete slope paving falling away from the deck end
+      const ca = Math.cos(a), sa = Math.sin(a), out = e === 0 ? 1 : -1;   // +1: toward the span
+      kit.box(p.x, (g0 - 1 + p.z - thick) / 2, -p.y, 1.2, p.z - thick - g0 + 1, w + 1.0, a, undefined, 0.5);
+      const H = p.z - thick - g0, run = Math.min(10, Math.max(1.5, H * 2)), wx = -sa * (w / 2 + 0.5), wy = ca * (w / 2 + 0.5);
+      if (H > 0.8) { const A0 = { x: p.x + ca * out * 0.6, y: p.y + sa * out * 0.6 }, A1 = { x: p.x + ca * out * (0.6 + run), y: p.y + sa * out * (0.6 + run) };
+        const q = (P, s, z) => V(P.x + wx * s, P.y + wy * s, z), gA1 = ground.at(A1.x, A1.y);
+        pave.quad(q(A0, -1, p.z - thick - 0.05), q(A0, 1, p.z - thick - 0.05), q(A1, 1, gA1 + 0.05), q(A1, -1, gA1 + 0.05), [0, 0, w / 2, 0, w / 2, run / 2, 0, run / 2]);
+        for (const s of [-1, 1]) kit.box(p.x + wx * s * 1.02 + ca * out * (run / 2), (p.z - thick + g0) / 2 - 0.3, -(p.y + wy * s * 1.02 + sa * out * (run / 2)), run + 1.2, H + 0.6, 0.4, a, undefined, 0.5); }   // wing walls
     }
     // 1907 Traffic Bridge: 4 camelback through-truss spans (Parker-style), steel
     if (truss) {
@@ -467,6 +503,7 @@ export function buildBridges(S, ground, T, colliders, walkable) {
   const grp = new THREE.Group();
   const add = (geo, map, tint, snow) => { const g = geo.build(); if (!g) return; const m = new THREE.Mesh(g, psxMaterial({ map, tint, snow })); m.frustumCulled = false; grp.add(m); };
   add(conc, T.bridge_concrete); add(steel, T.steel, 0x8e9a94, 0.3); add(asph, T.asphalt);
+  for (const [geo, tint] of [[kit, 0xd0ccc4], [soff, 0x7a7670], [pave, 0xb0aca2]]) { const g = geo.build(); if (!g) continue; const m = new THREE.Mesh(g, psxMaterial({ map: T.bridge_concrete, tint, side: THREE.DoubleSide })); m.frustumCulled = false; grp.add(m); }
   const lg = led.build(); if (lg) { const m = new THREE.Mesh(lg, ledMaterial()); m.frustumCulled = false; m.renderOrder = 2; grp.add(m); }
   const hg = lampHeads.build(); if (hg) { const m = new THREE.Mesh(hg, glowMaterial()); m.frustumCulled = false; grp.add(m); }
   return grp;
@@ -630,7 +667,7 @@ export function buildSky(T) {
       void main(){ vec3 d = normalize(vD); float u = atan(d.z, d.x) / 6.2831853 + 0.5; float v = asin(clamp(d.y,-1.0,1.0)) / 3.14159265 + 0.5;
         vec3 c = texture2D(map, vec2(u, max(v, 0.5))).rgb; c = mix(vec3(0.66,0.69,0.72), c, smoothstep(0.5, 0.62, v));
         float sd = max(dot(d, uSunD), 0.0);
-        c += vec3(1.0, 0.95, 0.82) * (pow(sd, 900.0) * 0.6 + pow(sd, 40.0) * 0.12) * smoothstep(-0.05, 0.03, uSunD.y);   // sun through thin cloud
+        c += vec3(1.0, 0.95, 0.82) * (pow(sd, 2400.0) * 0.32 + pow(sd, 90.0) * 0.05) * smoothstep(-0.05, 0.03, uSunD.y);   // sun through thin cloud
         vec2 hz = normalize(d.xz + 1e-4), sz = normalize(uSunD.xz + 1e-4);
         c = mix(c, vec3(0.92, 0.55, 0.38), uDusk * exp(-max(d.y, 0.0) * 7.0) * (0.25 + 0.75 * max(dot(hz, sz), 0.0)) * 0.7);   // dusk/dawn glow toward the sun
         if (uNight > 0.001) {

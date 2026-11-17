@@ -54,7 +54,7 @@ import { MIX, BUSES } from './mix.js';
 import { Easter } from './easter.js';
 import { makeCapture } from './replay.js';
 import { buildPenthouse, penthousePad, PENTHOUSE_ID } from './penthouse.js';
-import { underClear } from './underclear.js';
+import { underClear, despike, riverWall } from './underclear.js';
 import { buildSwordsman } from './swordsman.js';
 import { MELEE, meleeOf } from './items.js';
 import { garagePersist } from './phgarage.js';
@@ -142,8 +142,8 @@ async function main() {
         c.r = mix(c.r, texture2D(t, vUv + ca).r, 0.7); c.b = mix(c.b, texture2D(t, vUv - ca).b, 0.7);
         // soft bloom from bright areas (13-tap)
         vec3 bl = vec3(0.0); float wsum = 0.0;
-        for (int i = -2; i <= 2; i++) for (int j = -2; j <= 2; j++) { if (abs(float(i)) + abs(float(j)) > 3.0) continue; vec2 o = vec2(float(i), float(j)) * px * 2.5; vec3 s = texture2D(t, vUv + o).rgb; float w = 1.0 / (1.0 + float(i*i + j*j)); bl += max(s - 0.62, 0.0) * w; wsum += w; }
-        c += bl / wsum * 1.6;
+        for (int i = -2; i <= 2; i++) for (int j = -2; j <= 2; j++) { if (abs(float(i)) + abs(float(j)) > 3.0) continue; vec2 o = vec2(float(i), float(j)) * px * 2.5; vec3 s = texture2D(t, vUv + o).rgb; float w = 1.0 / (1.0 + float(i*i + j*j)); bl += max(s - 0.78, 0.0) * w; wsum += w; }
+        c += bl / wsum * 0.9;   // M10: toned down (sun read as a blown-out halo)
         // warm digicam grade: yellow cast, lifted blacks, gentle contrast roll-off on highlights
         float l = dot(c, vec3(0.299, 0.587, 0.114));
         c = mix(vec3(l), c, 0.88);                         // slightly desaturated
@@ -159,7 +159,7 @@ async function main() {
   const scene = new THREE.Scene();
   const SKY = buildSky(T); scene.add(SKY); const DEV = /[?&](dev|step)(&|=|$)/.test(location.search) || /^(localhost|127\.0\.0\.1)$/.test(location.hostname); window.__DEV = DEV; if (DEV) window.__QA = { renderer, SKY, PSX, rtCtor: THREE.WebGLRenderTarget };   // M8d: QA hooks only behind the dev flag (?dev / ?step / localhost) window.__scene = scene; window.__cam = camera; window.__camera = camera;
   scene.fog = new THREE.Fog(0xb4b8bc, 10, 125);   // built-in fog for the few unlit (MeshBasic) props/signs, synced to the PSX fog every frame
-  penthousePad(S, ground); try { underClear(S, ground); } catch (e) { console.warn('underclear', e); } const TUNH = carveTunnel(ground); const [fb0, fb1, fb2, fb3] = S.play.bounds; const terrain = EASTD ? ground.mesh(terrainMaterial(T, meta), EAST_FINE, true) : ground.mesh(terrainMaterial(T, meta), [fb0 - 120, fb1 - 120, Math.min(fb2 + 120, S.play.fineMaxX ?? 1e9), Math.max(fb3 + 120, 1040)]); scene.add(terrain);
+  penthousePad(S, ground); try { despike(ground); riverWall(S, ground); } catch (e) { console.warn('despike', e); } try { underClear(S, ground); } catch (e) { console.warn('underclear', e); } const TUNH = carveTunnel(ground); const [fb0, fb1, fb2, fb3] = S.play.bounds; const terrain = EASTD ? ground.mesh(terrainMaterial(T, meta), EAST_FINE, true) : ground.mesh(terrainMaterial(T, meta), [fb0 - 120, fb1 - 120, Math.min(fb2 + 120, S.play.fineMaxX ?? 1e9), Math.max(fb3 + 120, 1040)]); scene.add(terrain);
   TUNH.restore(); S.grind = S.grind.filter(([, pts]) => !pts.some(q => inTunnelZone(q[0], q[1], 0.3, false))); S.grind.push(...tunnelRails((x, y) => ground.at(x, y)), ...militaryRails(S));   // roads/props drape at grade; re-carved for physics after the world is built
   { // 11th St E tunnel: foot/cycle paths stop at the ramp walls (the ramp slab is the path) — split them around the corridor
     const out = []; for (const r of S.roads) { if (!['footway', 'path', 'cycleway', 'steps', 'pedestrian'].includes(r.k) || !r.pts.some(q => inTunnelZone(q[0], q[1], 0.5))) { out.push(r); continue; }

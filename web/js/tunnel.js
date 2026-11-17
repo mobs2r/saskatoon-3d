@@ -127,7 +127,9 @@ export function buildTunnel({ scene, ground, col, saved, T: TX, DAY, terrainMat 
   const gOrig = (x, y) => { const st = ground.step, i = Math.round((x - ground.x0) / st), j = Math.round((y - ground.y0) / st), k = j * ground.w + i; return saved.has(k) ? saved.get(k) : ground.at(x, y); };
   const gAt = (x, y) => ground.at(x, y);
   const M = (c, map) => psxMaterial(map ? { map, tint: c } : { tint: c });
-  const conc = M(0xa8a49c, TX?.concrete), concD = M(0x77736c, TX?.concrete), floorM = M(0x8e8a82, TX?.concrete), rail = M(0x8a9096, TX?.steel), pil = M(0x4e4036, TX?.concrete), inner = M(0x8c887f, TX?.concrete), innerF = M(0x6a665f, TX?.concrete), cap = M(0xc4c0b8, TX?.concrete), block = M(0xffffff, blockTex());
+  // M10 visual pass: real weathered cast-in-place concrete (form-panel joints, tie holes, drip streaks; 1 tile = 2 m) everywhere in the corridor
+  const TC = new THREE.TextureLoader().load('tex/tunnel_concrete.png'); TC.wrapS = TC.wrapT = THREE.RepeatWrapping; TC.colorSpace = THREE.SRGBColorSpace; TC.anisotropy = 4; TX = Object.assign({}, TX, { concrete: TC });
+  const conc = M(0xd8d4cc, TX?.concrete), concD = M(0x9a968e, TX?.concrete), floorM = M(0xa8a49a, TX?.concrete), rail = M(0x8a9096, TX?.steel), pil = M(0x4e4036, TX?.concrete), inner = M(0xc8c4ba, TX?.concrete), innerF = M(0x9a958a, TX?.concrete), cap = M(0xe0dcd2, TX?.concrete), block = M(0xffffff, blockTex());
   const panelM = [0, 1, 2].map(k => psxMaterial({ map: panelTex(k), frost: true })); let pk = 0;
   const panel = (sx, sy, sz, x, y, z, ry = 0) => { const b = new THREE.Mesh(new THREE.BoxGeometry(sx, sz, sy), panelM[(pk++ * 7 + 3) % 3]); b.position.copy(V(x, y, z)); b.rotation.y = ry; grp.add(b); return b; };
   const box = (sx, sy, sz, m, x, y, z, ry = 0) => { const b = new THREE.Mesh(uvBox(sx, sy, sz, 2), m); b.position.copy(V(x, y, z)); b.rotation.y = ry; grp.add(b); return b; };
@@ -151,9 +153,9 @@ export function buildTunnel({ scene, ground, col, saved, T: TX, DAY, terrainMat 
   box(L, T.w, 0.3, innerF, xc, T.yc, T.F - 0.15);
   for (const s of [-1, 1]) { const yw = s < 0 ? Y0 - CAPW / 2 : Y1 + CAPW / 2;
     box(L, CAPW, T.roof - 0.05 - (T.F - 0.3), inner, xc, yw, (T.roof - 0.05 + T.F - 0.3) / 2);
-    box(L - 0.2, 0.06, 0.22, M(0x9a6a2a), xc, s < 0 ? Y0 + 0.02 : Y1 - 0.02, T.F + 0.11);      // painted kick strip (keeps the wall/floor seam from reading as a void)
+    box(L - 0.2, 0.08, 0.35, M(0x6a665e, TX?.concrete), xc, s < 0 ? Y0 + 0.03 : Y1 - 0.03, T.F + 0.17);      // grimy splash/kick band at the wall foot (was a painted orange strip)
     col.addSeg([T.x0 - 0.3, s < 0 ? Y0 : Y1], [T.x1 + 0.3, s < 0 ? Y0 : Y1], { zTop: topC, zBot: T.F - 1, kind: 'wall' }); }
-  box(L, T.w, T.roof - 0.05 - topC, M(0x4a4844, TX?.concrete), xc, T.yc, (T.roof - 0.05 + topC) / 2);   // ceiling slab (dark underside)
+  box(L, T.w, T.roof - 0.05 - topC, M(0x9a968e, TX?.concrete), xc, T.yc, (T.roof - 0.05 + topC) / 2);   // ceiling slab (lit soffit)
   own(flatPl(T.x0 - 0.01, T.x1 + 0.01, Y0, Y1, T.F));
   // roof patch: same 2 m triangulation + heights as the terrain around it, drawn with the terrain material, so the freeway reads untouched
   if (terrainMat) { const st = ground.step, i0 = Math.round((T.x0 - ground.x0) / st), i1 = Math.round((T.x1 - ground.x0) / st), j0 = Math.round((Y0 - CAPW - ground.y0) / st), j1 = Math.round((Y1 + CAPW - ground.y0) / st);
@@ -167,7 +169,7 @@ export function buildTunnel({ scene, ground, col, saved, T: TX, DAY, terrainMat 
   }
   // ceiling lights (lit day and night) + cable tray
   for (let x = T.x0 + 2.5; x < T.x1 - 1; x += 4.5) { box(1.2, 0.3, 0.06, new THREE.MeshBasicMaterial({ color: 0xfff2d0 }), x, T.yc, topC - 0.04); box(1.3, 0.4, 0.04, M(0x7a7a78, TX?.steel), x, T.yc, topC - 0.01);
-    DAY?.addLight({ pos: V(x, T.yc, T.F + 2.6), col: new THREE.Color(0.62, 0.58, 0.5), r: 7, k: () => 1 }); }
+    DAY?.addLight({ pos: V(x, T.yc, T.F + 2.6), col: new THREE.Color(0.95, 0.9, 0.78), r: 8, k: () => 1 }); }
   box(L, 0.18, 0.1, M(0x5e6062, TX?.steel), xc, Y1 - 0.4, topC - 0.06);
   // inside handrails (grind lines in tunnelRails)
   for (const y of [Y0 + 0.12, Y1 - 0.12]) { pipe([T.x0 + 0.8, y, T.F + 0.85], [T.x1 - 0.8, y, T.F + 0.85], 0.03); for (let x = T.x0 + 0.8; x <= T.x1 - 0.79; x += 3.0) pipe([x, y + (y < T.yc ? -0.1 : 0.1), T.F + 0.85], [x, y, T.F + 0.85], 0.02); }
