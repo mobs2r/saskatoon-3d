@@ -34,11 +34,17 @@ function makeGun(key) {
     part(g, box(0.04, 0.09, 0.28), BL, 0, 0.02, -0.25); for (const s of [-1, 1]) part(g, cyl(0.005, 0.24), MET, s * 0.04, -0.03, 0.62, 1.2, 0, s * 0.3); mz = 0.8; fg = 0.32; }
   else if (key === 'melee') { part(g, cyl(0.014, 1.35), 0xc8a26a, 0, 0, 0.55); part(g, box(0.02, 0.09, 0.3), 0x1a1a1a, 0, -0.03, 1.27, 0, 0, 0); mz = 1.3; long = true; }
   else { part(g, box(0.03, 0.035, 0.18), BL, 0, 0.045, 0.06); part(g, box(0.026, 0.1, 0.036), GR, 0, -0.01, -0.012, -0.25); mz = 0.16; }
-  const fl = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.22), new THREE.MeshBasicMaterial({ color: 0xffd070, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+  const fs = long ? 0.34 : 0.22, fl = new THREE.Mesh(new THREE.PlaneGeometry(fs, fs), new THREE.MeshBasicMaterial({ map: flashTex(), color: 0xffe0a0, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));   // M6b: star-burst texture (was a flat square)
   const fl2 = fl.clone(); fl2.rotation.y = Math.PI / 2; fl.add(fl2); fl.position.set(0, 0.06, mz + 0.08); fl.visible = false; g.add(fl);
   g.userData = { mz, fg, long, fl, key }; g.traverse(o => { o.frustumCulled = false; }); return g;
 }
 
+// muzzle flash: hot core + 5 ragged spikes, soft falloff (one shared canvas texture)
+let _flT = null; function flashTex() { if (_flT) return _flT; const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  const rg = g.createRadialGradient(64, 64, 0, 64, 64, 60); rg.addColorStop(0, 'rgba(255,255,240,1)'); rg.addColorStop(0.18, 'rgba(255,220,120,0.95)'); rg.addColorStop(0.45, 'rgba(255,140,40,0.45)'); rg.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = rg; g.beginPath(); for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2 - Math.PI / 2, R = i % 2 ? 16 : 52 + (i * 37 % 11); g.lineTo(64 + Math.cos(a) * R, 64 + Math.sin(a) * R); } g.closePath(); g.fill();
+  const rc = g.createRadialGradient(64, 64, 0, 64, 64, 18); rc.addColorStop(0, 'rgba(255,255,255,1)'); rc.addColorStop(1, 'rgba(255,230,160,0)'); g.fillStyle = rc; g.fillRect(40, 40, 48, 48);
+  _flT = new THREE.CanvasTexture(c); _flT.colorSpace = THREE.SRGBColorSpace; return _flT; }
 const U0long = (k) => /shotgun|rifle|frost|ar|lmg/.test(k);   // long guns stay visible (slung low) on the board
 export function buildPlayerFx({ player: P, input, scene, cam, camState }) {
   const B = {}; P.model.traverse(o => { if (o.isBone) B[o.name] = o; });

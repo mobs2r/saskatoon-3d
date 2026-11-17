@@ -333,6 +333,39 @@ function buildCoastProps({ root, S, ground, T, col, DAY, CO, E }) {
   for (const rd of E.roads) { if (rd.e && E.extraRoads?.some(x => x.n === rd.n && x.pts === rd.pts)) continue; const P = rd.pts; if (P.length < 2) continue;
     for (const [a, b] of [[P[P.length - 2], P[P.length - 1]], [P[1], P[0]]]) { const q = CO.q(b[0], b[1]); if (!q || q.d > 40 || q.d < 0 || !ok(q.s, 'cliff', 0.5)) continue;
       const ang = Math.atan2(b[1] - a[1], b[0] - a[0]), nx = -Math.sin(ang), ny = Math.cos(ang), hw = (rd.w || 9) / 2 + 1; for (let v = -hw; v <= hw; v += 2.1) { const x = b[0] + nx * v, y = b[1] + ny * v, z = ground.at(x, y); K.box(x, y, z, 2.0, 0.6, 0.8, conc, { a: ang + Math.PI / 2, c: true, top: true }); } } }
+  // ---------- M5b chunk 2: harbour breakwater + light, channel buoys, fuel dock, net racks / crab pots, cliff-edge signs, beach
+  // rowboats / picnic tables / snow fence, mooring buoys off the Lakewood docks ----------
+  { const rub = [], f0 = fr(SH);
+    // rubble breakwater 110 m off the quay, open at the north end (the harbour mouth), with a concrete walk on top (skateable ledge)
+    for (let s = SH - 290; s <= SH + 150; s += 2.2) { const k = (s - (SH - 290)) / 440, d = -110 - Math.sin(k * Math.PI) * 18 + (s < SH - 250 ? (SH - 250 - s) * 2.2 : 0), [x, y] = at(s, d);
+      for (let j = 0; j < 3; j++) rub.push([x + (r() - 0.5) * 7, y + (r() - 0.5) * 7, -1.2 + r() * 1.2, 1.6 + r() * 1.6, r() * 6]);
+      if (Math.round(s * 10) % 44 === 0) { const [x2, y2] = at(s + 4.4, d); K.wall([x, y], [x2, y2], 1.3, 0.55, 3.0, conc2, { top: true }); } }
+    inst(rub, new THREE.DodecahedronGeometry(1, 0));
+    { const [lx, ly] = at(SH + 150, -110); K.cyl(lx, ly, 1.8, 1.3, 6.5, white, { c: true }); K.cyl(lx, ly, 8.3, 0.9, 0.5, red); K.box(lx, ly, 8.8, 0.9, 0.9, 1.1, mat(0x9aff9a)); K.cyl(lx, ly, 9.9, 0.7, 0.3, black);
+      for (let k = 0; k < 6; k++) K.box(lx + Math.cos(k) * 1.45, ly + Math.sin(k) * 1.45, 8.0, 0.08, 0.08, 1.0, steel);
+      DAY?.addLight({ pos: V(lx, ly, 9.3), col: new THREE.Color(0.3, 1.6, 0.4), r: 26, pri: 0.6, k: () => (DAY.n || 0) > 0.25 ? (Math.sin(performance.now() / 600) > 0.2 ? 1 : 0.1) : 0 }); }
+    // channel buoys: red to port / green to starboard coming in (red right returning)
+    for (let i = 0; i < 4; i++) { const sb = SH + 180 + i * 40; for (const [d, m] of [[-60 - i * 18, red], [-128 - i * 18, green]]) { const [bx, by] = at(sb, d); K.cyl(bx, by, -0.6, 0.55, 1.6, m); K.cyl(bx, by, 1.0, 0.25, 0.9, m); K.box(bx, by, 1.9, 0.18, 0.18, 0.18, mat(0xfff0a0)); } }
+    // fuel dock: float, two pumps, sign
+    { const s = SH + 175, f = fr(s); for (let d = -2; d > -16; d -= 2.4) { const [x, y] = at(s, d); K.box(x, y, 0.3, 2.4, 5, 0.35, plankW, { a: f.a, top: true }); }
+      for (const o of [-1.4, 1.4]) { const [x, y] = at(s + o, -8); K.box(x, y, 0.65, 0.7, 0.5, 1.5, o < 0 ? red : white, { a: f.a, c: true }); K.box(x, y, 2.15, 0.75, 0.55, 0.2, yellow, { a: f.a }); }
+      const st = signTex(512, 128, '#c81e14', [{ t: 'FUEL · ICE · BAIT', size: 44, color: '#ffffff' }]); const [sx, sy] = at(s, 4); K.box(sx, sy, 2.9, 0.15, 0.15, 3.2, steel); K.plane(sx, sy, 6.0, 4, 1, mat({ map: st, side: THREE.DoubleSide }), f.a); }
+    // net-drying racks + crab-pot stacks on the apron
+    for (let k = 0; k < 4; k++) { const s = SH - 100 + k * 22, f = fr(s), [x1, y1] = at(s, 14), [x2, y2] = at(s + 8, 14); K.cyl(x1, y1, 3, 0.08, 2.6, wood); K.cyl(x2, y2, 3, 0.08, 2.6, wood); K.beam([x1, y1, 5.5], [x2, y2, 5.5], 0.06, wood);
+      const nm = mat({ map: T.chainlink || T.fence || T.steel, tint: 0x3a5a4a, alphaTest: 0.3, side: THREE.DoubleSide }); const [nx, ny] = at(s + 4, 14); K.plane(nx, ny, 4.25, 8, 2.5, nm, f.a); }
+    for (let k = 0; k < 7; k++) { const s = SH + 20 + r() * 150, d = 8 + r() * 20, [x, y] = at(s, d), a = r() * 3; for (let h = 0; h < 2 + Math.floor(r() * 3); h++) K.box(x, y, 3.0 + h * 0.62, 1.1, 0.8, 0.6, [navy, yellow, green][(k + h) % 3], { a, c: h === 0, top: true }); }
+  }
+  // cliff-edge warning signs on the cliff tops (every ~300 m)
+  { const st = signTex(256, 192, '#f2f0e8', [{ t: 'DANGER', size: 48, color: '#c81e14', y: 55 }, { t: 'UNSTABLE CLIFF EDGE', size: 22, color: '#1a1a1a', y: 110 }, { t: 'KEEP BACK', size: 30, color: '#1a1a1a', y: 160 }], { border: '#c81e14' }), sm = mat({ map: st, side: THREE.DoubleSide });
+    for (let s = 200; s < L; s += 280 + r() * 60) { if (!ok(s, 'cliff', 0.95)) continue; const [x, y] = at(s, 16), z = ground.at(x, y); if (z < 4) continue; K.box(x, y, z, 0.1, 0.1, 1.9, steel); K.plane(x, y, z + 1.7, 0.9, 0.68, sm, fr(s).a);
+      for (let v = -9; v <= 9; v += 3) { const [px, py] = at(s + v, 13), pz = ground.at(px, py); K.cyl(px, py, pz, 0.06, 1.0, wood); } } }
+  // beaches: pulled-up rowboats, picnic tables on the bluff top, a snow-fence line
+  for (const [sa, sb] of beaches) { const sm = (sa + sb) / 2;
+    for (let k = 0; k < 2 + Math.floor((sb - sa) / 300); k++) { const s = sa + 30 + r() * (sb - sa - 60), [x, y] = at(s, 8 + r() * 10), z = ground.at(x, y), a = fr(s).a + Math.PI / 2 + (r() - 0.5) * 0.6; K.box(x, y, z, 4.2, 1.4, 0.55, [white, green, navy][k % 3], { a, c: true, top: true }); K.box(x, y, z + 0.55, 4.0, 1.3, 0.06, plankW, { a }); }
+    for (let k = 0; k < 2; k++) { const s = sm - 80 + k * 160, [x, y] = at(s, 58), z = ground.at(x, y); if (z < 2) continue; const a = fr(s).a; K.box(x, y, z + 0.72, 1.9, 0.8, 0.08, wood, { a, c: true, top: true }); for (const o of [-0.55, 0.55]) { const ox = x + Math.cos(a + Math.PI / 2) * o, oy = y + Math.sin(a + Math.PI / 2) * o; K.box(ox, oy, z + 0.42, 1.9, 0.28, 0.06, wood, { a, top: true }); } K.box(x, y, z, 0.1, 0.6, 0.72, wood, { a }); }
+    for (let s = sa + 20; s < Math.min(sb - 20, sa + 140); s += 2.5) { const [x, y] = at(s, 44), z = ground.at(x, y); if (z < 1.5) continue; K.box(x, y, z, 0.08, 0.08, 1.2, wood); K.box(x, y, z + 0.35, 2.5, 0.03, 0.8, mat({ map: T.planks, tint: 0xb04a32 }), { a: fr(s).a }); } }
+  // mooring buoys off the Lakewood docks
+  for (let k = 0; k < 6; k++) { const [x, y] = at(950 + k * 60, -70 - r() * 30); K.cyl(x, y, -0.4, 0.45, 0.9, white); K.box(x, y, 0.5, 0.12, 0.12, 0.25, steel); }
   // ---------- shore ice pans ----------
   { const n = 260, pans = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 7).rotateX(-Math.PI / 2), mat({ map: T.ice, tint: 0xf2f4f6 }), n), m4 = new THREE.Matrix4(), q = new THREE.Quaternion();
     for (let i = 0; i < n; i++) { const s = r() * (L - 2500), t = typeAt(s), d = -(t === 'beach' ? 34 : 6) - r() * 60; if (t === 'harbour') { pans.setMatrixAt(i, m4.makeScale(0, 0, 0)); continue; } const [x, y] = at(s, d), sc = 1.5 + r() * 5; m4.compose(V(x, y, 0.1), q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), r() * 6), new THREE.Vector3(sc, 1, sc * (0.6 + r() * 0.5))); pans.setMatrixAt(i, m4); }

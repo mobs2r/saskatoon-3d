@@ -24,9 +24,17 @@ export class Traffic {
     this.lanes = [];
     for (const r of S.roads) {
       if (!STREETS.test(r.n || '') || r.br || r.tu) continue;
-      let cur = []; const flush = () => { if (cur.length > 1) { let L = 0; for (let i = 1; i < cur.length; i++) L += Math.hypot(cur[i][0] - cur[i - 1][0], cur[i][1] - cur[i - 1][1]); if (L > 120) this.lanes.push({ pts: cur, L, n: r.n, w: r.w || 10, oneway: !!r.ow }); } cur = []; };
+      let cur = []; const flush = () => { if (cur.length > 1) { let L = 0; for (let i = 1; i < cur.length; i++) L += Math.hypot(cur[i][0] - cur[i - 1][0], cur[i][1] - cur[i - 1][1]); if (L > 120) this.lanes.push({ pts: r.ow === -1 ? cur.slice().reverse() : cur, L, n: r.n, w: r.w || 10, oneway: !!r.ow }); } cur = []; };
       for (const p of r.pts) { if (inside(p)) cur.push(p); else flush(); } flush();
     }
+    // M6b: divided streets (OSM oneway=yes carriageways, data/oneway.json → r.ow) run one way, in the right lane; at a lane's end a
+    // car continues onto a lane that starts (or, two-way, ends) there instead of U-turning — one-way cars never reverse
+    const ends = (l) => [l.pts[0], l.pts[l.pts.length - 1]], H = new Map(), key = (p) => `${Math.round(p[0] / 8)},${Math.round(p[1] / 8)}`;
+    for (const m of this.lanes) ends(m).forEach((p, k) => { const kk = key(p); if (!H.has(kk)) H.set(kk, []); H.get(kk).push([m, k]); });
+    const near = (p) => { const out = [], cx = Math.round(p[0] / 8), cy = Math.round(p[1] / 8); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const [m, k] of H.get(`${cx + i},${cy + j}`) || []) { const q = ends(m)[k]; if (Math.hypot(q[0] - p[0], q[1] - p[1]) < 8) out.push([m, k]); } return out; };
+    for (const l of this.lanes) { const [s0, e] = ends(l); l.next = []; l.prev = [];
+      for (const [m, k] of near(e)) { if (m === l) continue; if (k === 0) l.next.push([m, 1]); else if (!m.oneway) l.next.push([m, -1]); }
+      if (!l.oneway) for (const [m, k] of near(s0)) { if (m === l) continue; if (k === 0) l.prev.push([m, 1]); else if (!m.oneway) l.prev.push([m, -1]); } }
     for (const l of this.lanes) { let a = 1e9, b = 1e9, c = -1e9, d = -1e9; for (const p of l.pts) { a = Math.min(a, p[0]); b = Math.min(b, p[1]); c = Math.max(c, p[0]); d = Math.max(d, p[1]); } l.bb = [a, b, c, d]; }
     this.raidN = 0;
   }
@@ -40,7 +48,7 @@ export class Traffic {
     const P = this.player.p; if (!this.lanes.length) return;
     const NL = this.lanes.filter(l => P.x > l.bb[0] - 115 && P.x < l.bb[2] + 115 && P.y > l.bb[1] - 115 && P.y < l.bb[3] + 115); if (!NL.length) return;
     for (let tries = 0; tries < 20; tries++) {
-      const l = NL[Math.floor(Math.random() * NL.length)], s = Math.random() * l.L, dir = l.oneway ? 1 : (Math.random() < 0.5 ? 1 : -1), q = this.at(l, s, dir, l.oneway ? 0 : 2.0), d = Math.hypot(q.x - P.x, q.y - P.y);
+      const l = NL[Math.floor(Math.random() * NL.length)], s = Math.random() * l.L, dir = l.oneway ? 1 : (Math.random() < 0.5 ? 1 : -1), q = this.at(l, s, dir, this.offOf(l)), d = Math.hypot(q.x - P.x, q.y - P.y);
       if (d < 60 || d > 110 || this.list.some(c => Math.hypot(c.x - q.x, c.y - q.y) < 25)) continue;
       const raider = this.raidN < 2 && Math.random() < 0.45, m = raider ? (Math.random() < 0.6 ? 'silverado' : 'f150') : MODELS[Math.floor(Math.random() * MODELS.length)];
       const pr = this.cars?.userData.protos?.[m], dim = this.cars?.userData.DIM?.[m]; if (!pr) continue;
@@ -54,10 +62,11 @@ export class Traffic {
       // headlights (cone glow sprites) so moving cars read through the fog
       for (const z of [-dim[1] * 0.33, dim[1] * 0.33]) { const sp = new THREE.Sprite(this.glow()); sp.position.set(dim[0] / 2 + 0.05, 0.75, z); sp.scale.set(1.4, 1.4, 1); g.add(sp); }
       g.traverse(o => o.frustumCulled = false); this.scene.add(g);
-      const car = { g, l, s, dir, off: l.oneway ? 0 : 2.0, x: q.x, y: q.y, yaw: q.yaw, v: 0, vMax: raider ? 13 : 8.5 + Math.random() * 2.5, dim, raider, hp: 100, shotT: 1.5, chase: false, swerve: 0, honkT: 0, bailed: false };
+      const car = { g, l, s, dir, off: this.offOf(l), x: q.x, y: q.y, yaw: q.yaw, v: 0, vMax: raider ? 13 : 8.5 + Math.random() * 2.5, dim, raider, hp: 100, shotT: 1.5, chase: false, swerve: 0, honkT: 0, bailed: false };
       this.list.push(car); this.seat(car); return car;
     }
   }
+  offOf(l) { return l.oneway ? (l.w >= 9 ? 1.7 : 0) : 2.0; }
   glow() { if (this._gm) return this._gm; const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,248,220,1)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
     return this._gm = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false }); }
   seat(c) { const z = this.ground.at(c.x, c.y); c.z = z; c.g.position.copy(V(c.x, c.y, z - 0.02)); c.g.rotation.set(0, c.yaw, 0); }
@@ -90,7 +99,11 @@ export class Traffic {
         if (dP < 8 && Math.abs(c.v) < 4 && (c.stopT = (c.stopT || 0) + dt) > 1.2) this.bail(c);
       } else if (c.hp <= 0 || (c.shoveT > 0 && (c.shoveT -= dt) > 0)) { want = 0;   // shoved aside by the train / bus, or wrecked: sit there
       } else if (!c.bailed) {
-        c.s += c.v * dt; if (c.s > c.l.L - 4 || c.s < 4) { c.dir *= -1; c.s = Math.max(5, Math.min(c.l.L - 5, c.s)); c.v *= 0.2; }
+        c.s += c.v * dt;
+        if (c.s > c.l.L - 4 || c.s < 4) { const fwd = c.s > c.l.L - 4, opts = fwd ? c.l.next : c.l.prev, pick = opts?.length ? opts[Math.floor(Math.random() * opts.length)] : null;
+          if (pick) { const [m, d2] = pick; c.l = m; c.dir = d2; c.off = this.offOf(m); c.s = d2 > 0 ? 4.5 : m.L - 4.5; }
+          else if (c.l.oneway) { c.s = Math.min(c.s, c.l.L - 4); c.v = 0; if (dP > 45) { this.remove(c); continue; } }   // dead end of a one-way: wait, then vanish out of sight
+          else { c.dir *= -1; c.s = Math.max(5, Math.min(c.l.L - 5, c.s)); c.v *= 0.2; } }
         const q = this.at(c.l, c.s + c.dir * 0, c.dir, c.off), q2 = this.at(c.l, c.s + c.dir * 6, c.dir, c.off);
         const ang = Math.atan2(q2.y - c.y, q2.x - c.x); let da = ((ang - c.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI; c.yaw += Math.max(-1.5, Math.min(1.5, da)) * dt * 2.5;
         const block = this.ahead(c, 14); want = block < 3 ? 0 : block < 10 ? c.vMax * (block - 3) / 7 : c.vMax;

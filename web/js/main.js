@@ -90,7 +90,8 @@ function dataTex(url, nearest) {
 
 async function main() {
   try { await Promise.race([Promise.all([document.fonts.load("20px Questrial"), document.fonts.load("bold 20px Questrial")]), new Promise(r => setTimeout(r, 4000))]); } catch (e) {}   // canvas sign textures draw in Questrial
-  const [S, Hbuf] = await Promise.all([fetch('data/scene.json').then(r => r.json()), fetch('data/height.bin').then(r => r.arrayBuffer())]);
+  const [S, Hbuf, OW] = await Promise.all([fetch('data/scene.json').then(r => r.json()), fetch('data/height.bin').then(r => r.arrayBuffer()), fetch('data/oneway.json').then(r => r.json()).catch(() => ({}))]);
+  for (const r of S.roads || []) if (OW[r.id]) r.ow = OW[r.id];   // M6b: OSM oneway carriageways (divided streets) for traffic
   S.buildings = S.buildings.filter(b => !TOM_REPLACES.has(b.id) && !TUNNEL_REPLACES.has(b.id));   // OSM footprints rebuilt as Vlad Norton's stores
   const meta = S.meta; const ground = new Ground(meta, new Float32Array(Hbuf));
   const EAST_ON = /[?&]east=1/.test(location.search) || (FLAGS.east && !/[?&]east=0/.test(location.search));   // ?east=0/1 overrides the gate (QA)
@@ -167,7 +168,7 @@ async function main() {
   let TENTH_SKIP = []; try { TENTH_SKIP = preTenth(S); } catch (e) { console.warn('preTenth', e); } try { TENTH_SKIP.push(...preRuins(S)); } catch (e) { console.warn('preRuins', e); }
   const B = buildBuildings(S, ground, T, col, playBox, new Set([PENTHOUSE_ID, ...NORTH_SKIP, ...TENTH_SKIP])); scene.add(B.group);
   scene.add(buildRoads(S, ground, T));
-  if (EASTD) for (const r of EASTD.roads) S.roads.push(r);   // east-side drivable streets for traffic / life / the map (their meshes stream in eastside.js)
+  if (EASTD) for (const r of EASTD.roads) { if (r.oneway) r.ow = r.oneway; S.roads.push(r); }   // east-side drivable streets for traffic / life / the map (their meshes stream in eastside.js)
   yardTextures(T); scene.add(buildYards(S, ground, T, col, playBox));
   scene.add(buildBridges(S, ground, T, col));
   // bare late-November trees: near-LOD meshes + card sizes (tools/make_bare_trees.py)
