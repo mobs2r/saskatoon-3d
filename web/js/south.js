@@ -88,7 +88,7 @@ export function prepSouth(S, ground) {
   const R = (n, k, w, pts) => S.roads.push({ n, k, w, pts });
   R('Idylwyld Drive South', 'primary', 11, [[-722, -1694], [-712, -1720], [-700, -1760], [-690, -1830], [-676, -1900], [-640, -1975], [-590, -2030], [-548, -2066], [-520, -2081]]);
   R('Harbour Road', 'secondary', 10, [[-1090, -2045], [-1000, -2040], [-900, -2048], [-860, -2072], [-800, -2080], [-700, -2081], [-600, -2081], [-520, -2081], [-420, -2081], [-392, -2066], [-370, -2036], [-340, -2028], [-150, -2028], [0, -2028], [126, -2030]]);
-  R('Marina Drive', 'tertiary', 9, [[-1090, -2045], [-1100, -1990], [-1120, -1975], [-1262, -1975], [-1330, -1990], [-1390, -2030]]);
+  R('Marina Drive', 'tertiary', 9, [[-1090, -2045], [-1100, -2012], [-1120, -2004], [-1262, -2004], [-1330, -2015], [-1390, -2042]]);   // M4b: south of the rail line
   R('Exhibition Access', 'service', 8, [[-766, -1695], [-752, -1695]]);
   R('', 'footway', 3, [[-992, -1952], [-994, -1990], [-998, -2018], [-1004, -2040]]);   // path down the bluff to the marina
   // synthetic 2007 houses along the old-city streets south of Ruth (OSM footprints stop at the LiDAR edge)
