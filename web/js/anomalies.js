@@ -217,6 +217,6 @@ export function buildStorm({ scene, camera }) {
     nextFlick -= dt; if (nextFlick <= 0) { nextFlick = 0.15 + Math.random() * (Math.random() < 0.3 ? 0.3 : 2.2); flick = 0.6 + Math.random() * 0.6; uni.uFlick.value.x = 0.3 + Math.random() * 0.4; uni.uFlick.value.y = 0.35 + Math.random() * 0.45; if (Math.random() < 0.25) setTimeout(() => boom(0.06, 2.5, 80), 2000 + Math.random() * 2000); }
     flick = Math.max(0, flick - dt * 7); uni.uFlick.value.z = Math.max(flick * (0.5 + 0.5 * Math.random()), uni.uFlick.value.z * 0.8);
     flash = Math.max(0, flash - dt * (flash > 0.5 ? 6 : 2.2)); uni.uFlash.value = flash > 0 ? flash * (0.6 + 0.4 * Math.random()) : 0;
-    g.visible = camera.position.x < 3000;
+    g.visible = camera.position.z < 20000;   // not inside the off-map pockets (y -30000)
   } };
 }

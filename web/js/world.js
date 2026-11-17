@@ -63,7 +63,7 @@ export class Ground {
     return a >= b ? h00 + (h10 - h00) * a + (h11 - h10) * b : h00 + (h11 - h01) * a + (h01 - h00) * b;
   }
   // 2 m LiDAR mesh inside the fine box (play area), 8 m outside; the coarse ring sits 0.4 m lower so seams never show sky
-  mesh(mat, fine) {
+  mesh(mat, fine, fineOnly = false) {
     const grp = new THREE.Group();
     const build = (i0, j0, i1, j1, s, drop, hole) => {
       const W = Math.floor((i1 - i0) / s) + 1, Hh = Math.floor((j1 - j0) / s) + 1, pos = new Float32Array(W * Hh * 3), nor = new Float32Array(W * Hh * 3);
@@ -87,7 +87,7 @@ export class Ground {
       const fi0 = Math.max(0, Math.floor((fine[0] - this.x0) / this.step / C) * C), fj0 = Math.max(0, Math.floor((fine[1] - this.y0) / this.step / C) * C);
       const fi1 = Math.min(Math.floor((this.w - 1) / C) * C, Math.ceil((fine[2] - this.x0) / this.step / C) * C), fj1 = Math.min(Math.floor((this.h - 1) / C) * C, Math.ceil((fine[3] - this.y0) / this.step / C) * C);
       build(fi0, fj0, fi1, fj1, 1, 0, null);
-      build(0, 0, Math.floor((this.w - 1) / C) * C, Math.floor((this.h - 1) / C) * C, C, 0.4, [fi0, fj0, fi1, fj1]);
+      if (!fineOnly) build(0, 0, Math.floor((this.w - 1) / C) * C, Math.floor((this.h - 1) / C) * C, C, 0.4, [fi0, fj0, fi1, fj1]);
     } else build(0, 0, Math.floor((this.w - 1) / C) * C, Math.floor((this.h - 1) / C) * C, C, 0, null);
     return grp;
   }
@@ -234,6 +234,21 @@ const recQuads = (g) => ({ quad(a, b, c, d, uv, cell) { const q = [a, b, c, d].m
   const xs = q.map(p => p[0]), ys = q.map(p => p[1]);
   for (let i = Math.floor(Math.min(...xs) / RCELL); i <= Math.floor(Math.max(...xs) / RCELL); i++) for (let j = Math.floor(Math.min(...ys) / RCELL); j <= Math.floor(Math.max(...ys) / RCELL); j++) { const k = rcell(i, j); if (!RG.has(k)) RG.set(k, []); RG.get(k).push(qi); }
   return g.quad(a, b, c, d, uv, cell); } });
+// M5b: streamed east-side road tiles (no RQ reset; recorded for roadAt so feet/board stand on them)
+const _RTM = new Map();
+export function buildRoadTile(roads, ground, T) {
+  const asph = new Geo(), old = new Geo(), conc = new Geo(), grav = new Geo();
+  for (const r of roads) {
+    if (r.k === 'rail' || r.tu || r.br) continue;
+    const g = r.s === 'gravel' ? grav : ['footway', 'steps', 'pedestrian'].includes(r.k) ? conc : (['service', 'alley', 'path', 'cycleway', 'track'].includes(r.k) ? old : asph);
+    strip(recQuads(g), r.pts, r.w, ground, roadOffset(r.k), g === asph ? 4 : 3);
+  }
+  const grp = new THREE.Group();
+  const M = (k, map, tint) => { if (!_RTM.has(k)) _RTM.set(k, psxMaterial({ map, tint, persp: true })); return _RTM.get(k); };
+  const add = (geo, k, map, tint) => { const g = geo.build(); if (!g) return; const m = new THREE.Mesh(g, M(k, map, tint)); m.frustumCulled = false; grp.add(m); };
+  add(asph, 'a', T.asphalt); add(old, 'o', T.asphalt_old); add(grav, 'g', T.dirt, 0xb8ab96); add(conc, 'c', T.concrete);
+  return grp;
+}
 export function buildRoads(S, ground, T) {
   const asph = new Geo(), old = new Geo(), conc = new Geo(), curbs = new Geo(), grav = new Geo();
   RQ.length = 0; RG.clear();
@@ -552,7 +567,8 @@ export function buildProps(S, ground, T, colliders, carProto) {
 // ---------- river ice sheet + floating pans in the leads ----------
 export function buildRiver(S, T) {
   const r = S.meta.region, grp = new THREE.Group();
-  const g = new THREE.PlaneGeometry(r[2] - r[0] + 2000, r[3] - r[1] + 2000, 120, 120).rotateX(-Math.PI / 2).translate((r[0] + r[2]) / 2, 0.02, -(r[1] + r[3]) / 2);
+  const X = S.meta.waterExt || [r[0] - 1000, r[1] - 1000, r[2] + 1000, r[3] + 1000];
+  const g = new THREE.PlaneGeometry(X[2] - X[0], X[3] - X[1], 160, 160).rotateX(-Math.PI / 2).translate((X[0] + X[2]) / 2, 0.02, -(X[1] + X[3]) / 2);
   const m = new THREE.Mesh(g, riverMaterial(T, S.meta)); m.frustumCulled = false; grp.add(m);
   const pans = new Geo();
   for (const [x, y, s, a] of S.pans) {

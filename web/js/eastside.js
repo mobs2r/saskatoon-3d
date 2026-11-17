@@ -1,0 +1,344 @@
+// M5b — the whole east side of the island out to Saskatoon's 2009 eastern edge (Haultain, Grosvenor Park, Varsity View, Holliston,
+// Brevoort Park, Adelaide-Churchill, Greystone Heights, College Park (+East), Wildwood, Briarwood, Lakeview, Eastview, Nutana Park,
+// the U of S and its north lands, Sutherland, Forest Grove, Erindale, Arbor Creek, University Heights, Silverspring). Post-2009
+// neighbourhoods (Brighton, Rosewood, Willowgrove, Evergreen, Aspen Ridge) are cut: that is where the sea now begins.
+// Data: tools/build_east.py (OSM via Geofabrik, NRCan HRDEM at 8 m) → data/east/. Streaming LOD: 8 m / 32 m terrain chunks,
+// 500 m content tiles (full buildings + roads + trees + colliders near, merged flat blocks far), 2 m coast skin near the player.
+// The coast (cliffs, beaches, seawall, the East Harbour at the foot of 8th Street, the Lakewood fishing docks) follows a polyline
+// with land on its left; the terrain cut is idempotent (h = min(h, profile)) so it sits on the LiDAR, the 8 m grid and the
+// synthetic south land alike.
+import * as THREE from 'three';
+import { V, Geo, buildBuildings, buildRoadTile, buildTrees } from './world.js';
+import { terrainMaterial, psxMaterial } from './psx.js';
+import { Kit, mat, signTex, sstep, rng } from './kit3.js';
+import { YR } from './south.js';
+
+export const FINE = [-1672, -1628, 610, 1140];          // the old 2 m LiDAR mesh; everything else draws from the 8 m east grid
+const SOUTHMESH = [-2480, 1336, -3400, YR];             // south.js draws the synthetic south land here
+const OLDR = [-1672, -1628, 1331, 1637];
+
+export async function loadEast(vurl) {
+  const [meta, buf, roads] = await Promise.all([fetch(vurl('data/east/meta.json')).then(r => r.json()), fetch(vurl('data/east/height_e.bin')).then(r => r.arrayBuffer()), fetch(vurl('data/east/roads_e.json')).then(r => r.json())]);
+  meta.H = new Int16Array(buf); meta.roads = roads; meta.vurl = vurl; return meta;
+}
+
+// ---------- coast: polyline (land on the left), spatial hash, signed distance ----------
+const SEG = [[0, 880, 'cliff'], [880, 1300, 'docks'], [1300, 1650, 'cliff'], [1650, 2200, 'beach'], [2200, 2380, 'cliff'], [2380, 2770, 'seawall'], [2770, 3290, 'harbour'],
+  [3290, 4150, 'cliff'], [4150, 4800, 'beach'], [4800, 8500, 'cliff'], [8500, 9300, 'beach'], [9300, 11900, 'cliff'], [11900, 12700, 'beach'], [12700, 1e9, 'cliff']];
+const QP = { harbour: [45, 0.14, 420], seawall: [14, 0.5, 260], docks: [30, 0.2, 360] };   // apron width, bank grade, reach
+const BL = 30;
+export const SH = 3020;   // East Harbour centre (where 8th Street meets the coast)
+function makeCoast(P) {
+  const n = P.length, S = new Float64Array(n), tx = new Float64Array(n), ty = new Float64Array(n);
+  for (let i = 1; i < n; i++) S[i] = S[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]);
+  for (let i = 0; i < n - 1; i++) { const L = Math.hypot(P[i + 1][0] - P[i][0], P[i + 1][1] - P[i][1]) || 1; tx[i] = (P[i + 1][0] - P[i][0]) / L; ty[i] = (P[i + 1][1] - P[i][1]) / L; }
+  tx[n - 1] = tx[n - 2]; ty[n - 1] = ty[n - 2];
+  const C = 64, R = 440, grid = new Map(), key = (i, j) => i * 65536 + j;
+  for (let i = 0; i < n - 1; i++) { const a = P[i], b = P[i + 1];
+    for (let gi = Math.floor((Math.min(a[0], b[0]) - R) / C); gi <= Math.floor((Math.max(a[0], b[0]) + R) / C); gi++) for (let gj = Math.floor((Math.min(a[1], b[1]) - R) / C); gj <= Math.floor((Math.max(a[1], b[1]) + R) / C); gj++) { const k = key(gi, gj); let L = grid.get(k); if (!L) grid.set(k, L = []); L.push(i); } }
+  // far land/sea raster (32 m) from the closed polygon: coast + far west/north/south
+  const poly = P.concat([[P[n - 1][0] - 9000, P[n - 1][1]], [-12000, -9000], [P[0][0], -9000]]);
+  const FX = -4000, FY = -5000, FS = 32, FW = 500, FH = 470, far = new Uint8Array(FW * FH);
+  for (let j = 0; j < FH; j++) { const y = FY + (j + 0.5) * FS, xs = [];
+    for (let i = 0, k = poly.length - 1; i < poly.length; k = i++) { const a = poly[i], b = poly[k]; if ((a[1] > y) !== (b[1] > y)) xs.push(a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0])); }
+    xs.sort((p, q) => p - q); for (let m = 0; m + 1 < xs.length; m += 2) for (let i = Math.max(0, Math.ceil((xs[m] - FX) / FS - 0.5)); i < FW && FX + (i + 0.5) * FS < xs[m + 1]; i++) far[j * FW + i] = 1; }
+  const landFar = (x, y) => { const i = Math.floor((x - FX) / FS), j = Math.floor((y - FY) / FS); return i < 0 || j < 0 || i >= FW || j >= FH ? true : far[j * FW + i] === 1; };
+  const out = { d: 0, s: 0, i: 0 };
+  function q(x, y) {
+    const L = grid.get(key(Math.floor(x / C), Math.floor(y / C))); if (!L) return null;
+    let best = 1e18, bi = -1, bt = 0;
+    for (const i of L) { const a = P[i], dx = P[i + 1][0] - a[0], dy = P[i + 1][1] - a[1], l2 = dx * dx + dy * dy || 1; let t = ((x - a[0]) * dx + (y - a[1]) * dy) / l2; t = t < 0 ? 0 : t > 1 ? 1 : t; const ex = x - a[0] - dx * t, ey = y - a[1] - dy * t, d2 = ex * ex + ey * ey; if (d2 < best) { best = d2; bi = i; bt = t; } }
+    const a = P[bi], b = P[bi + 1], cr = (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]);
+    out.d = cr > 0 ? Math.sqrt(best) : -Math.sqrt(best); out.s = S[bi] + bt * (S[bi + 1] - S[bi]); out.i = bi; return out;
+  }
+  function frame(s) { let lo = 0, hi = n - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (S[m] <= s) lo = m; else hi = m; } const t = Math.min(1, Math.max(0, (s - S[lo]) / ((S[lo + 1] - S[lo]) || 1)));
+    const x = P[lo][0] + (P[lo + 1][0] - P[lo][0]) * t, y = P[lo][1] + (P[lo + 1][1] - P[lo][1]) * t; const ux = tx[lo], uy = ty[lo]; return { x, y, ux, uy, nx: -uy, ny: ux, a: Math.atan2(uy, ux) }; }
+  const at = (s, d) => { const f = frame(s); return [f.x + f.nx * d, f.y + f.ny * d]; };
+  return { P, S, len: S[n - 1], q, frame, at, landFar };
+}
+export function typeW(s) {
+  let i = SEG.findIndex(g => s >= g[0] && s < g[1]); if (i < 0) i = SEG.length - 1;
+  const g = SEG[i], w = {}; const add = (k, f) => { w[k] = (w[k] || 0) + f; };
+  if (i > 0 && s < g[0] + BL) { const t = sstep(g[0] - BL, g[0] + BL, s); add(SEG[i - 1][2], 1 - t); add(g[2], t); }
+  else if (i < SEG.length - 1 && s > g[1] - BL) { const t = sstep(g[1] - BL, g[1] + BL, s); add(g[2], 1 - t); add(SEG[i + 1][2], t); }
+  else add(g[2], 1);
+  return w;
+}
+export const typeAt = (s) => { const w = typeW(s); let b = null, bw = -1; for (const k in w) if (w[k] > bw) { bw = w[k]; b = k; } return b; };
+const wig = (s) => 8 * Math.sin(s / 41) + 4 * Math.sin(s / 13.7 + 1) + 2 * Math.sin(s / 5.3 + 2);
+const nz = (x, y) => Math.sin(x * 1.7) * Math.cos(y * 1.3) * 0.6 + Math.sin(x * 0.53 + y * 0.31) * 0.9;
+function profile(d, s, x, y) {
+  const w = typeW(s); let P = 0, ws = 0, reach = 260;
+  for (const k in w) if (QP[k]) reach = Math.max(reach, QP[k][2]);
+  if (d > reach) return Infinity;
+  for (const k in w) { let p;
+    if (k === 'cliff') { const dd = d + wig(s) * 0.7; p = dd >= 0 ? -4 + dd * 3.2 + nz(x, y) * 1.5 : Math.max(-10, -4 + dd * 0.3); }
+    else if (k === 'beach') p = d >= 40 ? 3 + (d - 40) * 0.42 : d >= -30 ? -2.4 + 5.4 * sstep(-30, 40, d) : Math.max(-8, -2.4 + (d + 30) * 0.12);
+    else { const [Q, g] = QP[k]; p = d >= 0 ? (d < Q ? 3.0 : 3.0 + (d - Q) * g) : -6.5; }
+    P += p * w[k]; ws += w[k]; }
+  return P / ws;
+}
+
+// ---------- ground: old LiDAR inside FINE, 8 m east grid elsewhere (blended 24 m) — installed BEFORE prepSouth ----------
+export function installEastGround(E, ground) {
+  const G = E.grid, H = E.H, sc = G.scale, W = G.w, Hh = G.h;
+  const eAt = (x, y) => { let fx = (x - G.x0) / G.step, fy = (y - G.y0) / G.step; fx = Math.min(Math.max(fx, 0), W - 1.001); fy = Math.min(Math.max(fy, 0), Hh - 1.001);
+    const i = Math.floor(fx), j = Math.floor(fy), a = fx - i, b = fy - j; const h00 = H[j * W + i] * sc, h10 = H[j * W + i + 1] * sc, h01 = H[(j + 1) * W + i] * sc, h11 = H[(j + 1) * W + i + 1] * sc;
+    return a >= b ? h00 + (h10 - h00) * a + (h11 - h10) * b : h00 + (h11 - h01) * a + (h01 - h00) * b; };
+  const old = ground.at.bind(ground); E.eAt = eAt;
+  ground.at = (x, y) => {
+    const dx = Math.max(FINE[0] - x, x - FINE[2], 0), dy = Math.max(FINE[1] - y, y - FINE[3], 0);
+    if (dx === 0 && dy === 0) return old(x, y);
+    const e = eAt(x, y), dd = Math.max(dx, dy); if (dd >= 24 || x > OLDR[2] || y > OLDR[3] || x < OLDR[0]) return e;
+    const t = sstep(0, 24, dd); return old(x, y) * (1 - t) + e * t;
+  };
+  ground.eastAt = eAt;
+}
+
+// ---------- coast cut, sea, bounds, roads — installed after prepRail ----------
+export function prepEastCoast(S, ground, E) {
+  const CO = makeCoast(E.coast); E.CO = CO;
+  const pre = ground.at.bind(ground); E.pre = pre;
+  const cut = (x, y, h) => { const r = CO.q(x, y); if (!r) return CO.landFar(x, y) ? h : Math.min(h, -10); const p = profile(r.d, r.s, x, y); return p < h ? p : h; };
+  ground.at = (x, y) => cut(x, y, pre(x, y));
+  E.lowered = (x, y) => { const r = CO.q(x, y); if (!r) return CO.landFar(x, y) ? 0 : 99; const p = profile(r.d, r.s, x, y); return p === Infinity ? 0 : Math.max(0, pre(x, y) - p); };
+  const seaPrev = S.seaAt; S.seaAt = (x, y) => (seaPrev?.(x, y)) || ((() => { const r = CO.q(x, y); return r ? r.d < 3 : !CO.landFar(x, y); })() && ground.at(x, y) < 0.05);
+  (S.play.extra ||= []).push([1331, -2235, 7700, 6700], [-700, 1637, 1331, 6700], [455, -2235, 1331, 1637]);
+  S.meta.waterExt = [-5000, -5200, 11000, 9500];
+  S.meta.seaMask = seaMaskCanvas(CO);
+  // the 8th Street approach down the cove to the East Harbour apron + Harbour Road along it
+  const A = CO.at(SH, 26), e8 = E.e8th || [6874, -186];
+  const mid = [(e8[0] + A[0]) / 2, (e8[1] + A[1]) / 2];
+  E.extraRoads = [{ n: '8th Street East', k: 'secondary', w: 12, pts: [e8, mid, A] }, { n: 'East Harbour Road', k: 'tertiary', w: 10, pts: Array.from({ length: 13 }, (_, i) => CO.at(SH - 240 + i * 40, 26)) }];
+  for (const r of E.extraRoads) E.roads.push({ ...r, e: 1 });
+  console.log('east side: coast', Math.round(CO.len), 'm; drive roads', E.roads.length);
+}
+function seaMaskCanvas(CO) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 512; const g = c.getContext('2d'); const X0 = -5000, Y0 = -5200, WX = 16000, WY = 14700;
+  g.fillStyle = '#fff'; g.fillRect(0, 0, 512, 512); g.fillStyle = '#000'; g.beginPath();
+  const P = CO.P, n = P.length, tp = (x, y) => [(x - X0) / WX * 512, (1 - (y - Y0) / WY) * 512];
+  const poly = P.concat([[P[n - 1][0] - 9000, P[n - 1][1]], [-12000, -9000], [P[0][0], -9000]]);
+  poly.forEach((p, i) => { const [u, v] = tp(p[0], p[1]); i ? g.lineTo(u, v) : g.moveTo(u, v); }); g.closePath(); g.fill();
+  const t = new THREE.CanvasTexture(c); t.flipY = true; t.magFilter = t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.colorSpace = THREE.NoColorSpace;
+  return { tex: t, region: [X0, Y0, WX, WY] };
+}
+
+// ---------- build: terrain chunks, content tiles, coast skin + coast props ----------
+export function buildEastSide({ scene, S, ground, T, col, DAY, treeCards, camera }) {
+  const E = window.__EASTDATA, CO = E.CO, G = E.grid;
+  const lcTex = new THREE.TextureLoader().load(E.vurl('data/east/lc_e.png')); lcTex.colorSpace = THREE.NoColorSpace; lcTex.generateMipmaps = false; lcTex.magFilter = lcTex.minFilter = THREE.NearestFilter; lcTex.wrapS = lcTex.wrapT = THREE.ClampToEdgeWrapping; lcTex.flipY = true;
+  const L = E.lc, tmat = terrainMaterial({ ...T, groundmap: lcTex }, { region: [L.x0, L.y0, L.x0 + L.w * L.step, L.y0 + L.h * L.step] });
+  const root = new THREE.Group(); root.name = 'eastside'; scene.add(root);
+  const coastDrop = (x, y) => { const r = CO.q(x, y); if (!r) return 0; const a = Math.abs(r.d); return a < 160 ? 1.0 * (1 - sstep(120, 160, a)) : 0; };
+  const fineDrop = (x, y) => { const dx = Math.max(FINE[0] - x, x - FINE[2], 0), dy = Math.max(FINE[1] - y, y - FINE[3], 0), dd = Math.max(dx, dy); return dd < 20 ? 0.18 : 0; };
+  // --- terrain chunks (64 cells of 8 m = 512 m) ---
+  const CS = 512, CX0 = G.x0, CY0 = G.y0, NCX = Math.ceil((G.w - 1) * G.step / CS), NCY = Math.ceil((G.h - 1) * G.step / CS), chunks = [];
+  const inFine = (x0, y0, x1, y1) => x0 >= FINE[0] && x1 <= FINE[2] && y0 >= FINE[1] && y1 <= FINE[3];
+  const inSouth = (x0, y0, x1, y1) => x0 >= SOUTHMESH[0] && x1 <= SOUTHMESH[1] && y0 >= SOUTHMESH[2] && y1 <= SOUTHMESH[3];
+  function chunkMesh(c, s) {
+    const st = G.step * s, n = Math.round(CS / st), W = n + 1, pos = new Float32Array(W * W * 3), uv = new Float32Array(W * W * 2), idx = [];
+    for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) { const x = c.x0 + i * st, y = c.y0 + j * st, k = j * W + i, h = ground.at(x, y) - coastDrop(x, y) - fineDrop(x, y) - (s > 1 ? 0.25 : 0); pos[k * 3] = x; pos[k * 3 + 1] = h; pos[k * 3 + 2] = -y; }
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = c.x0 + i * st, y = c.y0 + j * st; if (inFine(x, y, x + st, y + st) || inSouth(x, y, x + st, y + st)) continue; const a = j * W + i, b = a + 1, cc = a + W, d = cc + 1; idx.push(a, b, d, a, d, cc); }
+    if (!idx.length) return null;
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+    const m = new THREE.Mesh(g, tmat); m.frustumCulled = false; return m;
+  }
+  for (let cj = 0; cj < NCY; cj++) for (let ci = 0; ci < NCX; ci++) { const x0 = CX0 + ci * CS, y0 = CY0 + cj * CS; if (inFine(x0, y0, x0 + CS, y0 + CS) || inSouth(x0, y0, x0 + CS, y0 + CS)) continue;
+    const c = { x0, y0, cx: x0 + CS / 2, cy: y0 + CS / 2, lod: 0, mesh: null }; c.mesh = chunkMesh(c, 4); if (c.mesh) { c.lod = 4; root.add(c.mesh); chunks.push(c); } }
+  // --- content tiles ---
+  const TL = E.tile, tiles = [];
+  for (const k in E.tiles) { const [i, j] = k.split('_').map(Number); tiles.push({ k, cx: G.x0 + (i + 0.5) * TL, cy: G.y0 + (j + 0.5) * TL, st: 0, data: null, lod1: null, lod0: null, roads: null, col: false }); }
+  const NOCOL = { addRing() {}, addPlatform() {}, addCircle() {}, addSeg() {}, addBox() {} };
+  const lod1Mat = psxMaterial({ map: T.concrete, vertexColors: true });
+  const HP = [[0.86, 0.82, 0.74], [0.8, 0.8, 0.78], [0.72, 0.76, 0.8], [0.84, 0.76, 0.66], [0.7, 0.72, 0.66], [0.9, 0.88, 0.82]];
+  function filterTile(t) {   // what the coast cut lowered (the harbour cove, bluffs) is gone; trees/buildings sit on the ground
+    t.b = t.b.filter(b => !b.f.some(([x, y]) => E.lowered(x, y) > 0.6));
+    t.t = t.t.filter(([x, y]) => E.lowered(x, y) < 0.3);
+    const out = []; for (const r of t.r) { let run = []; const fl = () => { if (run.length >= 2) out.push({ ...r, pts: run }); run = []; }; for (const p of r.pts) { if (E.lowered(p[0], p[1]) > 1.2) fl(); else run.push(p); } fl(); } t.r = out;
+  }
+  function buildLod1(t) {
+    const g = new Geo(false, true), c = new THREE.Color();
+    for (const b of t.data.b) { const r = b.f; let gmin = 1e9; for (const p of r) gmin = Math.min(gmin, ground.at(p[0], p[1])); const top = gmin + b.e + (b.k === 'house' ? 1.6 : b.r === 'gable' ? 1.2 : 0), base = gmin - 0.5;
+      const pal = b.k === 'house' || b.k === 'garage' ? HP[b.id % HP.length] : [0.78, 0.77, 0.74]; c.setRGB(pal[0] * 0.8, pal[1] * 0.8, pal[2] * 0.8);
+      let A = 0; for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; A += p[0] * q[1] - q[0] * p[1]; } const ring = A < 0 ? r.slice().reverse() : r;
+      for (let i = 0; i < ring.length; i++) { const p = ring[i], q = ring[(i + 1) % ring.length]; g.quad(V(p[0], p[1], base), V(q[0], q[1], base), V(q[0], q[1], top), V(p[0], p[1], top), [0, 0, 1, 0, 1, 1, 0, 1], 0, c); }
+      const rc = c.clone().multiplyScalar(0.7); let tris = []; try { tris = THREE.ShapeUtils.triangulateShape(ring.map(p => new THREE.Vector2(p[0], p[1])), []); } catch (e) {}
+      for (const tr of tris) { const [a, b2, d] = tr.map(k => ring[k]); g.triangle(V(a[0], a[1], top), V(b2[0], b2[1], top), V(d[0], d[1], top), [0, 0, 0, 0, 0, 0], 0, rc); } }
+    const geo = g.build(); if (!geo) return null; const m = new THREE.Mesh(geo, lod1Mat); m.frustumCulled = false; return m;
+  }
+  function buildLod0(t) {
+    const grp = new THREE.Group(), D = t.data, cl = t.col ? NOCOL : col;
+    if (D.b.length) try { grp.add(buildBuildings({ buildings: D.b, tint: {} }, ground, T, cl, () => true).group); } catch (e) { console.warn('east bld', t.k, e); }
+    if (D.t.length) try { grp.add(buildTrees({ trees: D.t.map(([x, y, sp, s, r]) => [x, y, ground.at(x, y), sp, s, r]) }, T, cl, () => true, null, treeCards)); } catch (e) { console.warn('east trees', t.k, e); }
+    if (!t.roads) { t.roads = buildRoadTile(D.r, ground, T); root.add(t.roads); }
+    // street lights (simple sodium poles)
+    if (D.p.length) { const K = new Kit({ col: cl, ground, name: 'el' }); for (const [, x, y, a] of D.p) { const z = ground.at(x, y), ar = a * Math.PI / 180 + Math.PI / 2; K.cyl(x, y, z, 0.09, 7.5, poleM, { c: true }); K.box(x + Math.cos(ar) * 1.2, y + Math.sin(ar) * 1.2, z + 7.4, 2.4, 0.2, 0.15, poleM, { a: ar }); K.box(x + Math.cos(ar) * 2.2, y + Math.sin(ar) * 2.2, z + 7.25, 0.6, 0.3, 0.12, lampM, { a: ar }); } K.build(grp); }
+    t.col = true; return grp;
+  }
+  const poleM = mat({ map: T.steel, tint: 0x8a8e90 }), lampM = mat(0xffc070);
+  let inflight = 0;
+  function fetchTile(t) { t.st = 1; inflight++; fetch(E.vurl(`data/east/tiles/t_${t.k}.json`)).then(r => r.json()).then(d => { filterTile(d); t.data = d; t.st = 2; }).catch(e => { console.warn('tile', t.k, e); t.st = -1; }).finally(() => inflight--); }
+  // --- coast skin (2 m) chunks near the player ---
+  const SK = 128, skins = new Map();
+  for (let i = 0; i < CO.P.length; i += 4) { const [x, y] = CO.P[i]; for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) { const ki = Math.floor(x / SK) + dx, kj = Math.floor(y / SK) + dy, k = ki + ',' + kj; if (!skins.has(k)) skins.set(k, { ki, kj, cx: (ki + 0.5) * SK, cy: (kj + 0.5) * SK, mesh: null }); } }
+  const skinMats = [mat({ map: T.grass_dormant, vertexColors: true }), mat({ map: T.concrete, tint: 0x8c8780, vertexColors: true }), mat({ map: T.dirt, tint: 0xd8c8a0, vertexColors: true }), mat({ map: T.dirt, tint: 0x6a645c, vertexColors: true }), mat({ map: T.concrete, tint: 0xa8a49c, vertexColors: true })];
+  for (const m of skinMats) { m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -6; }
+  const hsh = (x, y) => { const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return v - Math.floor(v); };
+  const vn = (x, y) => { const i = Math.floor(x), j = Math.floor(y), f = x - i, g = y - j, u = f * f * (3 - 2 * f), w = g * g * (3 - 2 * g); return (hsh(i, j) * (1 - u) + hsh(i + 1, j) * u) * (1 - w) + (hsh(i, j + 1) * (1 - u) + hsh(i + 1, j + 1) * u) * w; };
+  function skinMesh(sk) {
+    const s = 2, n = SK / s, W = n + 1, x0 = sk.ki * SK, y0 = sk.kj * SK, P = [], cls = new Uint8Array(W * W), D = new Float32Array(W * W), SS = new Float32Array(W * W), keep = new Uint8Array(W * W);
+    for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) { const x = x0 + i * s, y = y0 + j * s, k = j * W + i, h = ground.at(x, y); P.push(x, y, h); const r = CO.q(x, y); if (!r) continue; D[k] = r.d; SS[k] = r.s;
+      if (r.d < -80 || r.d > 175) continue; keep[k] = 1; const ty = typeAt(r.s);
+      const sl = Math.abs(ground.at(x + 1.5, y) - ground.at(x - 1.5, y)) + Math.abs(ground.at(x, y + 1.5) - ground.at(x, y - 1.5));
+      let c = 0; if (h < 0.5) c = 3; else if (sl > 2.4) c = 1; else if (ty === 'beach' && r.d < 44) c = 2; else if (QP[ty] && r.d >= 0 && r.d < QP[ty][0] + 1) c = 4; else if (ty === 'cliff' && r.d < 30 && vn(x * 0.2, y * 0.2) > 0.62) c = 1;
+      cls[k] = c; }
+    const PRI = [0, 4, 2, 3, 1], buf = [[], [], [], [], []];
+    const push = (m, k) => buf[m].push(k);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const a = j * W + i, b = a + 1, c = a + W, d = c + 1; if (!(keep[a] & keep[b] & keep[c] & keep[d])) continue;
+      for (const tri of [[a, b, d], [a, d, c]]) { let best = 0; for (const q of tri) if (PRI[cls[q]] > PRI[best]) best = cls[q]; for (const q of tri) push(best, q); } }
+    const pos = [], uv = [], colA = [], groups = [];
+    for (let m = 0; m < 5; m++) { const st = pos.length / 3;
+      for (const k of buf[m]) { const x = P[k * 3], y = P[k * 3 + 1], h = P[k * 3 + 2]; pos.push(x, h, -y);
+        const n1 = vn(x * 0.09, y * 0.11), n2 = vn(x * 0.5 + 9, y * 0.5), n3 = vn(x * 1.9, y * 2.3);
+        let br = 0.8 + 0.3 * n1 + 0.12 * (n2 - 0.5), cr = 1, cg = 1, cb = 1;
+        if (m === 1) { uv.push(SS[k] / 5, h / 5); const strata = 0.9 + 0.08 * Math.sin(h * 1.3 + 3.0 * n1 + 2.2 * Math.sin(SS[k] * 0.045)) + 0.2 * (n3 - 0.5) + 0.15 * (vn(SS[k] * 0.3, h * 0.5) - 0.5); br *= strata; if (h > 6 && n2 > 0.66) { cr = 0.86; cg = 0.92; cb = 0.78; } if (h < 2.2) { br *= 0.7; } }   // banded rock, lichen, wet foot
+        else if (m === 2) { uv.push(x / 7, y / 7); br *= 0.92 + 0.1 * Math.sin(D[k] * 2.1 + n2 * 3); if (D[k] < 6) br *= 0.85; }   // ripples, darker toward the water
+        else if (m === 3) { uv.push(x / 6, y / 6); br *= 0.75 + 0.3 * n2; }
+        else if (m === 0) { uv.push(x / 6, y / 6); if (n3 > 0.8) br *= 0.8; cr = 1.02; cb = 0.9; }
+        else uv.push(x / 6, y / 6);
+        colA.push(Math.min(1.3, br * cr), Math.min(1.3, br * cg), Math.min(1.3, br * cb)); }
+      groups.push([st, pos.length / 3 - st]); }
+    if (!pos.length) return null;
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(colA, 3));
+    groups.forEach(([st, c], m) => c && g.addGroup(st, c, m)); g.computeVertexNormals();
+    const me = new THREE.Mesh(g, skinMats); me.frustumCulled = false; me.name = 'east-skin'; return me;
+  }
+  // --- coast props (built once) ---
+  const coastP = buildCoastProps({ root, S, ground, T, col, DAY, CO, E });
+  // --- streaming update ---
+  let lastT = 0;
+  function update() {
+    const cp = camera.position, cx = cp.x, cy = -cp.z;
+    let budget = 2;
+    // terrain LOD
+    for (const c of chunks) { const d = Math.max(Math.abs(c.cx - cx), Math.abs(c.cy - cy)) - CS / 2, want = d < 700 ? 1 : 4;
+      if (want !== c.lod && budget > 0) { const m = chunkMesh(c, want); if (m) { root.remove(c.mesh); c.mesh.geometry.dispose(); c.mesh = m; root.add(m); } c.lod = want; budget--; } }
+    // tiles
+    for (const t of tiles) { const d = Math.hypot(t.cx - cx, t.cy - cy);
+      if (t.st === 0 && d < 2900 && inflight < 3) fetchTile(t);
+      if (t.st >= 2) {
+        if (!t.lod1 && budget > 0 && d < 2900) { t.lod1 = buildLod1(t); if (t.lod1) root.add(t.lod1); budget--; }
+        if (d < 760 && !t.lod0 && budget > 0) { t.lod0 = buildLod0(t); root.add(t.lod0); budget -= 2; }
+        if (t.lod0 && d > 1500) { root.remove(t.lod0); t.lod0.traverse(o => { if (o.geometry) o.geometry.dispose(); }); t.lod0 = null; }
+        const near = !!t.lod0 && d < 1000; if (t.lod0) t.lod0.visible = near; if (t.lod1) t.lod1.visible = !near && d < 3000; if (t.roads) t.roads.visible = d < 1300;
+      } }
+    // coast skin
+    for (const sk of skins.values()) { const d = Math.hypot(sk.cx - cx, sk.cy - cy);
+      if (!sk.mesh && d < 520 && budget > 0) { sk.mesh = skinMesh(sk) || 0; if (sk.mesh) root.add(sk.mesh); budget--; }
+      else if (sk.mesh && d > 800) { root.remove(sk.mesh); sk.mesh.geometry.dispose(); sk.mesh = null; } else if (sk.mesh === 0 && d > 800) sk.mesh = null; }
+  }
+  const ready = () => tiles.filter(t => t.st >= 2).length;
+  // pre-warm around the player's start
+  return { root, update, paved: coastP.paved, CO, tiles, chunks, skins, ready, typeAt };
+}
+
+// ---------- coast props: quays, East Harbour, fishing docks, seawall, beaches, cliffs + talus + sea stacks, ice ----------
+function buildCoastProps({ root, S, ground, T, col, DAY, CO, E }) {
+  const K = new Kit({ col, ground, name: 'eastcoast' }), r = rng(2009);
+  const conc = mat({ map: T.concrete, tint: 0xc8c4bc }), conc2 = mat({ map: T.concrete, tint: 0x9a968e }), asph = mat({ map: T.asphalt, tint: 0xb0b0b0 });
+  const planks = mat({ map: T.planks, tint: 0xa89070 }), plankW = mat({ map: T.planks, tint: 0x7a6a58 }), wood = mat({ map: T.board, tint: 0x6a5038 }), bark = mat({ map: T.bark, tint: 0x9a9080 });
+  const steel = mat({ map: T.steel, tint: 0x8a9094 }), rust = mat({ map: T.steel, tint: 0x8a5a3a }), white = mat(0xe8e6e0), black = mat(0x1a1a1a), yellow = mat(0xd8a820), red = mat(0xb02a22), navy = mat(0x22304a), tire = mat(0x141414), green = mat(0x3a5a3a);
+  const L = CO.len, at = CO.at, fr = CO.frame;
+  const ok = (s, t, th = 0.98) => (typeW(s)[t] || 0) >= th;
+  // quays (harbour / seawall / docks): wall face at d=0 from the seabed up to the apron, cope (grindable), bollards + tyres
+  for (const t of ['harbour', 'seawall', 'docks']) {
+    let run = [];
+    const flush = () => { if (run.length > 1) { K.grind('rail_abs', run.map(([x, y]) => [x, y, 3.35])); } run = []; };
+    for (let s = 0; s < L; s += 4) { if (!ok(s, t)) { flush(); continue; } const a = at(s, 0.6), b = at(s + 4, 0.6); K.wall(a, b, -6.5, 9.5, 1.2, conc2); const c1 = at(s, 0.2), c2 = at(s + 4, 0.2); K.wall(c1, c2, 3.0, 0.35, 0.6, conc, { top: true }); run.push(c1);
+      if (Math.round(s) % 16 === 0) { const [x, y] = at(s, 1.4); K.cyl(x, y, 3.0, 0.22, 0.75, black, { c: true, top: true }); const f = fr(s); const [tx, ty] = at(s, -0.25); K.cyl(tx, ty, 1.6, 0.42, 0.35, tire, { rz: Math.PI / 2, a: f.a }); } }
+    flush();
+  }
+  // seawall promenade: rail, benches, lamps
+  for (let s = 0; s < L; s += 3) { if (!ok(s, 'seawall')) continue; const [x, y] = at(s, 0.9), [x2, y2] = at(s + 3, 0.9); K.box(x, y, 3.0, 0.08, 0.08, 1.05, steel); K.beam([x, y, 4.0], [x2, y2, 4.0], 0.07, steel);
+    if (Math.round(s) % 36 === 0) { const [bx, by] = at(s, 6); K.box(bx, by, 3.0, 1.8, 0.5, 0.45, wood, { c: true, top: true, kind: 'bench', a: fr(s).a }); const [lx, ly] = at(s + 18, 3); K.cyl(lx, ly, 3, 0.08, 5.5, steel); K.box(lx, ly, 8.4, 0.5, 0.5, 0.3, mat(0xffd890)); } }
+  // ---------- the East Harbour ----------
+  { const f0 = fr(SH);
+    // two piers out into the harbour
+    for (const ds of [-130, 120]) { const s = SH + ds, f = fr(s);
+      for (let d = 0; d > -72; d -= 3) { const [x, y] = at(s, d); K.box(x, y, 2.6, 6, 3.1, 0.4, planks, { a: f.a, top: true, c: false }); if (d % 9 === 0) for (const o of [-2.8, 2.8]) { const px = x + f.ux * o, py = y + f.uy * o; K.cyl(px, py, -6, 0.25, 9.4, wood); } }
+      const [ex, ey] = at(s, -72); K.box(ex, ey, 2.6, 7, 1, 1.0, wood, { a: f.a, c: true });
+      // boats moored along both sides
+      const names = ['MISS NUTANA', 'PRAIRIE GULL', 'LADY ADELAIDE', 'ERINDALE STAR', 'BRIARWOOD', 'KESTREL II', 'NORTHERN PIKE'];
+      for (let k = 0; k < 3; k++) for (const side of [-1, 1]) { if (r() < 0.25) continue; const d = -14 - k * 18, [x, y] = at(s + side * 7.8, d), Lb = 9 + r() * 5, hc = [white, navy, red, green][Math.floor(r() * 4)], a = f.a + Math.PI / 2;
+        K.box(x, y, -0.4, Lb, 3.2, 1.5, hc, { a }); K.box(x, y, 1.1, Lb * 0.95, 3.0, 0.15, plankW, { a, top: true }); const cx = x - Math.cos(a) * Lb * 0.15, cy = y - Math.sin(a) * Lb * 0.15; K.box(cx, cy, 1.25, Lb * 0.35, 2.2, 1.7, white, { a }); K.box(cx, cy, 2.95, Lb * 0.38, 2.4, 0.12, black, { a });
+        const nm = names[(k * 2 + (side > 0 ? 1 : 0) + (ds > 0 ? 3 : 0)) % names.length], st = signTex(256, 48, '#e8e6e0', [{ t: nm, size: 26, color: '#202020' }]); K.plane(x + Math.cos(a + Math.PI / 2) * 1.62, y + Math.sin(a + Math.PI / 2) * 1.62, 0.5, Lb * 0.5, 0.6, mat({ map: st, side: THREE.DoubleSide }), a); } }
+    // buildings on the apron / cove floor
+    const bld = (s, d, lx, ly, h, m, roofM) => { const [x, y] = at(s, d), a = fr(s).a; K.box(x, y, 2.9, lx, ly, h, m, { a, c: true, rep: 3 }); K.box(x, y, 2.9 + h, lx + 0.6, ly + 0.6, 0.4, roofM || conc2, { a, top: true }); return [x, y, a]; };
+    const shedM = mat({ map: T.board, tint: 0xb04a32 }), coM = mat({ map: T.board, tint: 0xd8d0b8 }), hmM = mat({ map: T.board, tint: 0x4a6a8a });
+    const [cx, cy, ca] = bld(SH - 190, 30, 34, 14, 7, coM, rust);
+    { const st = signTex(512, 96, '#1e2a3a', [{ t: 'EAST SIDE FISH CO-OP', size: 40, color: '#f0e8d0' }]); const [sx, sy] = at(SH - 190, 22.8); K.plane(sx, sy, 7.6, 12, 2.2, mat({ map: st, side: THREE.DoubleSide }), fr(SH - 190).a); }
+    bld(SH + 200, 24, 12, 9, 4.5, hmM); { const st = signTex(512, 96, '#f0eee6', [{ t: 'HARBOUR MASTER', size: 42, color: '#1a2a4a' }]); const [sx, sy] = at(SH + 200, 19.4); K.plane(sx, sy, 5.6, 7, 1.3, mat({ map: st, side: THREE.DoubleSide }), fr(SH + 200).a); }
+    bld(SH + 60, 34, 16, 10, 6, shedM, steel); { const st = signTex(256, 64, '#f0eee6', [{ t: 'ICE', size: 46, color: '#1a4a8a' }]); const [sx, sy] = at(SH + 60, 28.9); K.plane(sx, sy, 6.4, 3, 1.1, mat({ map: st, side: THREE.DoubleSide }), fr(SH + 60).a); }
+    // jib crane on the quay
+    { const [x, y] = at(SH - 40, 4), a = fr(SH - 40).a; K.cyl(x, y, 3, 0.5, 9, yellow, { c: true }); const [x2, y2] = at(SH - 40, -9); K.beam([x, y, 11.5], [x2, y2, 10.5], 0.5, yellow); K.beam([x2, y2, 10.5], [x2, y2, 4.5], 0.05, black); K.box(x2, y2, 4.0, 1.2, 1.2, 0.5, rust, { a }); }
+    // fish totes, drums, nets, pallets on the apron
+    for (let i = 0; i < 40; i++) { const s = SH - 240 + r() * 480, d = 6 + r() * 34; if (Math.abs(s - SH + 130) < 6 || Math.abs(s - SH - 120) < 6) continue; const [x, y] = at(s, d); const k = r();
+      if (k < 0.4) K.box(x, y, 3.0, 1.2, 1.0, 0.8, [mat(0x2a5a9a), mat(0xd8a020), white][i % 3], { a: r() * 3, c: true, top: true }); else if (k < 0.7) K.cyl(x, y, 3.0, 0.3, 0.9, [rust, navy, green][i % 3], { c: true, top: true }); else K.box(x, y, 3.0, 1.2, 1.0, 0.15, wood, { a: r() * 3, top: true }); }
+    // sign at the head of the cove (8th Street)
+    { const st = signTex(768, 192, '#203a2a', [{ t: 'EAST HARBOUR', size: 70, color: '#f2ecd8', y: 80 }, { t: '8th St E — Fish Co-op · Ice · Fuel', size: 30, color: '#d8d0b8', y: 150 }]); const e8 = E.e8th || [6874, -186]; const z = ground.at(e8[0], e8[1] + 9); K.box(e8[0] - 4, e8[1] + 9, z, 0.3, 0.3, 4.4, wood); K.box(e8[0] + 4, e8[1] + 9, z, 0.3, 0.3, 4.4, wood); K.plane(e8[0], e8[1] + 9.2, z + 3.3, 8.5, 2.1, mat({ map: st, side: THREE.DoubleSide }), 0); }
+    // harbour lamps (lit at night)
+    for (let s = SH - 230; s <= SH + 230; s += 46) { const [x, y] = at(s, 9); K.cyl(x, y, 3, 0.1, 7, steel); K.box(x, y, 9.9, 0.7, 0.7, 0.3, mat(0xffd890)); }
+  }
+  // ---------- Lakewood fishing docks (s 880..1300) ----------
+  { const sD = 1090, sheds = mat({ map: T.board, tint: 0x6a7a5a });
+    for (const ds of [-140, -40, 60, 150]) { const s = sD + ds, f = fr(s);
+      for (let d = 0; d > -44; d -= 2.5) { const [x, y] = at(s, d); K.box(x, y, 0.35, 2.4, 2.6, 0.3, plankW, { a: f.a, top: true }); }
+      for (const d of [-12, -26, -40]) { const [x, y] = at(s, d); K.box(x, y, 0.35, 8, 1.4, 0.3, plankW, { a: f.a + Math.PI / 2, top: true }); if (r() < 0.75) { const [bx, by] = at(s + 4, d - 0.4); K.box(bx, by, -0.2, 6, 2.0, 0.9, [white, navy, green][Math.floor(r() * 3)], { a: f.a + Math.PI / 2 }); } } }
+    for (const ds of [-100, 10, 110]) { const [x, y] = at(sD + ds, 16), a = fr(sD + ds).a; K.box(x, y, 2.9, 10, 7, 4, sheds, { a, c: true }); K.box(x, y, 6.9, 10.6, 7.6, 0.3, rust, { a, top: true }); }
+    { const st = signTex(512, 128, '#3a2a1e', [{ t: 'LAKEWOOD FISHING DOCKS', size: 38, color: '#f0e0c0' }]); const [x, y] = at(sD, 28), a = fr(sD).a; const z = ground.at(x, y); K.box(x - 3 * Math.cos(a), y - 3 * Math.sin(a), z, 0.25, 0.25, 4, wood); K.box(x + 3 * Math.cos(a), y + 3 * Math.sin(a), z, 0.25, 0.25, 4, wood); K.plane(x, y, z + 3.1, 6.4, 1.5, mat({ map: st, side: THREE.DoubleSide }), a); }
+    // boat launch ramp
+    for (let d = 2; d > -20; d -= 3) { const [x, y] = at(sD - 190, d), z = Math.max(-1.5, ground.at(x, y)); K.box(x, y, z - 0.2, 3, 6, 0.3, conc2, { a: fr(sD - 190).a, top: true }); }
+  }
+  // ---------- beaches: driftwood, boulders, lifeguard chairs, signs, fire rings, an overturned canoe, a stair down the bluff ----------
+  const beaches = []; { let st = null; for (let s = 0; s < L; s += 10) { const b = ok(s, 'beach', 0.95); if (b && st === null) st = s; if (!b && st !== null) { beaches.push([st, s]); st = null; } } }
+  const boul = [];
+  for (const [sa, sb] of beaches) {
+    for (let i = 0; i < (sb - sa) / 16; i++) { const s = sa + r() * (sb - sa), d = 2 + r() * 34, [x, y] = at(s, d), z = ground.at(x, y); if (z < 0.2) continue; K.cyl(x, y, z + 0.15, 0.16 + r() * 0.12, 3 + r() * 4, bark, { rz: Math.PI / 2, a: r() * 6 }); }
+    for (let i = 0; i < (sb - sa) / 9; i++) { const s = sa + r() * (sb - sa), d = -6 + r() * 50, [x, y] = at(s, d); boul.push([x, y, ground.at(x, y) - 0.3, 0.4 + r() * 1.2, r() * 6]); }
+    const sm = (sa + sb) / 2, [lx, ly] = at(sm, 26), lz = ground.at(lx, ly);
+    for (const [dx, dy] of [[-0.7, -0.7], [0.7, -0.7], [-0.7, 0.7], [0.7, 0.7]]) K.box(lx + dx, ly + dy, lz, 0.12, 0.12, 2.6, white); K.box(lx, ly, lz + 2.6, 1.8, 1.8, 0.12, white, { top: true }); K.box(lx, ly, lz + 2.72, 1.2, 0.5, 0.6, red);
+    { const stx = signTex(512, 256, '#f2f0e8', [{ t: 'NO LIFEGUARD ON DUTY', size: 40, color: '#c81e14', y: 80 }, { t: 'SWIM AT YOUR OWN RISK', size: 32, color: '#1a1a1a', y: 150 }, { t: 'WATER TEMP 2°C', size: 28, color: '#1a1a1a', y: 205 }]);
+      const [sx, sy] = at(sm + 12, 46), sz = ground.at(sx, sy); K.box(sx, sy, sz, 0.12, 0.12, 2.2, steel); K.plane(sx, sy, sz + 2.1, 1.6, 0.8, mat({ map: stx, side: THREE.DoubleSide }), fr(sm).a); }
+    { const [fx, fy] = at(sm - 40, 20), fz = ground.at(fx, fy); for (let k = 0; k < 9; k++) { const a = k / 9 * Math.PI * 2; boul.push([fx + Math.cos(a) * 1.1, fy + Math.sin(a) * 1.1, fz - 0.1, 0.28, k]); } K.cyl(fx, fy, fz, 0.6, 0.05, mat(0x1a1612)); }
+    { const [cx, cy] = at(sm + 60, 14), cz = ground.at(cx, cy); K.box(cx, cy, cz, 5.2, 0.9, 0.45, red, { a: fr(sm).a + 0.4, c: true, top: true }); }
+    // timber stair down the bluff (d 40 → 110)
+    { const s = sa + (sb - sa) * 0.3, f = fr(s); for (let d = 110; d >= 38; d -= 1.2) { const [x, y] = at(s, d), z = ground.at(x, y); K.box(x, y, z - 0.05, 2.2, 1.2, 0.22, plankW, { a: f.a, top: true }); if (Math.round(d * 10) % 6 === 0) { const [hx, hy] = at(s + 1.2, d); K.cyl(hx, hy, z, 0.05, 1.0, wood); } } }
+  }
+  // ---------- cliffs: talus at the foot, outcrops on the face, sea stacks off the headlands, guard rail where streets end ----------
+  const talus = [], outc = [];
+  for (let s = 0; s < L; s += 3) { if (!ok(s, 'cliff', 0.95)) continue;
+    for (let k = 0; k < 2; k++) { const d = -3 + r() * 8, [x, y] = at(s + r() * 2, d); talus.push([x, y, ground.at(x, y) - 0.4, 0.9 + r() * 2.2, r() * 6]); }
+    if (r() < 0.45) { const d = 2 + r() * 9, [x, y] = at(s, d); outc.push([x, y, ground.at(x, y) - 1.2, 1.8 + r() * 2.8, r() * 6]); } }
+  for (let s = 600; s < L - 1500; s += 900 + r() * 500) { if (!ok(s, 'cliff', 0.95)) continue; const d0 = -26 - r() * 30, [x, y] = at(s, d0); const hgt = 10 + r() * 16; for (let z = -8; z < hgt; z += 3.2) outc.push([x + (r() - 0.5) * 2, y + (r() - 0.5) * 2, z, 4.5 - z / hgt * 1.8 + r(), r() * 6]); }
+  const rockMs = [mat({ map: T.concrete, tint: 0x7e7a74 }), mat({ map: T.concrete, tint: 0x5e5a55 }), mat({ map: T.concrete, tint: 0x948e84 })];
+  const inst = (list, geo) => { const per = [[], [], []]; list.forEach((p, i) => per[i % 3].push(p)); per.forEach((lst, m) => { if (!lst.length) return; const im = new THREE.InstancedMesh(geo, rockMs[m], lst.length), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
+    lst.forEach(([x, y, z, sc, a], i) => { e.set(a, a * 1.7, a * 0.3); q.setFromEuler(e); m4.compose(V(x, y, z), q, new THREE.Vector3(sc * 1.3, sc * (0.7 + (i % 5) * 0.12), sc * 1.1)); im.setMatrixAt(i, m4); }); im.frustumCulled = false; root.add(im); }); };
+  inst(talus, new THREE.DodecahedronGeometry(1, 0)); inst(outc, new THREE.IcosahedronGeometry(1, 0)); inst(boul, new THREE.DodecahedronGeometry(1, 0));
+  for (const p of outc) if (p[3] > 2.4 && p[2] > -1) col.addCircle(p[0], p[1], p[3] * 0.9, { zTop: p[2] + p[3], kind: 'rock' });
+  // beach grass + shrubs on the bluff tops (cards)
+  { const list = []; for (let s = 0; s < L; s += 5) { const d = 8 + r() * 40, [x, y] = at(s, d), z = ground.at(x, y); if (z < 2 || r() < 0.4) continue; list.push([x, y, z]); }
+    const g = new THREE.PlaneGeometry(1.6, 1.0).translate(0, 0.45, 0), g2 = g.clone().rotateY(Math.PI / 2), im = new THREE.InstancedMesh(mergeTwo(g, g2), mat({ map: T.tree_shrub, alphaTest: 0.35, side: THREE.DoubleSide, tint: 0xc8b890 }), list.length), m4 = new THREE.Matrix4(), q = new THREE.Quaternion();
+    list.forEach(([x, y, z], i) => { m4.compose(V(x, y, z), q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), i * 2.4), new THREE.Vector3(1, 1, 1).multiplyScalar(0.7 + (i % 7) * 0.12)); im.setMatrixAt(i, m4); }); im.frustumCulled = false; root.add(im); }
+  // guard rail + K-rails at cut street ends near the cliff top
+  for (const rd of E.roads) { if (rd.e && E.extraRoads?.some(x => x.n === rd.n && x.pts === rd.pts)) continue; const P = rd.pts; if (P.length < 2) continue;
+    for (const [a, b] of [[P[P.length - 2], P[P.length - 1]], [P[1], P[0]]]) { const q = CO.q(b[0], b[1]); if (!q || q.d > 40 || q.d < 0 || !ok(q.s, 'cliff', 0.5)) continue;
+      const ang = Math.atan2(b[1] - a[1], b[0] - a[0]), nx = -Math.sin(ang), ny = Math.cos(ang), hw = (rd.w || 9) / 2 + 1; for (let v = -hw; v <= hw; v += 2.1) { const x = b[0] + nx * v, y = b[1] + ny * v, z = ground.at(x, y); K.box(x, y, z, 2.0, 0.6, 0.8, conc, { a: ang + Math.PI / 2, c: true, top: true }); } } }
+  // ---------- shore ice pans ----------
+  { const n = 260, pans = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 7).rotateX(-Math.PI / 2), mat({ map: T.ice, tint: 0xf2f4f6 }), n), m4 = new THREE.Matrix4(), q = new THREE.Quaternion();
+    for (let i = 0; i < n; i++) { const s = r() * (L - 2500), t = typeAt(s), d = -(t === 'beach' ? 34 : 6) - r() * 60; if (t === 'harbour') { pans.setMatrixAt(i, m4.makeScale(0, 0, 0)); continue; } const [x, y] = at(s, d), sc = 1.5 + r() * 5; m4.compose(V(x, y, 0.1), q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), r() * 6), new THREE.Vector3(sc, 1, sc * (0.6 + r() * 0.5))); pans.setMatrixAt(i, m4); }
+    pans.frustumCulled = false; root.add(pans); }
+  K.build(root);
+  const paved = (x, y) => { const q = CO.q(x, y); if (!q) return false; const t = typeAt(q.s); return !!(QP[t] && q.d > 0 && q.d < QP[t][0]); };
+  return { paved };
+}
+function mergeTwo(a, b) { const g = new THREE.BufferGeometry(); const pa = a.attributes.position.array, pb = b.attributes.position.array, ua = a.attributes.uv.array, ub = b.attributes.uv.array; g.setAttribute('position', new THREE.Float32BufferAttribute([...pa, ...pb], 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute([...ua, ...ub], 2)); const ia = Array.from(a.index.array), na = pa.length / 3; g.setIndex([...ia, ...Array.from(b.index.array).map(i => i + na)]); g.computeVertexNormals(); return g; }

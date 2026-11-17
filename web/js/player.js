@@ -356,17 +356,19 @@ export class Player {
     // stamina: sprinting drains it (faster when heavy), walking/standing refills; empty = no sprint until it recovers to 25%
     const lm = this.loadMul ?? 1; this.stam ??= 1; if (run && (ix || iy) && !this.winded) { this.stam -= dt * (0.09 + (1 - lm) * 0.35); if (this.stam <= 0) { this.stam = 0; this.winded = true; this.pop?.('Winded — too heavy to keep sprinting', 1.2); } } else { this.stam = Math.min(1, this.stam + dt * 0.12); if (this.winded && this.stam > 0.25) this.winded = false; }
     const CR = window.__CRIP, lk = CR ? CR.legK() : 1, lame = lk < 1;   // crippled legs: no sprint, slower walk
-    if (ix || iy) { const a = camYaw + Math.atan2(-ix, iy); const sp = (run && !this.winded && !lame ? 5.4 : 1.8 * lk) * lm; tx = Math.cos(a) * sp; ty = Math.sin(a) * sp; }
+    const AIM = !!window.__SHOOT?.aiming;   // t359u: aiming = strafe at a careful walk, body faces the crosshair, no auto-vault (stay in cover)
+    if (ix || iy) { const a = camYaw + Math.atan2(-ix, iy); const sp = AIM ? 1.45 * lk * lm : (run && !this.winded && !lame ? 5.4 : 1.8 * lk) * lm; tx = Math.cos(a) * sp; ty = Math.sin(a) * sp; }
     const air = this.sub === 'air';
     const acc = air ? 6 : (this.landLock > 0 ? 4 : 18);                       // air control: steer, but less
     this.hv.x += (tx - this.hv.x) * Math.min(1, acc * dt); this.hv.y += (ty - this.hv.y) * Math.min(1, acc * dt);
     const sp = Math.hypot(this.hv.x, this.hv.y);
-    if (sp > 0.2) { const target = Math.atan2(this.hv.y, this.hv.x); let d = target - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); this.yaw += d * Math.min(1, dt * (air ? 4 : 10)); }
+    if (AIM && !air) { let d = camYaw - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); this.yaw += d * Math.min(1, dt * 16); }
+    else if (sp > 0.2) { const target = Math.atan2(this.hv.y, this.hv.x); let d = target - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); this.yaw += d * Math.min(1, dt * (air ? 4 : 10)); }
     this.p.x += this.hv.x * dt; this.p.y += this.hv.y * dt;
     const hit = W.col.resolve(this.p, 0.35, this.z, PK.STEP);
     if (!air) {
       // auto vault/mantle when pushing into an obstacle for a moment
-      if (hit && (ix || iy) && isFinite(hit.item?.zTop)) { this.pushT += dt; if (this.pushT > (run ? 0.08 : 0.25) && this.tryParkour(false)) { this.pushT = 0; return; } } else this.pushT = 0;
+      if (hit && (ix || iy) && !AIM && isFinite(hit.item?.zTop)) { this.pushT += dt; if (this.pushT > (run ? 0.08 : 0.25) && this.tryParkour(false)) { this.pushT = 0; return; } } else this.pushT = 0;
       const s = W.surface(this.p.x, this.p.y, this.z + 0.45);
       if (s < this.z - 0.45) { this.sub = 'air'; this.vz = 0; this.fallFrom = this.z; this.play('Jump_Loop', 0.15); }
       else { this.z += (s - this.z) * Math.min(1, dt * 20); if (Math.abs(s - this.z) < 0.02) this.z = s; this.fallFrom = this.z;
@@ -506,7 +508,7 @@ export class Player {
     this.mixer.update(dt);
     const skate = this.mode === 'skate' && this.sub !== 'bail' && !this.downed;
     this.obj.position.copy(V(this.p.x, this.p.y, this.z + (skate ? 0.11 : 0)));
-    const face = -this.yaw + Math.PI / 2 + (skate ? -Math.PI / 2 + (this.slideVis || 0) : 0);   // sideways stance on the board
+    const face = this.yaw + Math.PI / 2 + (skate ? -Math.PI / 2 + (this.slideVis || 0) : 0);   // sideways stance on the board
     this.obj.rotation.order = 'YXZ'; this.obj.rotation.set(0, face, 0); if (skate) { this.obj.rotation.x = (this.lean || 0); this.landSquash = Math.max(0, (this.landSquash || 0) - dt * 4); this.obj.position.y -= (this.landSquash || 0) * 0.08; }
     this.board.visible = this.mode === 'skate';
     this.backBoard.visible = this.mode === 'walk' && this.hasBoard();
@@ -518,7 +520,7 @@ export class Player {
         const lift = this.sub === 'air' ? Math.min(0.25, Math.max(0, this.vz * 0.05)) + 0.05 : 0;
         this.board.position.copy(V(this.p.x, this.p.y, this.z + lift));
         const manualTilt = this.sub === 'manual' ? (this.manualName === 'Nose Manual' ? -1 : 1) * (0.26 + Math.max(-0.13, Math.min(0.13, (this.balance || 0) / 60 * 0.13))) : 0;
-        this.slideVis = (this.slideVis || 0) + ((this.slide ? 1.3 : 0) - (this.slideVis || 0)) * Math.min(1, dt * 10); this.board.rotation.set(0, 0, 0); this.board.rotateY(-this.yaw + Math.PI / 2 + yawx + this.slideVis); this.board.rotateX(-manualTilt); this.board.rotateZ(roll);
+        this.slideVis = (this.slideVis || 0) + ((this.slide ? 1.3 : 0) - (this.slideVis || 0)) * Math.min(1, dt * 10); this.board.rotation.set(0, 0, 0); this.board.rotateY(this.yaw + Math.PI / 2 + yawx + this.slideVis); this.board.rotateX(-manualTilt); this.board.rotateZ(roll);
       }
     }
     this.poseFx?.(dt);   // procedural layer on top of the clips: skate stance/push/air tuck, gun hold + aim + recoil, final stand (playerfx.js)

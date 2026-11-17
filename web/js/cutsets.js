@@ -22,7 +22,7 @@ const TX = {
 const B = (c, map) => new THREE.MeshBasicMaterial({ color: c, map: map || null });
 
 export function buildCutSets(scene) {
-  const O = { x: 4000, y: 4000, h: 300 };   // off-map origin
+  const O = { x: 4000, y: -30000, h: 300 };   // off-map origin (M5b: moved far south — the east side now covers x 4000)
   const sets = {};
   // ---------------- 5th-floor hallway ----------------
   { const g = new THREE.Group(), L = 24, W = 2.0, Hc = 2.45; const box = (sx, sy, sz, m, x, y, z) => { const b = new THREE.Mesh(new THREE.BoxGeometry(sx, sz, sy), m); b.position.copy(V(O.x + x, O.y + y, O.h + z)); g.add(b); return b; };

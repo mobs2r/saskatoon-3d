@@ -12,7 +12,7 @@ import { sfx } from './dialogue.js';
 import { makePerson } from './life.js';
 import { ragdollStart } from './missions.js';
 
-const STREETS = /^(8th Street (East|West)|Broadway Avenue|Victoria Avenue|Main Street|Taylor Street( West)?)$/;
+const STREETS = /^(8th Street (East|West)|Broadway Avenue|Victoria Avenue|Main Street|Taylor Street( West| East)?|Preston Avenue( South| North)?|Clarence Avenue( South)?|College Drive|Circle Drive( East)?|Boychuk Drive|14th Street East|Attridge Drive|108th Street|Central Avenue|McKercher Drive|Arlington Avenue|Acadia Drive|Ruth Street East|Main Street East|Wiggins Avenue( South)?|Cumberland Avenue( South)?|Lorne Avenue)$/;   // M5b: east-side arterials
 const MODELS = ['sunfire', 'civic', 'caravan', 'crownvic', 'silverado', 'f150'], COLS = ['silver', 'white', 'maroon', 'darkgreen', 'navy', 'black', 'champagne', 'red'];
 const CAP = 4;
 
@@ -20,13 +20,14 @@ export class Traffic {
   constructor({ scene, S, ground, col, player, cars, life, veh }) {
     Object.assign(this, { scene, ground, col, player, cars, life, veh }); this.list = []; this.t = 0; this.spawnT = 2;
     if (/[?&]shot=/.test(location.search) && !/[?&](shot=traffic|traffic=1)/.test(location.search)) this.off = true;
-    const B = S.play?.bounds || [-1e9, -1e9, 1e9, 1e9], inside = (p) => p[0] > B[0] + 20 && p[0] < B[2] - 20 && p[1] > B[1] + 20 && p[1] < B[3] - 20;
+    const B = S.play?.bounds || [-1e9, -1e9, 1e9, 1e9], inside = (p) => (p[0] > B[0] + 20 && p[0] < B[2] - 20 && p[1] > B[1] + 20 && p[1] < B[3] - 20) || (S.play?.extra || []).some(e => p[0] > e[0] && p[0] < e[2] && p[1] > e[1] && p[1] < e[3]);
     this.lanes = [];
     for (const r of S.roads) {
       if (!STREETS.test(r.n || '') || r.br || r.tu) continue;
       let cur = []; const flush = () => { if (cur.length > 1) { let L = 0; for (let i = 1; i < cur.length; i++) L += Math.hypot(cur[i][0] - cur[i - 1][0], cur[i][1] - cur[i - 1][1]); if (L > 120) this.lanes.push({ pts: cur, L, n: r.n, w: r.w || 10, oneway: !!r.ow }); } cur = []; };
       for (const p of r.pts) { if (inside(p)) cur.push(p); else flush(); } flush();
     }
+    for (const l of this.lanes) { let a = 1e9, b = 1e9, c = -1e9, d = -1e9; for (const p of l.pts) { a = Math.min(a, p[0]); b = Math.min(b, p[1]); c = Math.max(c, p[0]); d = Math.max(d, p[1]); } l.bb = [a, b, c, d]; }
     this.raidN = 0;
   }
   // position / heading at distance s along lane polyline, offset sideways by off (right of travel when dir=+1)
@@ -37,8 +38,9 @@ export class Traffic {
   }
   spawn() {
     const P = this.player.p; if (!this.lanes.length) return;
+    const NL = this.lanes.filter(l => P.x > l.bb[0] - 115 && P.x < l.bb[2] + 115 && P.y > l.bb[1] - 115 && P.y < l.bb[3] + 115); if (!NL.length) return;
     for (let tries = 0; tries < 20; tries++) {
-      const l = this.lanes[Math.floor(Math.random() * this.lanes.length)], s = Math.random() * l.L, dir = l.oneway ? 1 : (Math.random() < 0.5 ? 1 : -1), q = this.at(l, s, dir, l.oneway ? 0 : 2.0), d = Math.hypot(q.x - P.x, q.y - P.y);
+      const l = NL[Math.floor(Math.random() * NL.length)], s = Math.random() * l.L, dir = l.oneway ? 1 : (Math.random() < 0.5 ? 1 : -1), q = this.at(l, s, dir, l.oneway ? 0 : 2.0), d = Math.hypot(q.x - P.x, q.y - P.y);
       if (d < 60 || d > 110 || this.list.some(c => Math.hypot(c.x - q.x, c.y - q.y) < 25)) continue;
       const raider = this.raidN < 2 && Math.random() < 0.45, m = raider ? (Math.random() < 0.6 ? 'silverado' : 'f150') : MODELS[Math.floor(Math.random() * MODELS.length)];
       const pr = this.cars?.userData.protos?.[m], dim = this.cars?.userData.DIM?.[m]; if (!pr) continue;

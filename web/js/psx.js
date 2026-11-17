@@ -259,7 +259,10 @@ export function terrainMaterial(T, meta) {
         else if (cls == 14) base = texture2D(tRock, uv).rgb * 0.6;
         else if (cls == 10) base = texture2D(tDirt, uv).rgb * 1.3;
         // steep banks: exposed soil
-        if (vUpN < 0.82 && cls != 6 && cls != 7) base = mix(base, texture2D(tDirt, uv).rgb, smoothstep(0.82, 0.6, vUpN));
+        // steep banks / bluffs: side-projected (world x+y, height) so faces never smear into stripes; soil grading into banded rock
+        if (vUpN < 0.82 && cls != 6 && cls != 7) { vec2 sp = vec2(wxy.x + wxy.y, vWorld.y); vec3 soil = texture2D(tDirt, sp / 5.0).rgb * (0.85 + 0.25 * vnoise(sp * 0.35));
+          vec3 rk = texture2D(tConc, vec2(wxy.x - wxy.y, vWorld.y) / 7.0).rgb * vec3(0.62, 0.6, 0.57) * (0.8 + 0.08 * sin(vWorld.y * 1.3 + 3.0 * vnoise(sp * 0.03)) + 0.3 * vnoise(sp * 0.6));
+          base = mix(base, mix(soil, rk, smoothstep(0.66, 0.42, vUpN)), smoothstep(0.82, 0.6, vUpN)); }
         float lv = m.g * (0.7 + 0.6 * vnoise(wxy * 0.6));
         base = mix(base, texture2D(tLeaves, uv).rgb, clamp(lv * 1.2, 0.0, 0.85));
         // sparse dusting: only strongest patches, broken up at fine scale
@@ -277,11 +280,11 @@ export function riverMaterial(T, meta) {
   const r = meta.region;
   return new THREE.ShaderMaterial({
     uniforms: { ...PSX.uniforms, mask: { value: T.rivermask }, tIce: { value: T.ice }, tWater: { value: T.water }, tSnow: { value: T.snow },
-      uRegion: { value: new THREE.Vector4(r[0], r[1], r[2] - r[0], r[3] - r[1]) }, uEastX: { value: meta.eastX || new Array(64).fill(1e5) } },
+      uRegion: { value: new THREE.Vector4(r[0], r[1], r[2] - r[0], r[3] - r[1]) }, uSeaM: { value: meta.seaMask?.tex || null }, uSeaR: { value: new THREE.Vector4(...(meta.seaMask?.region || [0, 0, 1, 1])) }, uSeaOn: { value: meta.seaMask ? 1 : 0 } },
     defines: { PERSP: '' },
     vertexShader: VERT_HEAD + VERT_MAIN.replace('vec2 tuv = uv * uUvScale;', 'vec2 tuv = vec2(position.x, -position.z) / 8.0;'),
     fragmentShader: /* glsl */`
-      uniform sampler2D mask, tIce, tWater, tSnow; uniform vec4 uRegion; uniform vec3 uFogCol; uniform float uTime; uniform float uEastX[64];
+      uniform sampler2D mask, tIce, tWater, tSnow; uniform vec4 uRegion; uniform vec3 uFogCol; uniform float uTime; uniform sampler2D uSeaM; uniform vec4 uSeaR; uniform float uSeaOn;
       varying vec3 vUvw; varying vec3 vLight; varying float vFog; varying vec3 vWorld; varying float vUpN;
       float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
@@ -291,7 +294,7 @@ export function riverMaterial(T, meta) {
         vec2 wxy = vec2(vWorld.x, -vWorld.z);
         float open = texture2D(mask, (wxy - uRegion.xy) / uRegion.zw).r;
         open = max(open, smoothstep(-1640.0, -1700.0, wxy.y));   // M4: the sea south of the island is open water (shore ice is meshed)
-        { float fy = clamp((wxy.y + 2400.0) / 3700.0 * 63.0, 0.0, 62.999); int i0 = int(floor(fy)); float ex = mix(uEastX[i0], uEastX[i0 + 1], fract(fy)); open = max(open, smoothstep(ex + 2.0, ex + 40.0, wxy.x)); }   // M5a: the sea east of the island
+        if (uSeaOn > 0.5) { vec2 rg = (wxy - uRegion.xy) / uRegion.zw; if (rg.x > 1.0 || rg.y > 1.0) open = 0.0; open = max(open, smoothstep(0.35, 0.75, texture2D(uSeaM, (wxy - uSeaR.xy) / uSeaR.zw).r)); }   // M5b: the sea round the east side (coast mask); the river beyond the old mask is ice
         vec3 ice = mix(texture2D(tIce, uv).rgb, texture2D(tSnow, uv * 0.5).rgb, smoothstep(0.4, 0.8, vnoise(wxy * 0.05)));
         // pressure ridges: thin bright/dark bands following a warped noise field
         float rr = abs(fract(vnoise(wxy * 0.02) * 6.0 + vnoise(wxy * 0.15) * 0.4) - 0.5);

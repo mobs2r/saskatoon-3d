@@ -62,6 +62,9 @@ body.titling #hud,body.titling #gta,body.titling #garea,body.titling #radar,body
     options: () => [
       { t: `Mouse sensitivity   ${OPTS.sens.toFixed(2)}`, go: () => { OPTS.sens = OPTS.sens >= 2 ? 0.25 : +(OPTS.sens + 0.25).toFixed(2); saveOpts(); show('options', 0); }, adj: (d) => { OPTS.sens = Math.min(2, Math.max(0.25, +(OPTS.sens + d * 0.25).toFixed(2))); saveOpts(); show('options', 0); } },
       { t: `Invert look   ${OPTS.invY ? 'On' : 'Off'}`, go: () => { OPTS.invY = !OPTS.invY; saveOpts(); show('options', 1); } },
+      { t: `Aim sensitivity   ${(OPTS.aimSens ?? 0.6).toFixed(2)}`, go: () => { OPTS.aimSens = (OPTS.aimSens ?? 0.6) >= 1.5 ? 0.25 : +((OPTS.aimSens ?? 0.6) + 0.05).toFixed(2); saveOpts(); show('options', 2); }, adj: (d) => { OPTS.aimSens = Math.min(1.5, Math.max(0.2, +((OPTS.aimSens ?? 0.6) + d * 0.05).toFixed(2))); saveOpts(); show('options', 2); } },
+      { t: `Aim assist   ${OPTS.aimAssist ? 'On' : 'Off'}`, go: () => { OPTS.aimAssist = !OPTS.aimAssist; saveOpts(); show('options', 3); } },
+      { t: `Shoulder   ${(OPTS.shoulder ?? 1) > 0 ? 'Right' : 'Left'}  (Z swaps in game)`, go: () => { OPTS.shoulder = -(OPTS.shoulder ?? 1); saveOpts(); show('options', 4); } },
       { t: 'Back', go: () => show('main', 2) }],
     controls: () => [{ t: 'Back', go: () => show('main', 3) }],
   };

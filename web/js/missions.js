@@ -123,7 +123,7 @@ export class Missions {
     // 'coming soon' jobs: the giver talks (story), then the job is parked until its content update ships; marker stays, nothing is started
     if (d.comingSoon) { this.markers.forEach(m => m.visible = false); const P = this.player; this.dlg.play(d.briefing, () => { this.pop(d.comingSoon, '#ffd21a'); const a = Math.atan2(P.p.y - d.start[1], P.p.x - d.start[0]) || 0; P.p.x = d.start[0] + Math.cos(a) * 2.6; P.p.y = d.start[1] + Math.sin(a) * 2.6; this.markers.forEach(m => m.visible = true); }); return; }
     if (d.time != null) window.__DAY?.set(d.time);   // missions can pin a time of day
-    this._lastD = d; this.active = { d, step: -1, score: 0, t0: this.t, bites: 0, lames: 0, tshots: 0, armed: false, objT: 0 };
+    this._lastD = d; this.active = { d, step: -1, score: 0, t0: this.t, bites: 0, lames: 0, tshots: 0, armed: false, objT: 0, skate0: this.player.score };
     this.markers.forEach(m => m.visible = false);
     this.dlg.play(d.briefing, () => this.nextObjective());
   }
@@ -155,15 +155,19 @@ export class Missions {
     // that is what provokes them (life.js).
     if (window.__NOGUN) { this.pop('No guns in here', '#ffd21a'); return; }
     if ((window.__JAM || 0) > performance.now() && this.player.weapon()) { this.pop('Jammed! (Bramble)', '#bfd8ff'); return; }
-    const A = this.active, P = this.player, L = this.life; const sw = window.__CRIP?.sway || [0, 0]; this.ray.setFromCamera(new THREE.Vector2(sw[0], sw[1]), this.camera);   // crippled arms: the aim drifts this.ray.far = /frost/i.test(P.weapon() || '') ? 140 : 40;
+    const A = this.active, P = this.player, L = this.life; const sw = window.__CRIP?.sway || [0, 0], SH = window.__SHOOT, sp = SH ? SH.spreadNdc() : [0, 0]; this.ray.setFromCamera(new THREE.Vector2(sw[0] + sp[0], sw[1] + sp[1]), this.camera);   // t359u: shot spread = crosshair bloom   // crippled arms: the aim drifts this.ray.far = /frost/i.test(P.weapon() || '') ? 140 : 40;
     const targets = [...this.zombies, ...(L ? L.zombies : [])].filter(z => !z.userData.dead), npcs = L ? L.npcs.filter(n => !n.userData.dead) : [];
-    const hits = this.ray.intersectObjects([...targets, ...npcs], true);
+    let hits = this.ray.intersectObjects([...targets, ...npcs], true);
+    // aim assist (Options, OFF by default): a miss within ~4% of screen of a dead one's chest snaps to it
+    if (!hits.length && SH?.assist()) { let best = null, bd = 0.08; const v = new THREE.Vector3(); for (const z of targets) { v.copy(z.position); v.y += 1.2; if (v.distanceTo(this.camera.position) > 45) continue; v.project(this.camera); if (v.z > 1) continue; const dd = Math.hypot(v.x - sw[0], v.y - sw[1]); if (dd < bd) { bd = dd; best = [v.x, v.y]; } }
+      if (best) { this.ray.setFromCamera(new THREE.Vector2(best[0], best[1]), this.camera); hits = this.ray.intersectObjects([...targets, ...npcs], true); } }
     const pp = V(P.p.x, P.p.y, P.z + 1);
     const melee0 = P.mode === 'walk' && hits.length && hits[0].object.userData.zombie && hits[0].object.userData.zombie.position.distanceTo(pp) < 2.6;
     if (!melee0 && !useRound(P, (t, c) => this.pop(t, c))) return;   // ammo: clip/reserve per gun type (gtahud.js)
     this.flash(); dispatchEvent(new CustomEvent('exhibit-shot', { detail: { melee: melee0 } }));
     if (!hits.length) return;
     const o = hits[0].object;
+    { const hu = o.userData.zombie || o.userData.npc; if (hu) queueMicrotask(() => { const kill = !!hu.userData?.dead; SH?.hit(kill); dispatchEvent(new CustomEvent('exhibit-hit', { detail: { kill, melee: melee0 } })); }); }   // t359u hit marker + tick
     if (o.userData.npc && !o.userData.zombie) { const n = o.userData.npc, melee = n.position.distanceTo(pp) < 2.6 && P.mode === 'walk'; L.attackNpc(n, melee, hits[0]); return; }
     const z = o.userData.zombie, d = z.position.distanceTo(pp), amb = !!z.userData.ambient;
     const FR = /frost/i.test(P.weapon() || '');   // Frost's Rifle: most powerful gun in the game — one-shot kills, no lameshot rule, 4 dmg on bosses

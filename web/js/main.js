@@ -56,7 +56,9 @@ import { prepSouth, buildSouth } from './south.js';
 import { buildExpo } from './expo.js';
 import { prepRiverLanding, buildRiverLanding } from './riverlanding.js';
 import { prepRail, buildRail } from './rail.js';
-import { prepEast, buildEast } from './eastcoast.js';
+import { initShooter } from './shooter.js';
+import { installFactionJobs } from './factionjobs.js';
+import { loadEast, installEastGround, prepEastCoast, buildEastSide, FINE as EAST_FINE } from './eastside.js';
 import { FEATURES as FLAGS } from './features.js';
 import { buildBus } from './bus.js';
 
@@ -91,9 +93,11 @@ async function main() {
   const [S, Hbuf] = await Promise.all([fetch('data/scene.json').then(r => r.json()), fetch('data/height.bin').then(r => r.arrayBuffer())]);
   S.buildings = S.buildings.filter(b => !TOM_REPLACES.has(b.id) && !TUNNEL_REPLACES.has(b.id));   // OSM footprints rebuilt as Vlad Norton's stores
   const meta = S.meta; const ground = new Ground(meta, new Float32Array(Hbuf));
+  const EAST_ON = /[?&]east=1/.test(location.search) || (FLAGS.east && !/[?&]east=0/.test(location.search));   // ?east=0/1 overrides the gate (QA)
+  let EASTD = null; if (EAST_ON) try { EASTD = await loadEast(vurl); installEastGround(EASTD, ground); window.__EASTDATA = EASTD; } catch (e) { console.warn('east load', e); EASTD = null; }   // M5b: the whole east side (8 m grid) under the LiDAR
   try { prepSouth(S, ground); prepRiverLanding(S); } catch (e) { console.warn('prepSouth', e); }
   try { prepRail(S, ground); } catch (e) { console.warn('prepRail', e); }   // M4: synthetic land south of Ruth St down to the sea
-  if (FLAGS.east) try { prepEast(S, ground); } catch (e) { console.warn('prepEast', e); }   // M5a: the east coast (sea east of Broadway's blocks)
+  if (EASTD) try { prepEastCoast(S, ground, EASTD); } catch (e) { console.warn('prepEastCoast', e); }   // M5b: the coast at the 2009 eastern edge
   const T = {};
   for (const n of ['asphalt', 'asphalt_old', 'concrete', 'grass_dormant', 'dirt', 'snow', 'rock', 'leaves', 'water', 'ice', 'facades', 'roofs', 'copper', 'steel', 'bridge_concrete',
     'tree_elm', 'tree_ash', 'tree_poplar', 'tree_shrub', 'tree_spruce', 'bark', 'sawhorse', 'sign_closed', 'caution', 'jersey', 'fabric', 'board', 'planks', 'fence_wood', 'chainlink']) T[n] = tex('tex/' + n + '.png');
@@ -142,7 +146,7 @@ async function main() {
   const scene = new THREE.Scene();
   const SKY = buildSky(T); scene.add(SKY); window.__QA = { renderer, SKY, PSX, rtCtor: THREE.WebGLRenderTarget }; window.__scene = scene; window.__cam = camera; window.__camera = camera;
   scene.fog = new THREE.Fog(0xb4b8bc, 10, 125);   // built-in fog for the few unlit (MeshBasic) props/signs, synced to the PSX fog every frame
-  penthousePad(S, ground); const TUNH = carveTunnel(ground); const [fb0, fb1, fb2, fb3] = S.play.bounds; const terrain = ground.mesh(terrainMaterial(T, meta), [fb0 - 120, fb1 - 120, Math.min(fb2 + 120, S.play.fineMaxX ?? 1e9), Math.max(fb3 + 120, FLAGS.east ? 1140 : 1040)]); scene.add(terrain);
+  penthousePad(S, ground); const TUNH = carveTunnel(ground); const [fb0, fb1, fb2, fb3] = S.play.bounds; const terrain = EASTD ? ground.mesh(terrainMaterial(T, meta), EAST_FINE, true) : ground.mesh(terrainMaterial(T, meta), [fb0 - 120, fb1 - 120, Math.min(fb2 + 120, S.play.fineMaxX ?? 1e9), Math.max(fb3 + 120, 1040)]); scene.add(terrain);
   TUNH.restore(); S.grind = S.grind.filter(([, pts]) => !pts.some(q => inTunnelZone(q[0], q[1], 0.3, false))); S.grind.push(...tunnelRails((x, y) => ground.at(x, y)), ...militaryRails(S));   // roads/props drape at grade; re-carved for physics after the world is built
   { // 11th St E tunnel: foot/cycle paths stop at the ramp walls (the ramp slab is the path) — split them around the corridor
     const out = []; for (const r of S.roads) { if (!['footway', 'path', 'cycleway', 'steps', 'pedestrian'].includes(r.k) || !r.pts.some(q => inTunnelZone(q[0], q[1], 0.5))) { out.push(r); continue; }
@@ -163,6 +167,7 @@ async function main() {
   let TENTH_SKIP = []; try { TENTH_SKIP = preTenth(S); } catch (e) { console.warn('preTenth', e); } try { TENTH_SKIP.push(...preRuins(S)); } catch (e) { console.warn('preRuins', e); }
   const B = buildBuildings(S, ground, T, col, playBox, new Set([PENTHOUSE_ID, ...NORTH_SKIP, ...TENTH_SKIP])); scene.add(B.group);
   scene.add(buildRoads(S, ground, T));
+  if (EASTD) for (const r of EASTD.roads) S.roads.push(r);   // east-side drivable streets for traffic / life / the map (their meshes stream in eastside.js)
   yardTextures(T); scene.add(buildYards(S, ground, T, col, playBox));
   scene.add(buildBridges(S, ground, T, col));
   // bare late-November trees: near-LOD meshes + card sizes (tools/make_bare_trees.py)
@@ -355,44 +360,67 @@ async function main() {
   if (FIXED) clock.getDelta = function () { this.elapsedTime += 1 / FPS; return 1 / FPS; };   // virtual clock: animation time follows frames, not wall time
   const fixedCam = setupShot(SHOT, player, cam, S, ground, PH);
   const tmp = new THREE.Vector3();
+  // t359u camera: on foot = over-the-shoulder TPS rig (shoulder offset, Z swaps, RMB aim: arm 2.1 m, FOV 70->50, slower look,
+  // recoil kick), on board = low chase cam that frames tricks (pivot 1.0 m, arm 3.3, pulls back + up in the air, FOV 70->84 with
+  // speed). Both share a lagged pivot (vertical lag on board kills grind/ramp jitter), a foot<->board blend, and a two-stage
+  // collision probe (pivot->shoulder, shoulder->camera) so the camera never ends up inside a wall.
+  const rig = { sk: 0, piv: null, dsm: 4.2, sh: 0, air: 0, fov: 70 };
   function updateCamera(dt) {
     const skate = player.mode === 'skate' && player.sub !== 'bail';
+    const SHT = window.__SHOOT; SHT?.update(dt, !!(MS?.cross && MS.cross.style.display === 'block'));
+    const aimK = skate ? 0 : (SHT?.st.aimK || 0), ls = SHT && !skate ? SHT.lookScale() : 1;
     const L = input.takeLook(); const looked = L.x || L.y;
     if (looked) { cam.lastLook = clock.elapsedTime; }
+    rig.sk += ((skate ? 1 : 0) - rig.sk) * Math.min(1, dt * 4); if (SHOT || dt === 0) rig.sk = skate ? 1 : 0;
+    rig.air += ((skate && player.sub === 'air' ? 1 : 0) - rig.air) * Math.min(1, dt * 3);
     if (skate) {
-      // cheapskate-style chase: pivot 1.3 m over the deck, 2.95 m arm pitched ~18.6° down; yaw follows the heading at 2/s (4/s while steering),
-      // in the air it follows the travel line (not the spin); stick/mouse look overrides and the follow resumes as soon as you let go
+      // chase: yaw follows the heading at 2/s (4/s steering); in the air it follows the travel line (not the spin) so tricks stay framed
       cam.off -= L.x * 0.0035; cam.pitch = Math.max(-0.15, Math.min(1.0, cam.pitch + L.y * 0.0025));
       const follow = (Math.abs(input.move().x) > 0.01 ? 4 : 2);
-      if (clock.elapsedTime - cam.lastLook > 0.35) { cam.off *= Math.max(0, 1 - dt * follow); cam.pitch += (0.325 - cam.pitch) * Math.min(1, dt * follow); }
+      if (clock.elapsedTime - cam.lastLook > 0.35) { cam.off *= Math.max(0, 1 - dt * follow); cam.pitch += ((0.27 + 0.1 * rig.air) - cam.pitch) * Math.min(1, dt * follow); }
       const target = (player.sub === 'air' && player.vh != null ? player.vh : player.yaw) + cam.off; let d = target - cam.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
       cam.yaw += d * Math.min(1, dt * follow);
-      cam.want = 2.95;
+      cam.want = 3.3 + 0.6 * rig.air;
     } else {
-      cam.yaw -= L.x * 0.0035; cam.pitch = Math.max(-0.35, Math.min(1.2, cam.pitch + L.y * 0.0025)); cam.off = 0;
+      cam.yaw -= L.x * 0.0035 * ls; cam.pitch = Math.max(-0.6, Math.min(1.2, cam.pitch + L.y * 0.0025 * ls)); cam.off = 0;
       const moving = Math.hypot(player.hv.x, player.hv.y) > 0.6;
-      if (moving && clock.elapsedTime - cam.lastLook > 1.6 && player.sub !== 'hang') { let d = player.yaw - cam.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); cam.yaw += d * Math.min(1, dt * 1.3); cam.pitch += (0.2 - cam.pitch) * Math.min(1, dt); }
-      cam.want = PH?.state.inside ? 3.6 : 4.2; if (PH?.state.inside && clock.elapsedTime - cam.lastLook > 1.6) cam.pitch += (0.32 - cam.pitch) * Math.min(1, dt);
+      if (aimK < 0.05 && moving && clock.elapsedTime - cam.lastLook > 1.6 && player.sub !== 'hang') { let d = player.yaw - cam.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); cam.yaw += d * Math.min(1, dt * 1.3); cam.pitch += (0.2 - cam.pitch) * Math.min(1, dt); }
+      const base = PH?.state.inside ? 3.4 : 3.9; cam.want = base + (2.1 - base) * aimK; if (PH?.state.inside && clock.elapsedTime - cam.lastLook > 1.6 && aimK < 0.05) cam.pitch += (0.32 - cam.pitch) * Math.min(1, dt);
     }
+    const sk = rig.sk, kick = SHT && !skate ? SHT.cam() : { kickP: 0, kickY: 0, side: 1 };
     const zoom = cam.want * cam.dist / 4.2;
-    const h = skate ? 1.3 : 1.55;
-    { const fv = skate ? 72 + 8 * Math.max(0, Math.min(1, (player.v - 6) / 1.5)) : 70; if (Math.abs(camera.fov - fv) > 0.01) { camera.fov += Math.sign(fv - camera.fov) * Math.min(Math.abs(fv - camera.fov), 15 * dt); camera.updateProjectionMatrix(); } }   // FOV 72->80 with speed on board, 70 on foot (15°/s)
-    const tgt = V(player.p.x, player.p.y, player.z + h);
-    const dx = -Math.cos(cam.yaw) * Math.cos(cam.pitch), dy = -Math.sin(cam.yaw) * Math.cos(cam.pitch);
-    // collision: pull in against walls/buildings/trees between player and camera
+    const h = 1.55 * (1 - sk) + 1.0 * sk + 0.05 * aimK;
+    { const vt = Math.max(0, Math.min(1, ((player.v || 0) - 4) / 8)); const fv = skate ? 70 + 14 * vt + 3 * rig.air : 70 - 20 * aimK; rig.fov += (fv - rig.fov) * Math.min(1, dt * (aimK > 0.02 ? 14 : 4)); if (SHOT || dt === 0) rig.fov = fv; if (Math.abs(camera.fov - rig.fov) > 0.01) { camera.fov = rig.fov; camera.updateProjectionMatrix(); } }
+    // lagged pivot: horizontal follows tight, vertical lags more on the board (grinds/ramps/landings don't shake the frame)
+    const want = V(player.p.x, player.p.y, player.z + h);
+    if (!rig.piv || SHOT || dt === 0 || rig.piv.distanceToSquared(want) > 400) rig.piv = want.clone();
+    else { const kh = Math.min(1, dt * (aimK > 0.5 ? 30 : 16)), kv = Math.min(1, dt * (skate ? 5 : 10)); rig.piv.x += (want.x - rig.piv.x) * kh; rig.piv.z += (want.z - rig.piv.z) * kh; rig.piv.y += (want.y - rig.piv.y) * kv; rig.piv.y = Math.max(want.y - 0.6, Math.min(want.y + 0.6, rig.piv.y)); }
+    const tgt = rig.piv;
+    const yaw = cam.yaw + kick.kickY, pitch = cam.pitch - kick.kickP;
+    const cp = Math.max(Math.cos(pitch), 1e-3), dx = -Math.cos(yaw) * Math.cos(pitch), dy = -Math.sin(yaw) * Math.cos(pitch);
+    // shoulder: offset to the camera's right (side=+1) / left; zero on the board
+    const rx = Math.sin(yaw), ry = -Math.cos(yaw);   // right vector (x east, y north) for heading yaw
+    let shW = (0.55 + 0.2 * aimK) * (kick.side || 1) * (1 - sk);
+    if (Math.abs(shW) > 0.05) { const sg = Math.sign(shW), hs = col.probe(player.p.x, player.p.y, rx * sg, ry * sg, Math.abs(shW) + 0.25, player.z + 0.3, 0.6); if (hs) shW = sg * Math.max(0, Math.min(Math.abs(shW), hs.t - 0.25)); }
+    rig.sh += (shW - rig.sh) * Math.min(1, dt * 10); if (SHOT || dt === 0) rig.sh = shW; if (Math.abs(rig.sh) > Math.abs(shW) && Math.sign(rig.sh) === Math.sign(shW || rig.sh)) rig.sh = shW;
+    const sx = tgt.x + rx * rig.sh, sy = -tgt.z + ry * rig.sh;   // shoulder point (world x/y)
+    // collision: pull in against walls/buildings/trees between the shoulder point and the camera (snap in, ease out)
     let dist = zoom;
-    const hit = col.probe(player.p.x, player.p.y, dx / Math.max(Math.cos(cam.pitch), 1e-3), dy / Math.max(Math.cos(cam.pitch), 1e-3), zoom * Math.cos(cam.pitch), player.z + 0.3, 0.6);
-    if (hit) dist = Math.min(dist, Math.max(0.6, hit.t / Math.max(Math.cos(cam.pitch), 1e-3) - 0.3));
-    const p = tgt.clone().add(tmp.set(dx * dist, Math.sin(cam.pitch) * dist, -dy * dist));
+    const hit = col.probe(sx, sy, dx / cp, dy / cp, zoom * cp, player.z + 0.3, 0.6);
+    if (hit) dist = Math.min(dist, Math.max(0.5, hit.t / cp - 0.3));
+    if (SHOT || dt === 0 || dist < rig.dsm) rig.dsm = dist; else rig.dsm += (dist - rig.dsm) * Math.min(1, dt * 4);
+    const look = V(sx, sy, tgt.y);
+    const p = look.clone().add(tmp.set(dx * rig.dsm, Math.sin(pitch) * rig.dsm, -dy * rig.dsm));
     const gz = world.surface(p.x, -p.z, p.y + 0.5) + 0.35; if (p.y < gz) p.y = gz;
     if (PH?.state.inside) { const c = PH.uz + 2.25; if (p.y > c) p.y = c; }
     { const ic = window.__INT?.ceilAt(); if (ic != null) { const c = ic - 0.35; if (p.y > c) p.y = c; } }
-    if (!cam.cur || SHOT) cam.cur = p.clone(); else cam.cur.lerp(p, Math.min(1, dt * 14));
-    camera.position.copy(cam.cur); camera.lookAt(tgt);
+    cam.cur = p; camera.position.copy(p);
+    camera.lookAt(look.x - dx * 10, look.y - Math.sin(pitch) * 10, look.z + dy * 10);
     if (window.__QUEASY > 0) { const q = Math.min(1, window.__QUEASY), tt = clock.elapsedTime; camera.rotation.z += Math.sin(tt * 1.9) * 0.07 * q; camera.position.y += Math.sin(tt * 1.3) * 0.08 * q; }   // Rot Bloom sickness
   }
 
   let MS = null; try { MS = new Missions({ scene, camera, player, ground, col }); window.__MS = MS; } catch (e) { console.warn('missions', e); }
+  try { initShooter({ input, player }); } catch (e) { console.warn('shooter', e); }
   const DAY = makeDay({ PSX, sky: SKY, post, Q, sunDir, save: MS?.S }); window.__DAY = DAY; if (window.__pinFog) { DAY.fogPinned = true; PSX.uniforms.uFog.value.set(...window.__pinFog); } for (const L of (PH?.litLights || [])) DAY.addLight({ ...L, k: () => DAY.n || 0 }); for (const L of (PH?.garLights || [])) DAY.addLight({ ...L, k: L.night ? () => DAY.n || 0 : () => 1 });
   for (const L of (PH?.unitx?.LAMPS || []).slice(0, 4)) DAY.addLight({ pos: L.p, col: L.c.clone().multiplyScalar(0.8), r: L.rad, k: () => (PH.state.inside ? 1 : 0) });
   if (PH?.unitx) addEventListener('keydown', (e) => { if (e.code !== 'KeyT' || e.repeat || !PH.state.inside) return; const bd = PH.unitx.bed; if (Math.hypot(player.p.x - bd.x, player.p.y - bd.y) > 1.9) return; e.stopImmediatePropagation(); sleepInUnit(); }, true);
@@ -414,7 +442,8 @@ async function main() {
     const CL = buildClutter({ scene, S, ground, col, T, skip }); window.__CLUTTER = CL.counts; console.log('clutter', JSON.stringify(CL.counts));
   } catch (e) { console.warn('clutter', e); }
   try { window.__SOUTH = buildSouth({ scene, S, ground, T, col, DAY }); } catch (e) { console.warn('south', e); }
-  if (FLAGS.east) try { window.__EAST = buildEast({ scene, S, ground, T, col, DAY }); } catch (e) { console.warn('east', e); }
+  (window.__TICKS ||= []).push(() => SKY.position.copy(camera.position));   // M5b: the dome follows the camera (the island now runs 7 km east of the origin)
+  if (EASTD) try { const EA = buildEastSide({ scene, S, ground, T, col, DAY, treeCards, camera }); window.__EAST = EA; (window.__TICKS ||= []).push(() => EA.update()); EA.update(); } catch (e) { console.warn('east', e); }
   try { const RL = buildRiverLanding({ scene, S, ground, T, col, DAY, player, MS }); window.__RL = RL; (window.__TICKS ||= []).push(() => RL.update()); } catch (e) { console.warn('riverlanding', e); }
   try { window.__MIL = buildMilitary({ scene, S, col, life: LIFE, makePerson, DAY, T }); } catch (e) { console.warn('military', e); }
   let INT = null; try { INT = new Interiors({ scene, ground, col, player }); } catch (e) { console.warn('interiors', e); }
@@ -435,6 +464,7 @@ async function main() {
   try { const EX = buildExpo({ scene, S, ground, T, col, DAY, INT, life: LIFE, MS, player, CLOWNS }); (window.__TICKS ||= []).push(dt => EX.update(dt)); } catch (e) { console.warn('expo', e); }
   try { const RAIL = buildRail({ scene, S, ground, T, col, DAY, player, MS, life: LIFE }); window.__RAIL = RAIL; if (RAIL) (window.__TICKS ||= []).push(dt => RAIL.update(dt)); } catch (e) { console.warn('rail', e); }
   try { const BUS = buildBus({ scene, S, ground, T, col, DAY, player, MS, life: LIFE }); window.__BUS = BUS; if (BUS) (window.__TICKS ||= []).push(dt => BUS.update(dt)); } catch (e) { console.warn('bus', e); }
+  try { const JOBS = installFactionJobs({ MS, life: LIFE, ground }); window.__JOBS = JOBS; MS?.gate?.(); } catch (e) { console.warn('factionjobs', e); }   // t359u: six faction jobs
   window.__SETPIECES = { INT, VIC, MQ };
   let EYES = null; try { EYES = new EyeFX({ camera, rt }); EYES.lists = [() => MS?.zombies || [], () => LIFE?.zombies || []]; EYES.hordes = () => LIFE?.hordes || []; EYES.hordeEye = LIFE?.hordeGeo?.userData?.eye; EYES.resize(IW, IH); window.__EYES = EYES; } catch (e) { console.warn('eyes', e); }
   let EGG = null; try { EGG = new Easter({ scene, ground, player, missions: MS }); window.__EGG = EGG; } catch (e) { console.warn('easter', e); }
@@ -475,7 +505,7 @@ async function main() {
   function guardCamera() {
     const c = camera.position;
     if (!fin(c.x) || !fin(c.y) || !fin(c.z)) { cam.cur = null; c.copy(V(player.p.x - Math.cos(player.yaw) * 4, player.p.y - Math.sin(player.yaw) * 4, player.z + 2)); camera.lookAt(V(player.p.x, player.p.y, player.z + 1.2)); if (guardN++ < 5) console.warn('guard: camera NaN'); return; }
-    if (PH?.state.inside || window.__INT?.inside || CAP.CINE.active || fixedCam || window.__POST || c.x > 3000) return;
+    if (PH?.state.inside || window.__INT?.inside || CAP.CINE.active || fixedCam || window.__POST || c.z > 20000) return;
     const g = terrainAt(c.x, -c.z);
     if (c.y < g + 0.25 && !inTunnel(c.x, -c.z, c.y)) { c.y = world.surface(c.x, -c.z, g + 2) + 0.4; if (cam.cur) cam.cur.y = c.y; }
     // 11th St E tunnel: keep the chase cam under the ceiling and between the walls while the player is inside
@@ -517,8 +547,8 @@ async function main() {
       for (let i = 0; i < NF; i++) { let x = fpos.getX(i) + (wx + Math.sin(wt * 1.3 + fph[i]) * 0.35) * dt, y = fpos.getY(i) - dt * (0.7 + (i % 5) * 0.08), z = fpos.getZ(i) + (wz + Math.cos(wt * 1.1 + fph[i]) * 0.3) * dt;
         if (y < -FB * 0.6) y += FB * 1.2; if (x > FB) x -= 2 * FB; if (x < -FB) x += 2 * FB; if (z > FB) z -= 2 * FB; if (z < -FB) z += 2 * FB; fpos.setXYZ(i, x, y, z); } }
     fpos.needsUpdate = true; flur.position.copy(camera.position);
-    flur.visible = !PH?.state.inside && !inTunnel(camera.position.x, -camera.position.z, camera.position.y) && camera.position.x < 3000;   // cutscene sets live off-map at x≈4000
-    skirt.visible = camera.position.x < 3000;   // the far prairie skirt's huge PSX-snapped tris bleed over interior pockets (x ≥ 4000)
+    flur.visible = !PH?.state.inside && !inTunnel(camera.position.x, -camera.position.z, camera.position.y) && camera.position.z < 20000;   // cutscene sets live off-map at y -30000
+    skirt.visible = camera.position.z < 20000;   // the far prairie skirt's huge PSX-snapped tris bleed over interior pockets (x ≥ 4000)
     flur.material.color.setScalar(0.95 - 0.72 * (window.__DAY?.n || 0));
     PSX.uniforms.uSunDirV.value.copy(sunDir).transformDirection(camera.matrixWorldInverse);
     PSX.uniforms.uUpV.value.set(0, 1, 0).transformDirection(camera.matrixWorldInverse);

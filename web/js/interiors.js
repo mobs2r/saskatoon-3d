@@ -49,7 +49,7 @@ export class Interiors {
   }
   // def: { id, name, door:{x,y,z?}, out:{x,y,yaw}, size:[U,V], build(K, def) -> { spawn:[u,v,yaw,z?], exits:[{u,v,z?,label,sub,to?}], ceil } }
   add(def) {
-    const O = { x: POCKET_X, y: 4000, h: 300 }; POCKET_X += Math.max(60, (def.size?.[0] || 40) + 20); def.O = O;
+    const O = { x: POCKET_X, y: -30000, h: 300 }; POCKET_X += Math.max(60, (def.size?.[0] || 40) + 20); def.O = O;
     const g = new THREE.Group(); g.visible = false; g.name = 'int_' + def.id; this.scene.add(g); def.g = g;
     const K = this.kit(def); const r = def.build(K, def) || {}; Object.assign(def, r);
     // street marker (+ label) at the door

@@ -252,5 +252,5 @@ export function buildRail({ scene, S, ground, T, col, DAY, player, MS, life }) {
       ['player', "Can I ride?"],
       ['ida', "Wait on the platform. When she stops, climb on the flatcar behind Kenny's sandbags — T — and T again to hop off. Not at full speed, eh. The ballast doesn't forgive."],
       ['ida', `Stay off the tracks when she's moving. The plow doesn't check IDs. And keep your guns off my crew${(life.SV?.rep?.railcrew ?? 0) < 0 ? " — we haven't forgotten the last time" : ''}.`]] }); }
-  return api;
+  api.path = PATH; return api;
 }

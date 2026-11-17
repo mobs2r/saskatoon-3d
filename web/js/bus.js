@@ -148,5 +148,5 @@ export function buildBus({ scene, S, ground, T, col, DAY, player, MS, life }) {
       ['rosie', "That's Omerta turf. We tried it once. Lost two windows and a driver. Now MERV drives, and MERV doesn't do Broadway."],
       ['rosie', "Wait at any stop. When she stops, T to climb up to the turret. T again to get off. Don't jump at speed — he won't stop for you."]] }); }
   console.log('bus: route', Math.round(R.L), 'm,', stops.length, 'stops');
-  return api;
+  api.route = R; return api;
 }
