@@ -326,6 +326,7 @@ export function buildBridges(S, ground, T, colliders, walkable) {
   // M10 overpass kit (user t375u): deck slab on precast girders (dark soffit), concrete barrier parapets with a coping, hammerhead
   // piers on footings, abutment walls + slope paving. soff = shadowed underside concrete, kit = lit barrier/abutment concrete.
   const soff = new Geo(), kit = new Geo(), pave = new Geo();
+  const archSpring = (gz) => Math.max(gz, 0.4) + 1.6;   // arch springing: just above the winter ice / bank grade
   // prism along a deck segment a→c between lateral offsets o0..o1 and heights dz0 (top) .. dz1 (bottom) relative to the deck line
   const prism = (geo, a, c, o0, o1, dz0, dz1, ends = true) => { const dx = c.x - a.x, dy = c.y - a.y, L = Math.hypot(dx, dy) || 1, nx = -dy / L, ny = dx / L;
     const P = (e, o, dz) => V(e.x + nx * o, e.y + ny * o, e.z + dz), u = L / 2, hh = Math.abs(dz0 - dz1) / 2, ww = Math.abs(o1 - o0) / 2;
@@ -339,6 +340,15 @@ export function buildBridges(S, ground, T, colliders, walkable) {
     geo.quad(V(x + Math.cos(a0) * r, y + Math.sin(a0) * r, z0), V(x + Math.cos(a1) * r, y + Math.sin(a1) * r, z0), V(x + Math.cos(a1) * r, y + Math.sin(a1) * r, z1), V(x + Math.cos(a0) * r, y + Math.sin(a0) * r, z1), [u0, 0, u1, 0, u1, h, u0, h]); } };
   const Pts = b => b.pts.map(p => ({ x: p[0], y: p[1], z: p[2] }));
   indexRoadsUnder(S); window.__PIERMOVED = PIERMOVED;
+  // M10b: Broadway / University are each ONE arch structure, but OSM gives two overlapping one-way decks ~6.5 m apart. The first way
+  // carries the full-width wall piers + 4 ribs across the combined deck; its twin gets neither (no doubled forest of piers/ribs).
+  const ARCHN = new Set(['Broadway Bridge', 'University Bridge']), archTwin = new Map();
+  const nearOn = (q, x, y) => { let best = 1e9, bx = x, by = y; for (let i = 0; i < q.pts.length - 1; i++) { const A = q.pts[i], C = q.pts[i + 1], ex = C[0] - A[0], ey = C[1] - A[1], L2 = ex * ex + ey * ey || 1, t = Math.max(0, Math.min(1, ((x - A[0]) * ex + (y - A[1]) * ey) / L2)), X = A[0] + ex * t, Y = A[1] + ey * t, d = Math.hypot(x - X, y - Y); if (d < best) { best = d; bx = X; by = Y; } } return [bx, by]; };
+  for (const b of S.bridges) if (ARCHN.has(b.n) && !archTwin.has(b)) { const o = S.bridges.find(q => q !== b && q.n === b.n && !archTwin.has(q)); archTwin.set(b, { p: true, o }); if (o) archTwin.set(o, { p: false }); }
+  // rib segment: rectangular section (half-width hw across, depth hd below the top line), from A to C, lateral unit n
+  const ribSeg = (geo, A, C, nx, ny, hw, hdA, hdC) => { const P = (E, s, dz) => V(E.x + nx * hw * s, E.y + ny * hw * s, E.z + dz), L = Math.hypot(C.x - A.x, C.y - A.y, C.z - A.z) / 2;
+    geo.quad(P(A, -1, 0), P(C, -1, 0), P(C, 1, 0), P(A, 1, 0), [0, 0, L, 0, L, hw, 0, hw]); geo.quad(P(A, 1, -hdA), P(C, 1, -hdC), P(C, -1, -hdC), P(A, -1, -hdA), [0, 0, L, 0, L, hw, 0, hw]);
+    geo.quad(P(A, -1, -hdA), P(C, -1, -hdC), P(C, -1, 0), P(A, -1, 0), [0, 0, L, 0, L, hdA / 2, 0, hdA / 2]); geo.quad(P(C, 1, -hdC), P(A, 1, -hdA), P(A, 1, 0), P(C, 1, 0), [0, 0, L, 0, L, hdA / 2, 0, hdA / 2]); };
   for (const b of S.bridges) {
     const pts = Pts(b); if (pts.length < 2) continue;
     const truss = b.k === 'truss1907';
@@ -394,10 +404,11 @@ export function buildBridges(S, ground, T, colliders, walkable) {
       else {   // M10 kit: slab (0.3) + overhang lip, girders below it, barrier parapets with coping
         const foot = b.k === 'foot', ts = foot ? 0.25 : 0.32, gd = Math.max(0.3, thick - ts), ng = foot ? 2 : Math.max(3, Math.round(w / 2.4)), hw = w / 2;
         prism(kit, a, c, -hw - 0.15, hw + 0.15, -0.02, -ts, false);                                   // slab with a small overhang lip
-        for (let k = 0; k < ng; k++) { const o = -hw + 0.9 + (w - 1.8) * (ng === 1 ? 0.5 : k / (ng - 1));
+        const arch = b.n === 'Broadway Bridge' || b.n === 'University Bridge'; if (!arch) for (let k = 0; k < ng; k++) { const o = -hw + 0.9 + (w - 1.8) * (ng === 1 ? 0.5 : k / (ng - 1));
           prism(soff, a, c, o - 0.14, o + 0.14, -ts, -ts - gd, false);                                // girder web
           prism(soff, a, c, o - 0.38, o + 0.38, -ts - gd + 0.2, -ts - gd, false);                     // bottom flange
           prism(soff, a, c, o - 0.3, o + 0.3, -ts, -ts - 0.12, false); }                              // top flange
+        if (arch) prism(soff, a, c, -hw - 0.1, hw + 0.1, -ts, -ts - 0.55, false);                       // arch bridges: deeper slab + spandrel beams
         if (b.n === 'River Landing' && S.__rlWall) { const sg = S.__rlWall[i] ?? 1, o0 = sg > 0 ? hw + 0.15 : -hw - 0.75, o1 = sg > 0 ? hw + 0.75 : -hw - 0.15;
           prism(kit, a, c, o0, o1, 0.0, -(Math.max(a.z, c.z) + 1.6), true); }   // river wall: walk edge straight down into the water
         if (b.n !== 'Broadway Bridge') for (const sg of [-1, 1]) { const o0 = sg < 0 ? -hw - 0.15 : hw - 0.2, o1 = sg < 0 ? -hw + 0.2 : hw + 0.15;
@@ -434,16 +445,45 @@ export function buildBridges(S, ground, T, colliders, walkable) {
           b.__pad = { x: px, y: py, z: PADZ, a: pa }; continue; } }
       const a = ang * Math.PI / 180, bot = gz - 1, topz = dz - thick; const hgt = topz - bot; if (hgt < 0.5) continue;
       if (truss) {
-        conc.box(px, bot + hgt / 2, -py, 3.2, hgt, w + 4, a, undefined, 1 / 3);
+        { const ca = Math.cos(a), sa = Math.sin(a), Lp = w + 2.4, sh = Math.min(hgt, hgt);   // M10b: masonry/concrete river pier with pointed cutwaters + a coping cap under the truss bearings
+          kit.box(px, bot + hgt / 2, -py, 2.4, hgt - 0.6, Lp, a, undefined, 0.5);
+          for (const sg of [-1, 1]) { const ex = px - sa * sg * Lp / 2, ey = py + ca * sg * Lp / 2; kit.box(ex, bot + (hgt - 0.6) / 2, -ey, 1.7, hgt - 0.6, 1.7, a + Math.PI / 4, undefined, 0.5); }
+          kit.box(px, bot + hgt - 0.3, -py, 3.0, 0.6, Lp + 1.6, a, undefined, 0.5);
+          for (const sg of [-1, 1]) kit.box(px - sa * sg * (w / 2 + 0.2), bot + hgt + 0.1, -(py + ca * sg * (w / 2 + 0.2)), 1.0, 0.25, 1.0, a, undefined, 0.5); }   // bearings
         colliders?.addBox(px, py, 3.2, w + 4, a);
+      } else if (b.n === 'Broadway Bridge' || b.n === 'University Bridge') {   // M10b: open-spandrel concrete arch bridges (1932 / 1916) — massive wall piers; ribs below
+        const tw = archTwin.get(b); if (!tw?.p) continue;   // twin deck: the primary way's full-width pier carries it
+        const ca = Math.cos(a), sa = Math.sin(a); let cx = px, cy = py, Lp = w + 1.6;
+        if (tw.o) { const [qx, qy] = nearOn(tw.o, px, py), d = (qx - px) * -sa + (qy - py) * ca; cx = px - sa * d / 2; cy = py + ca * d / 2; Lp = Math.abs(d) + w + 1.6; }
+        const sp = archSpring(gz), top = sp + 0.6, bot0 = gz - 1.5, river = gz < 1.5;
+        kit.box(cx, (bot0 + top) / 2, -cy, 3.6, top - bot0, Lp, a, undefined, 0.5);
+        if (river) for (const sg of [-1, 1]) { const ex = cx - sa * sg * Lp / 2, ey = cy + ca * sg * Lp / 2; kit.box(ex, (bot0 + top) / 2, -ey, 2.55, top - bot0, 2.55, a + Math.PI / 4, undefined, 0.5); }   // pointed cutwaters (ice)
+        kit.box(cx, top + 0.15, -cy, 4.0, 0.3, Lp + 0.4, a, undefined, 0.5);   // coping / skewback seat
+        colliders?.addBox(cx, cy, 3.6, Lp + (river ? 2.6 : 0), a, { zTop: top + 0.3, kind: 'wall' }); (b.__archP ||= []).push([px, py]);
       } else {   // M10: bent/hammerhead pier — round columns on footings at grade, a cap beam under the girders
-        const foot = b.k === 'foot', capH = foot ? 0.6 : 1.1, capT = topz - (foot ? 0 : 0) , ncol = w > 13 ? 3 : w > 7 ? 2 : 1, r = foot ? 0.35 : Math.min(0.65, 0.4 + w * 0.015);
+        const foot = b.k === 'foot', capH = foot ? 0.6 : 1.1, capT = topz - (foot ? 0 : 0) , ncol = w > 13 ? 3 : w > 7 ? 2 : 1, r = foot ? 0.38 : Math.min(1.0, Math.max(0.75, 0.45 + thick * 0.22));
         kit.box(px, capT - capH / 2, -py, foot ? 0.9 : 1.5, capH, w * (ncol === 1 ? 0.75 : 0.92), a, undefined, 0.5);
         for (let k = 0; k < ncol; k++) { const o = ncol === 1 ? 0 : (-0.5 + k / (ncol - 1)) * w * 0.62, ox = -Math.sin(a) * o, oy = Math.cos(a) * o, g = ground.at(px + ox, py + oy);
           column(kit, px + ox, py + oy, g - 0.3, capT - capH + 0.05, r); kit.box(px + ox, g + 0.06, -(py + oy), r * 3.2, 0.5, r * 3.2, a, undefined, 0.5);   // column + footing (12 cm proud)
           colliders?.addCircle(px + ox, py + oy, r + 0.05, { zTop: capT, kind: 'pole' }); }
       }
     }
+    // M10b: open-spandrel arch ribs between the wall piers (Broadway 1932 / University 1916): 2 ribs per carriageway deck + spandrel columns
+    if (b.__archP && b.__archP.length > 1) {
+      const sOf = (x, y) => { let best = 1e9, bs = 0; for (let i = 0; i < pts.length - 1; i++) { const A = pts[i], C = pts[i + 1], ex = C.x - A.x, ey = C.y - A.y, L2 = ex * ex + ey * ey || 1, t = Math.max(0, Math.min(1, ((x - A.x) * ex + (y - A.y) * ey) / L2)), d = Math.hypot(x - A.x - ex * t, y - A.y - ey * t); if (d < best) { best = d; bs = cum[i] + Math.sqrt(L2) * t; } } return bs; };
+      const at = (sv) => { let i = 1; while (i < cum.length - 1 && cum[i] < sv) i++; const A = pts[i - 1], C = pts[i], t = (sv - cum[i - 1]) / ((cum[i] - cum[i - 1]) || 1), L = Math.hypot(C.x - A.x, C.y - A.y) || 1; return { x: A.x + (C.x - A.x) * t, y: A.y + (C.y - A.y) * t, z: A.z + (C.z - A.z) * t, nx: -(C.y - A.y) / L, ny: (C.x - A.x) / L }; };
+      const S2 = b.__archP.map(([x, y]) => sOf(x, y)).sort((p, q) => p - q);
+      for (let k = 0; k < S2.length - 1; k++) { const sa = S2[k] + 1.6, sb = S2[k + 1] - 1.6; if (sb - sa < 6) continue; const mid = at((sa + sb) / 2), zc = mid.z - thick - 0.55;
+        const pa = at(sa), pb = at(sb), za = archSpring(ground.at(pa.x, pa.y)), zb = archSpring(ground.at(pb.x, pb.y)); if (zc - Math.max(za, zb) < 2) continue;
+        const N = 14, rz = (t) => { const zs = za + (zb - za) * t; return zs + (zc - zs) * (1 - (2 * t - 1) ** 2); };
+        const tw = archTwin.get(b); let dm = 0; if (tw?.o) { const [qx, qy] = nearOn(tw.o, mid.x, mid.y); dm = (qx - mid.x) * mid.nx + (qy - mid.y) * mid.ny; }
+        const WW = Math.abs(dm) + w, offs = [0, 1, 2, 3].map(k => dm / 2 + (-0.5 + k / 3) * (WW - 3.4));   // 4 ribs across the full structure
+        const hd = (t) => 1.0 + 1.1 * Math.abs(2 * t - 1) ** 1.5;   // rib deepens toward the springing
+        for (const o of offs) { for (let n = 0; n < N; n++) { const t0 = n / N, t1 = (n + 1) / N, P0 = at(sa + (sb - sa) * t0), P1 = at(sa + (sb - sa) * t1);
+            ribSeg(kit, { x: P0.x + P0.nx * o, y: P0.y + P0.ny * o, z: rz(t0) }, { x: P1.x + P1.nx * o, y: P1.y + P1.ny * o, z: rz(t1) }, P0.nx, P0.ny, 1.0, hd(t0), hd(t1)); }
+          for (let sv = sa + 3.2; sv < sb - 2.5; sv += 4.0) { const t = (sv - sa) / (sb - sa), P = at(sv), z0 = rz(t) - 0.1, z1 = P.z - thick - 0.5; if (z1 - z0 > 0.8) column(kit, P.x + P.nx * o, P.y + P.ny * o, z0, z1, 0.52, 8); } }
+        for (let sv = sa + 3.2; sv < sb - 2.5; sv += 4.0) { const t = (sv - sa) / (sb - sa), P = at(sv); if (P.z - thick - 0.5 - rz(t) > 0.8) { const c0 = { x: P.x + P.nx * offs[0], y: P.y + P.ny * offs[0], z: P.z - thick - 0.5 }, c1 = { x: P.x + P.nx * offs[3], y: P.y + P.ny * offs[3], z: P.z - thick - 0.5 };
+          const dx = P.nx, dy = P.ny, tx = dy, ty = -dx; ribSeg(soff, c0, c1, tx, ty, 0.35, 0.6, 0.6); } } } }   // spandrel cap beams across under the deck
     // abutments at chain ends (fill down to ground)
     for (const e of [0, pts.length - 1]) {
       const p = pts[e], g0 = ground.at(p.x, p.y); if (p.z - g0 < 0.6) continue; const a = ang0(e);
@@ -454,7 +494,10 @@ export function buildBridges(S, ground, T, colliders, walkable) {
       const H = p.z - thick - g0, run = Math.min(10, Math.max(1.5, H * 2)), wx = -sa * (w / 2 + 0.5), wy = ca * (w / 2 + 0.5);
       if (H > 0.8) { const A0 = { x: p.x + ca * out * 0.6, y: p.y + sa * out * 0.6 }, A1 = { x: p.x + ca * out * (0.6 + run), y: p.y + sa * out * (0.6 + run) };
         const q = (P, s, z) => V(P.x + wx * s, P.y + wy * s, z), gA1 = ground.at(A1.x, A1.y);
-        pave.quad(q(A0, -1, p.z - thick - 0.05), q(A0, 1, p.z - thick - 0.05), q(A1, 1, gA1 + 0.05), q(A1, -1, gA1 + 0.05), [0, 0, w / 2, 0, w / 2, run / 2, 0, run / 2]);
+        // M10b: paving drapes on the actual ground (8 strips), rising only where the ground does — never floats
+        const NS = 8, Pt = (t) => ({ x: A0.x + (A1.x - A0.x) * t, y: A0.y + (A1.y - A0.y) * t }), zz = (t, s) => { const P = Pt(t); return Math.min(p.z - thick - 0.05, ground.at(P.x + wx * s, P.y + wy * s) + 0.06); };
+        for (let k = 0; k < NS; k++) { const t0 = k / NS, t1 = (k + 1) / NS, P0 = Pt(t0), P1 = Pt(t1);
+          pave.quad(q(P0, -1, zz(t0, -1)), q(P0, 1, zz(t0, 1)), q(P1, 1, zz(t1, 1)), q(P1, -1, zz(t1, -1)), [0, t0 * run / 2, w / 2, t0 * run / 2, w / 2, t1 * run / 2, 0, t1 * run / 2]); }
         for (const s of [-1, 1]) kit.box(p.x + wx * s * 1.02 + ca * out * (run / 2), (p.z - thick + g0) / 2 - 0.3, -(p.y + wy * s * 1.02 + sa * out * (run / 2)), run + 1.2, H + 0.6, 0.4, a, undefined, 0.5); }   // wing walls
     }
     // 1907 Traffic Bridge: 4 camelback through-truss spans (Parker-style), steel

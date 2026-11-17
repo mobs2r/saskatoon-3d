@@ -287,7 +287,7 @@ export function terrainMaterial(T, meta) {
           if (cls == 11) base = mix(base, texture2D(tAsph, uv).rgb * 0.95, 0.55); }
         else if (cls == 8) base = mix(texture2D(tDirt, uv).rgb, texture2D(tLeaves, uv).rgb, 0.6);
         else if (cls == 13) base = texture2D(tDirt, uv).rgb * 0.9;
-        else if (cls == 14) base = texture2D(tRock, uv).rgb * 0.6;
+        else if (cls == 14) base = mix(texture2D(tRock, uv * 2.7).rgb * 0.62, texture2D(tDirt, uv).rgb * 0.8, 0.35 * vnoise(wxy * 0.3));   // M10b: riprap at stone scale (read as flagstone paving at 1x), dirt in the gaps
         else if (cls == 10) base = texture2D(tDirt, uv).rgb * 1.3;
         if (uFarmOn > 0.5) { vec2 fg = (wxy - uFarmR.xy) / uFarmR.zw;
           if (fg.x > 0.0 && fg.y > 0.0 && fg.x < 1.0 && fg.y < 1.0 && cls != 3 && cls != 8 && cls != 9 && cls != 10 && cls != 11 && cls != 14) {
