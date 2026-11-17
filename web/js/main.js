@@ -56,6 +56,7 @@ import { prepSouth, buildSouth } from './south.js';
 import { buildExpo } from './expo.js';
 import { prepRiverLanding, buildRiverLanding } from './riverlanding.js';
 import { prepRail, buildRail } from './rail.js';
+import { buildBus } from './bus.js';
 
 const Q = new URLSearchParams(location.search);
 const SHOT = Q.get('shot'), STEP = Q.has('step'), FIXED = Q.has('fixed') || STEP, FPS = +(Q.get('fps') || 30);
@@ -428,6 +429,7 @@ async function main() {
   let MQ = null; try { MQ = buildMarquee({ scene, ground, col, life: LIFE, missions: MS, player, INT, VIC }); window.__MQ = MQ; (window.__TICKS ||= []).push(dt => MQ.update(dt)); } catch (e) { console.warn('marquee', e); }
   try { const EX = buildExpo({ scene, S, ground, T, col, DAY, INT, life: LIFE, MS, player, CLOWNS }); (window.__TICKS ||= []).push(dt => EX.update(dt)); } catch (e) { console.warn('expo', e); }
   try { const RAIL = buildRail({ scene, S, ground, T, col, DAY, player, MS, life: LIFE }); window.__RAIL = RAIL; if (RAIL) (window.__TICKS ||= []).push(dt => RAIL.update(dt)); } catch (e) { console.warn('rail', e); }
+  try { const BUS = buildBus({ scene, S, ground, T, col, DAY, player, MS, life: LIFE }); window.__BUS = BUS; if (BUS) (window.__TICKS ||= []).push(dt => BUS.update(dt)); } catch (e) { console.warn('bus', e); }
   window.__SETPIECES = { INT, VIC, MQ };
   let EYES = null; try { EYES = new EyeFX({ camera, rt }); EYES.lists = [() => MS?.zombies || [], () => LIFE?.zombies || []]; EYES.hordes = () => LIFE?.hordes || []; EYES.hordeEye = LIFE?.hordeGeo?.userData?.eye; EYES.resize(IW, IH); window.__EYES = EYES; } catch (e) { console.warn('eyes', e); }
   let EGG = null; try { EGG = new Easter({ scene, ground, player, missions: MS }); window.__EGG = EGG; } catch (e) { console.warn('easter', e); }
