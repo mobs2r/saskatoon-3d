@@ -118,7 +118,7 @@ export function makeGtaHud({ S, player, life, missions, PH, DAY, ui, camera }) {
     const P = E.CO.P, n = P.length; e.fillStyle = '#2c4a66'; pth(P.concat([[P[n - 1][0] + 9000, P[n - 1][1]], [P[n - 1][0] + 9000, Y0 - 9000], [P[0][0], Y0 - 9000]]), true); e.fill();   // sea: right of the coast (land on the left)
     e.fillStyle = '#2c4a66'; e.fillRect(0, ey(-2075), c.width, c.height);   // the south sea below the island
     if (E.H) { e.fillStyle = '#3a5a78'; const sc = G.scale || 0.1, px = G.step / EMPP; for (let j = 0; j < G.h; j++) for (let i = 0; i < G.w; i++) if (E.H[j * G.w + i] * sc < 0.8) e.fillRect(ex(X0 + i * G.step) - px / 2, ey(Y0 + j * G.step) - px / 2, px + 0.6, px + 0.6); }   // M7c: the river (LiDAR water cells)
-    e.lineCap = e.lineJoin = 'round'; const rc = { motorway: '#e8c860', trunk: '#e8c860', primary: '#f0e0a0', secondary: '#f0e8c0' };
+    e.lineCap = e.lineJoin = 'round'; const rc = { motorway: '#e8c860', trunk: '#e8c860', primary: '#f0e0a0', secondary: '#f0e8c0', gravel: '#c4b494' };
     for (const r of E.roads || []) { if (/rail|foot|path|cycle|steps/.test(r.k || '')) continue; e.strokeStyle = '#2a2a2a'; e.lineWidth = Math.max(1.5, (r.w || 7) / EMPP + 1.2); pth(r.pts); e.stroke(); }
     for (const r of E.roads || []) { if (/rail|foot|path|cycle|steps/.test(r.k || '')) continue; e.strokeStyle = rc[r.k] || '#e8e6e0'; e.lineWidth = Math.max(1, (r.w || 7) / EMPP); pth(r.pts); e.stroke(); }
     const RP = window.__RAIL?.path; if (RP) { const pts = []; for (let i = 0; i < RP.N; i += 4) pts.push([RP.X[i], RP.Y[i]]); pts.push([RP.X[0], RP.Y[0]]); e.strokeStyle = '#3a2a1e'; e.lineWidth = 4; pth(pts); e.stroke(); e.setLineDash([3, 3]); e.strokeStyle = '#d8d0c0'; e.lineWidth = 1.6; pth(pts); e.stroke(); e.setLineDash([]); }

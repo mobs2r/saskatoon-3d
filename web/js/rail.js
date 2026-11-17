@@ -7,7 +7,7 @@
 // prepRail(S, ground) runs right after prepSouth (it grades the right-of-way into the synthetic terrain and clears houses).
 import * as THREE from 'three';
 import { V } from './world.js';
-import { Kit, mat, signTex, sstep } from './kit3.js';
+import { Kit, mat, signTex, sstep, ctex } from './kit3.js';
 import { makeRigged } from './npc.js';
 import { VOICES } from './dialogue.js';
 import { FACTIONS, ragdollStart } from './missions.js';
@@ -160,10 +160,23 @@ export function buildRail({ scene, S, ground, T, col, DAY, player, MS, life }) {
       K.box(px, py, pz + 7.2, 0.16, 2.2, 0.14, poleM, { a: a.a }); K.box(px, py, pz + 6.5, 0.14, 1.5, 0.12, poleM, { a: a.a }); }
     // KELSEY GRAIN CO-OP elevator (wooden, red-brown) on a short siding, west of the west-bank leg
     const se = nearestS(-250, 4400).s, a = at(se), nx = -Math.sin(a.a), ny = Math.cos(a.a), ux = Math.cos(a.a), uy = Math.sin(a.a), ex = a.x + nx * 19, ey = a.y + ny * 19, ez = gz(ex, ey) - 0.3;
-    const red = mat({ map: T.board, tint: 0x8a3a26 }), roofM = mat({ map: T.steel, tint: 0x6a6a68 });
-    K.box(ex, ey, ez, 10, 10, 21, red, { a: a.a, c: true }); K.box(ex, ey, ez + 21, 4.4, 10.4, 6.5, red, { a: a.a, c: true }); K.box(ex, ey, ez + 27.5, 5.0, 11, 0.4, roofM, { a: a.a });
+    // M8c: painted cladding — vertical boards in barn red, seams, weather streaks running down from the eaves, grey primer showing at the base
+    const clad = ctex(256, 256, (g, w, h) => { g.fillStyle = '#7e3424'; g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 16; i++) { const v = 0.85 + Math.random() * 0.3; g.fillStyle = `rgba(${Math.round(126 * v)},${Math.round(52 * v)},${Math.round(36 * v)},1)`; g.fillRect(i * 16, 0, 15, h); g.fillStyle = 'rgba(30,12,8,0.55)'; g.fillRect(i * 16 + 15, 0, 1, h); g.fillStyle = 'rgba(255,200,170,0.08)'; g.fillRect(i * 16, 0, 2, h); }
+      for (let k = 0; k < 70; k++) { const x = Math.random() * w, l = 20 + Math.random() * 140, y = Math.random() * h; const gr = g.createLinearGradient(0, y, 0, y + l); gr.addColorStop(0, 'rgba(40,20,14,0.35)'); gr.addColorStop(1, 'rgba(40,20,14,0)'); g.fillStyle = gr; g.fillRect(x, y, 1 + Math.random() * 3, l); }
+      for (let k = 0; k < 40; k++) { g.fillStyle = `rgba(190,170,150,${0.08 + Math.random() * 0.12})`; g.fillRect(Math.random() * w, Math.random() * h, 3 + Math.random() * 10, 2 + Math.random() * 4); }
+      for (let y = 32; y < h; y += 64) for (let i = 0; i < 16; i++) { g.fillStyle = 'rgba(20,10,6,0.6)'; g.fillRect(i * 16 + 7, y, 2, 2); } });
+    const head = ctex(256, 256, (g, w, h) => { g.drawImage(clad.image, 0, 0); for (const x of [40, 168]) { g.fillStyle = '#e8e2d4'; g.fillRect(x - 4, 92, 56, 72); g.fillStyle = '#1c2024'; g.fillRect(x, 96, 48, 64); g.fillStyle = '#e8e2d4'; g.fillRect(x + 22, 96, 4, 64); g.fillRect(x, 126, 48, 4); } });
+    const red = mat({ map: clad }), redH = mat({ map: head }), trim = mat({ map: T.board, tint: 0xe4ded0 }), roofM = mat({ map: T.steel, tint: 0x6a6a68 });
+    K.box(ex, ey, ez, 10, 10, 21, red, { a: a.a, c: true, rep: 4 }); K.box(ex, ey, ez + 21, 4.4, 10.4, 6.5, redH, { a: a.a, c: true, rep: 4 });
+    // white corner trim boards + a band under the eaves, the leg spout down to the siding, a ladder up the end wall
+    for (const [cu, cv] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) K.box(ex + ux * cu * 5.02 + nx * cv * 5.02, ey + uy * cu * 5.02 + ny * cv * 5.02, ez, 0.3, 0.3, 21, trim, { a: a.a });
+    K.box(ex, ey, ez + 20.4, 10.3, 10.3, 0.5, trim, { a: a.a });
+    { const t0 = [ex + nx * 2 + ux * 1.5, ey + ny * 2 + uy * 1.5, ez + 23], t1 = [a.x + nx * 9 + ux * 1.5, a.y + ny * 9 + uy * 1.5, a.z + 4.2]; K.beam(t0, t1, 0.45, roofM); }
+    { const lx = ex + nx * 5.22 - ux * 3, ly = ey + ny * 5.22 - uy * 3; for (let z = 0.6; z < 21; z += 0.45) K.box(lx, ly, ez + z, 0.7, 0.06, 0.05, roofM, { a: a.a });
+      for (const sd of [-0.35, 0.35]) K.box(lx + ux * sd, ly + uy * sd, ez + 0.3, 0.06, 0.06, 20.7, roofM, { a: a.a }); } K.box(ex, ey, ez + 27.5, 5.0, 11, 0.4, roofM, { a: a.a });
     for (const sd of [-1, 1]) { const g = new THREE.BoxGeometry(10.6, 0.3, 4.2); g.rotateX(sd * 0.5); g.rotateY(a.a); g.translate(ex + nx * sd * 2.6, ez + 22.2, -(ey + ny * sd * 2.6)); K.geo(g, roofM); }
-    K.box(ex + ux * 10, ey + uy * 10, ez, 9, 8, 15, red, { a: a.a, c: true }); K.box(ex - ux * 7.5, ey - uy * 7.5, ez, 5, 6, 4, red, { a: a.a, c: true, top: true });
+    K.box(ex + ux * 10, ey + uy * 10, ez, 9, 8, 15, red, { a: a.a, c: true, rep: 4 }); K.box(ex + ux * 10, ey + uy * 10, ez + 15, 9.4, 8.4, 0.35, roofM, { a: a.a }); K.box(ex - ux * 7.5, ey - uy * 7.5, ez, 5, 6, 4, red, { a: a.a, c: true, top: true, rep: 4 });
     const et = signTex(1024, 256, null, [{ t: 'KELSEY GRAIN CO-OP', size: 96, color: '#f0e8d8', y: 120 }, { t: 'No. 7 · PRAIRIE NATIONAL SIDING', size: 40, color: '#f0e8d8', y: 200 }], { grime: 0.5 });
     K.plane(ex - nx * 5.02, ey - ny * 5.02, ez + 16, 9, 2.25, mat({ map: et, transparent: true, alphaTest: 0.1 }), Math.atan2(-nx, ny));
     // the siding + three grain hoppers

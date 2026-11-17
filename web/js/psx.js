@@ -216,16 +216,46 @@ export function terrainMaterial(T, meta) {
       ...PSX.uniforms,
       gm: { value: T.groundmap }, tGrass: { value: T.grass }, tLeaves: { value: T.leaves }, tSnow: { value: T.snow },
       tDirt: { value: T.dirt }, tConc: { value: T.concrete }, tAsph: { value: T.asphalt_old }, tRock: { value: T.rock },
-      uRegion: { value: new THREE.Vector4(r[0], r[1], r[2] - r[0], r[3] - r[1]) }, uSnowAmt: { value: 0.16 },   // late autumn: frost + the odd snow scrap, no dusting
+      uRegion: { value: new THREE.Vector4(r[0], r[1], r[2] - r[0], r[3] - r[1]) }, uSnowAmt: { value: 0.16 },
+      uFarm: { value: null }, uFarmR: { value: new THREE.Vector4(0, 0, 1, 1) }, uFarmOn: { value: 0 },   // late autumn: frost + the odd snow scrap, no dusting
     },
     defines: { PERSP: '' },
     vertexShader: VERT_HEAD + VERT_MAIN.replace('vec2 tuv = uv * uUvScale;', 'vec2 tuv = vec2(position.x, -position.z) / 6.0;'),
     fragmentShader: /* glsl */`
-      uniform sampler2D gm, tGrass, tLeaves, tSnow, tDirt, tConc, tAsph, tRock; uniform vec4 uRegion; uniform vec3 uFogCol; uniform float uSnowAmt;
+      uniform sampler2D gm, tGrass, tLeaves, tSnow, tDirt, tConc, tAsph, tRock; uniform vec4 uRegion; uniform vec3 uFogCol; uniform float uSnowAmt; uniform sampler2D uFarm; uniform vec4 uFarmR; uniform float uFarmOn;
       varying vec3 vUvw; varying vec3 vLight; varying float vFog; varying vec3 vWorld; varying float vUpN;
       float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
         return mix(mix(hash(i),hash(i+vec2(1,0)),f.x), mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x), f.y); }
+      // M8b farmland (farm_e.png): stubble rows, swaths, fall tillage, research plots, yards, gravel roads, hay. Rows fade out as they minify.
+      vec3 farmCol(int fc, float fh, vec2 w, vec2 uv, vec3 lawn){
+        bool ns = (fc == 2 || fc == 4 || fc == 6 || fc == 8 || fc == 12);
+        float q = ns ? w.x : w.y, al = ns ? w.y : w.x;
+        float aa = clamp(1.3 - fwidth(q) * 4.0, 0.0, 1.0) * 0.55;
+        float row = mix(0.5, 0.5 + 0.5 * sin(q * 6.2832 / 0.9), aa);
+        float sw = abs(fract(q / 9.1 + fh * 3.0) - 0.5);
+        float n1 = vnoise(w * 0.04 + fh * 17.0), n2 = vnoise(w * 0.7), n3 = vnoise(vec2(al * 0.08, q * 1.5));
+        vec3 dirt = texture2D(tDirt, uv).rgb;
+        vec3 c = lawn;
+        if (fc <= 2) { c = vec3(0.76, 0.66, 0.45) * (0.88 + 0.22 * n1) * (0.94 + 0.1 * row) * (0.9 + 0.14 * n2);
+          c = mix(c, vec3(0.88, 0.80, 0.60), smoothstep(0.07, 0.0, sw) * 0.4 * (0.6 + 0.4 * n3));
+          c = mix(c, dirt * vec3(0.62, 0.56, 0.5), 0.15 + 0.15 * (1.0 - row) * aa); }
+        else if (fc <= 4) { c = vec3(0.52, 0.47, 0.38) * (0.88 + 0.22 * n1) * (0.92 + 0.14 * row) * (0.88 + 0.16 * n2);
+          c = mix(c, vec3(0.66, 0.62, 0.52), smoothstep(0.1, 0.0, sw) * 0.5 * (0.5 + 0.5 * n3));
+          c = mix(c, dirt * vec3(0.4, 0.36, 0.33), 0.25 * (1.0 - row) * aa); }
+        else if (fc <= 6) { float fr = mix(0.5, 0.5 + 0.5 * sin(q * 6.2832 / 1.6 + n2 * 1.5), aa);
+          c = dirt * vec3(0.46, 0.40, 0.36) * (0.8 + 0.3 * fr) * (0.88 + 0.2 * n1) * (0.85 + 0.25 * n2);
+          c = mix(c, vec3(0.62, 0.64, 0.66), smoothstep(0.75, 1.0, fr) * smoothstep(0.5, 0.8, vnoise(w * 0.3)) * 0.35); }
+        else if (fc <= 8) { vec2 pc = vec2(floor(al / 32.0), floor(q / 9.0)); float alley = max(step(fract(al / 32.0), 0.1), step(fract(q / 9.0), 0.17)); float k = hash(pc + fh * 31.0);
+          vec3 p0 = vec3(0.76, 0.66, 0.45) * (0.9 + 0.16 * row), p1 = dirt * vec3(0.46, 0.40, 0.36) * (0.8 + 0.3 * row), p2 = vec3(0.42, 0.48, 0.30) * (0.85 + 0.2 * n2), p3 = vec3(0.6, 0.55, 0.42) * (0.88 + 0.2 * row);
+          c = k < 0.3 ? p0 : k < 0.55 ? p1 : k < 0.75 ? p2 : p3; c *= 0.92 + 0.12 * n2; c = mix(c, lawn * 0.95, alley); }
+        else if (fc == 9) { c = mix(texture2D(tConc, uv * 0.7).rgb * vec3(0.72, 0.68, 0.62), dirt * 0.8, 0.35 + 0.3 * n1) * (0.85 + 0.25 * n2); }
+        else if (fc == 10) { float ga = fh > 0.5 ? w.y : w.x, gc = fh > 0.5 ? w.x : w.y; float st = vnoise(vec2(ga * 0.06, gc * 1.1));
+          c = texture2D(tConc, uv * 0.6).rgb * vec3(0.80, 0.76, 0.68) * (0.82 + 0.3 * st) * (0.9 + 0.15 * n2); c = mix(c, dirt * 0.75, 0.2); }
+        else if (fc <= 12) { c = lawn * vec3(1.02, 0.98, 0.84) * (0.92 + 0.12 * row); c = mix(c, vec3(0.70, 0.64, 0.44), smoothstep(0.06, 0.0, abs(fract(q / 6.5 + fh) - 0.5)) * 0.5 * aa); }
+        else { c = mix(lawn * 0.75, texture2D(tLeaves, uv).rgb * 0.8, 0.5); }
+        return c;
+      }
       void main(){
         vec2 uv = vUvw.xy / vUvw.z;
         vec2 wxy = vec2(vWorld.x, -vWorld.z);
@@ -259,6 +289,10 @@ export function terrainMaterial(T, meta) {
         else if (cls == 13) base = texture2D(tDirt, uv).rgb * 0.9;
         else if (cls == 14) base = texture2D(tRock, uv).rgb * 0.6;
         else if (cls == 10) base = texture2D(tDirt, uv).rgb * 1.3;
+        if (uFarmOn > 0.5) { vec2 fg = (wxy - uFarmR.xy) / uFarmR.zw;
+          if (fg.x > 0.0 && fg.y > 0.0 && fg.x < 1.0 && fg.y < 1.0 && cls != 3 && cls != 8 && cls != 9 && cls != 10 && cls != 11 && cls != 14) {
+            ivec2 fs = textureSize(uFarm, 0); vec4 fm = texelFetch(uFarm, ivec2(fg * vec2(fs)), 0); int fc = int(fm.r * 255.0 + 0.5);
+            if (fc > 0) base = farmCol(fc, fm.g, wxy, uv, base); } }
         // steep banks: exposed soil
         // steep banks / bluffs: side-projected (world x+y, height) so faces never smear into stripes; soil grading into banded rock
         if (vUpN < 0.82 && cls != 6 && cls != 7) { vec2 sp = vec2(wxy.x + wxy.y, vWorld.y); vec3 soil = texture2D(tDirt, sp / 5.0).rgb * (0.85 + 0.25 * vnoise(sp * 0.35));
@@ -281,11 +315,12 @@ export function riverMaterial(T, meta) {
   const r = meta.region;
   return new THREE.ShaderMaterial({
     uniforms: { ...PSX.uniforms, mask: { value: T.rivermask }, tIce: { value: T.ice }, tWater: { value: T.water }, tSnow: { value: T.snow },
-      uRegion: { value: new THREE.Vector4(r[0], r[1], r[2] - r[0], r[3] - r[1]) }, uSeaM: { value: meta.seaMask?.tex || null }, uSeaR: { value: new THREE.Vector4(...(meta.seaMask?.region || [0, 0, 1, 1])) }, uSeaOn: { value: meta.seaMask ? 1 : 0 } },
+      uRegion: { value: new THREE.Vector4(r[0], r[1], r[2] - r[0], r[3] - r[1]) }, uSeaM: { value: meta.seaMask?.tex || null }, uSeaR: { value: new THREE.Vector4(...(meta.seaMask?.region || [0, 0, 1, 1])) }, uSeaOn: { value: meta.seaMask ? 1 : 0 },
+      uLead: { value: meta.leadMask?.tex || null }, uLeadR: { value: new THREE.Vector4(...(meta.leadMask?.region || [0, 0, 1, 1])) }, uLeadOn: { value: meta.leadMask ? 1 : 0 } },
     defines: { PERSP: '' },
     vertexShader: VERT_HEAD + VERT_MAIN.replace('vec2 tuv = uv * uUvScale;', 'vec2 tuv = vec2(position.x, -position.z) / 8.0;'),
     fragmentShader: /* glsl */`
-      uniform sampler2D mask, tIce, tWater, tSnow; uniform vec4 uRegion; uniform vec3 uFogCol; uniform float uTime; uniform sampler2D uSeaM; uniform vec4 uSeaR; uniform float uSeaOn;
+      uniform sampler2D mask, tIce, tWater, tSnow; uniform vec4 uRegion; uniform vec3 uFogCol; uniform float uTime; uniform sampler2D uSeaM; uniform vec4 uSeaR; uniform float uSeaOn; uniform sampler2D uLead; uniform vec4 uLeadR; uniform float uLeadOn;
       varying vec3 vUvw; varying vec3 vLight; varying float vFog; varying vec3 vWorld; varying float vUpN;
       float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
@@ -296,11 +331,21 @@ export function riverMaterial(T, meta) {
         float open = texture2D(mask, (wxy - uRegion.xy) / uRegion.zw).r;
         open = max(open, smoothstep(-1640.0, -1700.0, wxy.y));   // M4: the sea south of the island is open water (shore ice is meshed)
         if (uSeaOn > 0.5) { vec2 rg = (wxy - uRegion.xy) / uRegion.zw; if (rg.x > 1.0 || rg.y > 1.0) open = 0.0; open = max(open, smoothstep(0.35, 0.75, texture2D(uSeaM, (wxy - uSeaR.xy) / uSeaR.zw).r)); }   // M5b: the sea round the east side (coast mask); the river beyond the old mask is ice
-        vec3 ice = mix(texture2D(tIce, uv).rgb, texture2D(tSnow, uv * 0.5).rgb, smoothstep(0.4, 0.8, vnoise(wxy * 0.05)));
-        // pressure ridges: thin bright/dark bands following a warped noise field
-        float rr = abs(fract(vnoise(wxy * 0.02) * 6.0 + vnoise(wxy * 0.15) * 0.4) - 0.5);
-        ice *= 0.94 + 0.08 * smoothstep(0.06, 0.0, rr) - 0.12 * smoothstep(0.1, 0.04, rr) * step(0.03, rr);
-        ice *= 0.85 + 0.15 * vnoise(wxy * 0.5);
+        // M8a late-November river: shore-fast ice shelves (ragged 12-40 m) along each bank, open dark channel mid-stream with drifting frazil pans
+        float panI = 0.0;
+        if (uLeadOn > 0.5) { vec2 lg = (wxy - uLeadR.xy) / uLeadR.zw;
+          if (lg.x > 0.0 && lg.y > 0.0 && lg.x < 1.0 && lg.y < 1.0) { float dist = texture2D(uLead, lg).r * 127.5;
+            float shelf = 15.0 + 24.0 * vnoise(wxy * 0.011) + 7.0 * vnoise(wxy * 0.07);
+            float ch = smoothstep(shelf, shelf + 2.5, dist);
+            vec2 dr = wxy * 0.05 + vec2(uTime * 0.010, uTime * 0.016);
+            float pan = smoothstep(0.70, 0.74, vnoise(dr) * 0.75 + vnoise(dr * 4.3) * 0.25) * smoothstep(shelf + 6.0, shelf + 14.0, dist);
+            panI = pan; open = max(open, ch * (1.0 - pan)); } }
+        // grey river ice: texture + faint snow dusting, hairline cracks (no bright ridge bands)
+        vec3 ice = mix(texture2D(tIce, uv).rgb * vec3(0.86, 0.9, 0.93), texture2D(tSnow, uv * 0.5).rgb * 0.92, 0.35 * smoothstep(0.45, 0.85, vnoise(wxy * 0.03)));
+        float rr = abs(vnoise(wxy * 0.09) - 0.5);
+        ice *= 1.0 - 0.10 * smoothstep(0.02, 0.0, rr);
+        ice *= 0.9 + 0.1 * vnoise(wxy * 0.5);
+        ice = mix(ice, ice * vec3(0.82, 0.86, 0.9), panI);
         vec3 water = mix(texture2D(tWater, uv + vec2(uTime * 0.02, uTime * 0.03)).rgb * vec3(0.55, 0.62, 0.66), vec3(0.30, 0.34, 0.37), 0.6) * (0.9 + 0.2 * vnoise(wxy * 0.3 + uTime * 0.2));
         // M6c open water: two scrolling noise swells → normal; fresnel toward the overcast sky (fog colour) at grazing angles,
         // dark troughs, sparse whitecaps on the open sea (wind from the north-west)

@@ -19,7 +19,9 @@ const OLDR = [-1672, -1628, 1331, 1637];
 
 export async function loadEast(vurl) {
   const [meta, buf, roads] = await Promise.all([fetch(vurl('data/east/meta.json')).then(r => r.json()), fetch(vurl('data/east/height_e.bin')).then(r => r.arrayBuffer()), fetch(vurl('data/east/roads_e.json')).then(r => r.json())]);
-  meta.H = new Int16Array(buf); meta.roads = roads; meta.vurl = vurl; return meta;
+  meta.H = new Int16Array(buf); meta.roads = roads; meta.vurl = vurl;
+  try { meta.farms = await fetch(vurl('data/east/farms.json')).then(r => r.json()); for (const r of meta.farms.roads) roads.push({ n: r.n, k: 'gravel', w: 8, pts: r.pts, e: 1, oneway: 0, gravel: 1 }); } catch (e) { console.warn('farms', e); }   // M8b
+  return meta;
 }
 
 // ---------- coast: polyline (land on the left), spatial hash, signed distance ----------
@@ -106,12 +108,28 @@ export function prepEastCoast(S, ground, E) {
   (S.play.extra ||= []).push([1331, -2235, 7700, 6700], [-700, 1637, 1331, 6700], [455, -2235, 1331, 1637]);
   S.meta.waterExt = [-5000, -5200, 11000, 9500];
   S.meta.seaMask = seaMaskCanvas(CO);
+  try { S.meta.leadMask = leadMask(E, ground); } catch (e) { console.warn('leadMask', e); }   // M8a: distance-to-bank for shore ice vs open channel
   // the 8th Street approach down the cove to the East Harbour apron + Harbour Road along it
   const A = CO.at(SH, 26), e8 = E.e8th || [6874, -186];
   const mid = [(e8[0] + A[0]) / 2, (e8[1] + A[1]) / 2];
   E.extraRoads = [{ n: '8th Street East', k: 'secondary', w: 12, pts: [e8, mid, A] }, { n: 'East Harbour Road', k: 'tertiary', w: 10, pts: Array.from({ length: 13 }, (_, i) => CO.at(SH - 240 + i * 40, 26)) }];
   for (const r of E.extraRoads) E.roads.push({ ...r, e: 1 });
   console.log('east side: coast', Math.round(CO.len), 'm; drive roads', E.roads.length);
+}
+// M8a: per 8 m cell, distance (m) from the nearest bank, over the whole east grid → R8 texture (value = metres * 2, cap 127 m).
+// The river shader keeps shore-fast ice shelves along the banks and an open dark channel down the middle (late November).
+function leadMask(E, ground) {
+  const G = E.grid, W = G.w, Hh = G.h, sc = G.scale, H = E.H, D = new Float32Array(W * Hh), BIG = 1e6;
+  for (let j = 0; j < Hh; j++) for (let i = 0; i < W; i++) { const x = G.x0 + i * G.step, y = G.y0 + j * G.step;
+    const inF = x >= FINE[0] && x <= FINE[2] && y >= FINE[1] && y <= FINE[3]; const h = inF ? ground.at(x, y) : H[j * W + i] * sc; D[j * W + i] = h < 0.8 ? BIG : 0; }
+  const A = 1, B = Math.SQRT2;
+  for (let j = 0; j < Hh; j++) for (let i = 0; i < W; i++) { const k = j * W + i; let d = D[k]; if (!d) continue;
+    if (i > 0) d = Math.min(d, D[k - 1] + A); if (j > 0) { d = Math.min(d, D[k - W] + A); if (i > 0) d = Math.min(d, D[k - W - 1] + B); if (i < W - 1) d = Math.min(d, D[k - W + 1] + B); } D[k] = d; }
+  for (let j = Hh - 1; j >= 0; j--) for (let i = W - 1; i >= 0; i--) { const k = j * W + i; let d = D[k]; if (!d) continue;
+    if (i < W - 1) d = Math.min(d, D[k + 1] + A); if (j < Hh - 1) { d = Math.min(d, D[k + W] + A); if (i < W - 1) d = Math.min(d, D[k + W + 1] + B); if (i > 0) d = Math.min(d, D[k + W - 1] + B); } D[k] = d; }
+  const u8 = new Uint8Array(W * Hh); for (let k = 0; k < W * Hh; k++) u8[k] = Math.min(255, Math.round(D[k] * G.step * 2));
+  const t = new THREE.DataTexture(u8, W, Hh, THREE.RedFormat, THREE.UnsignedByteType); t.magFilter = t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.unpackAlignment = 1; t.needsUpdate = true;
+  return { tex: t, region: [G.x0, G.y0, (W - 1) * G.step, (Hh - 1) * G.step] };
 }
 function seaMaskCanvas(CO) {
   const c = document.createElement('canvas'); c.width = 512; c.height = 512; const g = c.getContext('2d'); const X0 = -5000, Y0 = -5200, WX = 16000, WY = 14700;
@@ -128,6 +146,8 @@ export function buildEastSide({ scene, S, ground, T, col, DAY, treeCards, camera
   const E = window.__EASTDATA, CO = E.CO, G = E.grid;
   const lcTex = new THREE.TextureLoader().load(E.vurl('data/east/lc_e.png')); lcTex.colorSpace = THREE.NoColorSpace; lcTex.generateMipmaps = false; lcTex.magFilter = lcTex.minFilter = THREE.NearestFilter; lcTex.wrapS = lcTex.wrapT = THREE.ClampToEdgeWrapping; lcTex.flipY = true;
   const L = E.lc, tmat = terrainMaterial({ ...T, groundmap: lcTex }, { region: [L.x0, L.y0, L.x0 + L.w * L.step, L.y0 + L.h * L.step] });
+  if (E.farms) { const ft = new THREE.TextureLoader().load(E.vurl('data/east/farm_e.png')); ft.colorSpace = THREE.NoColorSpace; ft.generateMipmaps = false; ft.magFilter = ft.minFilter = THREE.NearestFilter; ft.flipY = true;
+    tmat.uniforms.uFarm.value = ft; tmat.uniforms.uFarmR.value.set(...E.farms.region); tmat.uniforms.uFarmOn.value = 1; }   // M8b farmland surface classes
   const root = new THREE.Group(); root.name = 'eastside'; scene.add(root);
   const coastDrop = (x, y) => { const r = CO.q(x, y); if (!r) return 0; const a = Math.abs(r.d); return a < 160 ? 1.0 * (1 - sstep(120, 160, a)) : 0; };
   const fineDrop = (x, y) => { const dx = Math.max(FINE[0] - x, x - FINE[2], 0), dy = Math.max(FINE[1] - y, y - FINE[3], 0), dd = Math.max(dx, dy); return dd < 20 ? 0.18 : 0; };

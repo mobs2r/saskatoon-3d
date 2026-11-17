@@ -61,6 +61,7 @@ import { prepRiverLanding, buildRiverLanding } from './riverlanding.js';
 import { prepRail, buildRail } from './rail.js';
 import { initShooter } from './shooter.js';
 import { installFactionJobs } from './factionjobs.js';
+import { buildFarms } from './farms.js';
 import { loadEast, installEastGround, prepEastCoast, buildEastSide, FINE as EAST_FINE } from './eastside.js';
 import { FEATURES as FLAGS } from './features.js';
 import { buildBus } from './bus.js';
@@ -148,7 +149,7 @@ async function main() {
   resize(); addEventListener('resize', resize);
 
   const scene = new THREE.Scene();
-  const SKY = buildSky(T); scene.add(SKY); window.__QA = { renderer, SKY, PSX, rtCtor: THREE.WebGLRenderTarget }; window.__scene = scene; window.__cam = camera; window.__camera = camera;
+  const SKY = buildSky(T); scene.add(SKY); const DEV = /[?&](dev|step)(&|=|$)/.test(location.search) || /^(localhost|127\.0\.0\.1)$/.test(location.hostname); window.__DEV = DEV; if (DEV) window.__QA = { renderer, SKY, PSX, rtCtor: THREE.WebGLRenderTarget };   // M8d: QA hooks only behind the dev flag (?dev / ?step / localhost) window.__scene = scene; window.__cam = camera; window.__camera = camera;
   scene.fog = new THREE.Fog(0xb4b8bc, 10, 125);   // built-in fog for the few unlit (MeshBasic) props/signs, synced to the PSX fog every frame
   penthousePad(S, ground); const TUNH = carveTunnel(ground); const [fb0, fb1, fb2, fb3] = S.play.bounds; const terrain = EASTD ? ground.mesh(terrainMaterial(T, meta), EAST_FINE, true) : ground.mesh(terrainMaterial(T, meta), [fb0 - 120, fb1 - 120, Math.min(fb2 + 120, S.play.fineMaxX ?? 1e9), Math.max(fb3 + 120, 1040)]); scene.add(terrain);
   TUNH.restore(); S.grind = S.grind.filter(([, pts]) => !pts.some(q => inTunnelZone(q[0], q[1], 0.3, false))); S.grind.push(...tunnelRails((x, y) => ground.at(x, y)), ...militaryRails(S));   // roads/props drape at grade; re-carved for physics after the world is built
@@ -499,6 +500,7 @@ async function main() {
   let MQ = null; try { MQ = buildMarquee({ scene, ground, col, life: LIFE, missions: MS, player, INT, VIC }); window.__MQ = MQ; (window.__TICKS ||= []).push(dt => MQ.update(dt)); } catch (e) { console.warn('marquee', e); }
   try { const EX = buildExpo({ scene, S, ground, T, col, DAY, INT, life: LIFE, MS, player, CLOWNS }); (window.__TICKS ||= []).push(dt => EX.update(dt)); } catch (e) { console.warn('expo', e); }
   try { const RAIL = buildRail({ scene, S, ground, T, col, DAY, player, MS, life: LIFE }); window.__RAIL = RAIL; if (RAIL) (window.__TICKS ||= []).push(dt => RAIL.update(dt)); } catch (e) { console.warn('rail', e); }
+  if (EASTD) try { window.__FARMS = buildFarms({ scene, ground, T, col, treeCards, E: EASTD }); } catch (e) { console.warn('farms', e); }   // M8b north farmland
   try { const BUS = buildBus({ scene, S, ground, T, col, DAY, player, MS, life: LIFE }); window.__BUS = BUS; if (BUS) (window.__TICKS ||= []).push(dt => BUS.update(dt)); } catch (e) { console.warn('bus', e); }
   try { const JOBS = installFactionJobs({ MS, life: LIFE, ground }); window.__JOBS = JOBS; MS?.gate?.(); } catch (e) { console.warn('factionjobs', e); }   // t359u: six faction jobs
   // M6c: split the merged city-sized static meshes into culled 220 m chunks + fog-distance cull (was ~9 M tris every frame)
@@ -597,9 +599,9 @@ async function main() {
     hud(player, ui, PH, input);
     if (SHOT && frames === (fixedCam?.frames || 40)) window.__shotReady = true;
   }
-  window.__step = (n = 1) => { for (let i = 0; i < n; i++) frame(); return frames; };
-  window.__sim = (sec) => { for (let i = 0; i < sec * 60; i++) player.update(1 / 60, cam.yaw); return player; };
-  window.__QA.spawnZombie = (x, y) => LIFE?.spawnAt(x, y);   // QA hook (stripped with __QA in the final cleanup)
+  if (DEV) window.__step = (n = 1) => { for (let i = 0; i < n; i++) frame(); return frames; };
+  if (DEV) window.__sim = (sec) => { for (let i = 0; i < sec * 60; i++) player.update(1 / 60, cam.yaw); return player; };
+  if (window.__QA) window.__QA.spawnZombie = (x, y) => LIFE?.spawnAt(x, y);   // QA hook (dev flag only)
   window.__G = { player, cam, input, flick, camera, CINE: CAP.CINE, get LIFE() { return LIFE; }, get MS() { return MS; }, get EGG() { return EGG; }, PH, DAY, ground, col, S, get VEH() { return VEH; }, post, flur, scene };
   if (!SHOT && !STEP) { spawnAt(); cam.cur = null; }
   if (!STEP) { try { updateCamera(0); camera.updateMatrixWorld(); if (renderer.compileAsync) await Promise.race([renderer.compileAsync(scene, camera), new Promise(r => setTimeout(r, 12000))]); } catch (e) { console.warn('precompile', e); } }

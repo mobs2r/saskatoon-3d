@@ -22,7 +22,7 @@ export function blip(v, opts = {}) {
   const p = v.pitch * (1 + (Math.random() * 2 - 1) * v.vary) * (opts.mul || 1);
   o.type = v.wave; o.frequency.setValueAtTime(p, t); o.frequency.exponentialRampToValueAtTime(p * (opts.rise ? 1.25 : 0.86), t + 0.07);
   f.type = 'bandpass'; f.frequency.value = v.formant * (0.8 + Math.random() * 0.4); f.Q.value = 1.4;
-  const gn = v.gain * (opts.loud ? 1.6 : 1);
+  const gn = Math.min(0.9, v.gain * 2.8 * (opts.loud ? 1.6 : 1));   // M8d: +9 dB, voices sat ~12 dB under the radio
   g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gn, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.075);
   o.connect(f); f.connect(g); g.connect(bus(a, 'voice')); o.start(t); o.stop(t + 0.09);
 }
@@ -61,9 +61,12 @@ export class Dialogue {
 }
 
 // one-shot sound effects (procedural): 'shot' (rifle crack), 'thud' (stick hit), 'moan' (low groan), 'buy' (till ding)
+// M8d level trims from tools/audiolevels.mjs (shots were 16 dB under the ice splash, moans inaudible, horns harsh)
+const KTRIM = { shot: 2.0, moan: 2.0, splash: 0.45, honk: 0.5, laser: 0.8, buy: 0.7 };
 export function sfx(kind, vol = 1) {
+  vol *= KTRIM[kind] ?? 1;
   try {
-    const a = AC(), t = a.currentTime, g = a.createGain(); g.connect(bus(a, 'voice'));
+    const a = AC(), t = a.currentTime, g = a.createGain(); g.connect(bus(a, 'sfx'));
     if (kind === 'shot' || kind === 'thud') {
       const n = a.sampleRate * (kind === 'shot' ? 0.35 : 0.12), buf = a.createBuffer(1, n, a.sampleRate), d = buf.getChannelData(0);
       for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, kind === 'shot' ? 5 : 2);
