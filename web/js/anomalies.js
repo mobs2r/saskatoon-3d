@@ -153,14 +153,14 @@ const STORM_FS = `uniform float uT, uFlash, uLayer; uniform vec2 uBolt; uniform 
   float fbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 6; i++){ s += a * n(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; } return s; }
   void main(){
     float x = vU.x, y = vU.y, L = uLayer;
-    vec2 p = vec2(x * 7.0, y * 2.6) + vec2(L * 13.7, 0.0);
+    vec2 p = vec2(x * 12.0, y * 2.2) + vec2(L * 13.7, 0.0);
     float b = fbm(p * 1.3 + vec2(uT * 0.012, -uT * 0.02)), c = fbm(p * 3.1 - vec2(uT * 0.02, uT * 0.008));
     // silhouette: tower (centre-weighted) + anvil spreading near the top; front shelf is low and long
     // broad multi-cell mass (several towers merging, the tallest left of centre) — no detached anvil disc (read as a mushroom cloud)
-    float tower = L < 0.5 ? 0.48 + 0.2 * fbm(vec2(x * 3.2, 2.0)) + 0.28 * exp(-pow((x - 0.44) / 0.2, 2.0)) + 0.12 * exp(-pow((x - 0.72) / 0.1, 2.0)) : 0.46 + 0.2 * fbm(vec2(x * 4.0, 7.0));
+    float tower = L < 0.5 ? 0.5 + 0.22 * fbm(vec2(x * 6.0, 2.0)) + 0.2 * exp(-pow((x - 0.44) / 0.1, 2.0)) + 0.1 * exp(-pow((x - 0.66) / 0.06, 2.0)) : 0.5 + 0.22 * fbm(vec2(x * 7.0, 7.0));
     float top = tower + (b - 0.5) * 0.22 + (c - 0.5) * 0.08;   // cauliflower edge
-    float cbase = (L < 0.5 ? 0.26 : 0.2) + (fbm(vec2(x * 13.0, uT * 0.02)) - 0.5) * 0.09 + (c - 0.5) * 0.05;   // ragged scud base
-    float body = smoothstep(top, top - 0.05, y) * smoothstep(cbase - 0.04, cbase + 0.05, y);
+    float cbase = (L < 0.5 ? 0.12 : 0.085) + (fbm(vec2(x * 13.0, uT * 0.02)) - 0.5) * 0.05 + (c - 0.5) * 0.03;   // ragged scud base, low on the horizon (M4d: a high base read as a floating smear)
+    float body = smoothstep(top, top - 0.05, y) * smoothstep(cbase - 0.07, cbase + 0.08, y);
     // shading: dark base, billow relief (fake light from above-right), lit crown
     float relief = clamp((b - fbm(p * 1.3 + vec2(0.04, 0.06) + vec2(uT * 0.012, -uT * 0.02))) * 6.0 + 0.5, 0.0, 1.0);
     vec3 deep = vec3(0.10, 0.012, 0.025), dk = vec3(0.353, 0.024, 0.063), mid = vec3(0.545, 0.051, 0.102), hot = vec3(0.761, 0.102, 0.169);
@@ -168,21 +168,24 @@ const STORM_FS = `uniform float uT, uFlash, uLayer; uniform vec2 uBolt; uniform 
     vec3 col = mix(deep, dk, smoothstep(0.0, 0.6, hgt)); col = mix(col, mid, smoothstep(0.5, 1.0, hgt) * (0.3 + 0.7 * relief)); col *= 0.5 + 0.55 * relief; col *= mix(0.55, 1.0, smoothstep(0.15, 0.85, hgt));
     col = mix(col, hot, smoothstep(0.82, 1.0, hgt) * relief * 0.7);
     if (L > 0.5) col *= 0.55;                                   // shelf cloud: nearer, darker
+    col *= clamp(dot(uFogC, vec3(0.333)) * 2.2, 0.28, 1.0);          // night: the cloud is only lit by its own lightning (fog colour tracks daylight)
     // internal flicker: lightning lighting the cloud from inside in soft blobs
     float fd = length((vec2(x, y) - uFlick.xy) * vec2(3.2, 2.0)); float fl = uFlick.z * exp(-fd * fd * 6.0) * (0.5 + c);
     col += vec3(1.0, 0.45, 0.55) * fl * 0.9 + hot * uFlash * 0.5 * b;
     // rain curtains under the base: streaky, slanted, hanging in sheets
-    float sheets = smoothstep(0.32, 0.6, fbm(vec2(x * 9.0 + L * 3.0, 1.0 + uT * 0.01)));
+    float sheets = 0.35 + 0.65 * smoothstep(0.25, 0.6, fbm(vec2(x * 9.0 + L * 3.0, 1.0 + uT * 0.01)));
     float streak = n(vec2((x + y * 0.04) * 420.0, y * 6.0 - uT * 3.5));
-    float rain = (1.0 - smoothstep(cbase - 0.02, cbase + 0.03, y)) * sheets * (0.55 + 0.45 * streak);
-    vec3 rainC = mix(deep * 1.6, uFogC, 0.18);
+    float rain = (1.0 - smoothstep(cbase - 0.02, cbase + 0.12, y)) * sheets * (0.84 + 0.16 * streak);
+    vec3 rainC = mix(mix(deep * 1.8, uFogC, 0.42), uFogC, (1.0 - smoothstep(0.0, cbase, y)) * 0.45);   // shaft greys into the horizon haze
     // flanks fade with a torn edge
-    float ex = x + (fbm(vec2(y * 5.0, uT * 0.02 + L)) - 0.5) * 0.16;
-    float edge = smoothstep(0.02, 0.28, ex) * (1.0 - smoothstep(0.72, 0.98, ex));
-    float a = max(body * (0.92 + 0.08 * b), min(1.0, rain * 1.1)) * edge;
+    float ex = x + (fbm(vec2(x * 6.0 + L * 5.0, y * 5.0 + uT * 0.02)) - 0.5) * 0.14;   // 2-D tear (a y-only tear smeared the flanks into horizontal streaks)
+    float edge = smoothstep(0.0, 0.2, ex) * (1.0 - smoothstep(0.8, 1.0, ex));
+    float a = max(body * (0.92 + 0.08 * b), min(0.96, rain)) * edge;
+    col = mix(col, uFogC, 0.2 * (1.0 - 0.6 * hgt));             // aerial perspective: 2.7 km away, it sits in the haze
+    col = mix(col, rainC, (1.0 - smoothstep(cbase, cbase + 0.22, y)) * 0.75);   // the base dissolves into its own rain shaft instead of ending in a hard dark edge
     col = mix(rainC, col, body);
     // ground haze: the foot dissolves into world fog like the sky does
-    col = mix(col, uFogC, (1.0 - smoothstep(0.0, 0.08, y)) * 0.35);
+    col = mix(col, uFogC, (1.0 - smoothstep(0.0, 0.12, y)) * 0.5);
     // bolt: jagged, branches, cloud base → ground
     float bx = uBolt.x + (n(vec2(y * 22.0, uBolt.x * 50.0)) - 0.5) * 0.018 + (n(vec2(y * 70.0, 3.0)) - 0.5) * 0.005;
     float bolt = (1.0 - smoothstep(0.0, 0.0022, abs(x - bx))) * step(y, uBolt.y + cbase + 0.25) * step(0.0, uBolt.y + 1.0);
@@ -202,8 +205,8 @@ function stormLayer(R, H, A, layer, uni) {
 export function buildStorm({ scene, camera }) {
   const uni = { uT: { value: 0 }, uFlash: { value: 0 }, uBolt: { value: new THREE.Vector2(0.5, -1) }, uFlick: { value: new THREE.Vector3(0.5, 0.5, 0) }, uFogC: { value: new THREE.Color(0.75, 0.74, 0.7) } };
   const g = new THREE.Group(); g.name = 'tn_storm';
-  g.add(stormLayer(2700, 1800, 0.62, 0, uni));   // the tower + anvil
-  g.add(stormLayer(2350, 420, 0.78, 1, uni));    // low shelf cloud + nearer rain in front (parallax)
+  g.add(stormLayer(2700, 820, 1.05, 0, uni));   // M4d: a long low wall across the western horizon (a tall narrow tower read as a floating blob)   // the tower + anvil
+  g.add(stormLayer(2350, 300, 1.15, 1, uni));    // low shelf cloud + nearer rain in front (parallax)
   scene.add(g);
   let t = 0, next = 3, flash = 0, flick = 0, nextFlick = 0.5;
   return { mesh: g, update(dt) {

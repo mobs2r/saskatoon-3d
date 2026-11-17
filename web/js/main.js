@@ -56,6 +56,8 @@ import { prepSouth, buildSouth } from './south.js';
 import { buildExpo } from './expo.js';
 import { prepRiverLanding, buildRiverLanding } from './riverlanding.js';
 import { prepRail, buildRail } from './rail.js';
+import { prepEast, buildEast } from './eastcoast.js';
+import { FEATURES as FLAGS } from './features.js';
 import { buildBus } from './bus.js';
 
 const Q = new URLSearchParams(location.search);
@@ -91,6 +93,7 @@ async function main() {
   const meta = S.meta; const ground = new Ground(meta, new Float32Array(Hbuf));
   try { prepSouth(S, ground); prepRiverLanding(S); } catch (e) { console.warn('prepSouth', e); }
   try { prepRail(S, ground); } catch (e) { console.warn('prepRail', e); }   // M4: synthetic land south of Ruth St down to the sea
+  if (FLAGS.east) try { prepEast(S, ground); } catch (e) { console.warn('prepEast', e); }   // M5a: the east coast (sea east of Broadway's blocks)
   const T = {};
   for (const n of ['asphalt', 'asphalt_old', 'concrete', 'grass_dormant', 'dirt', 'snow', 'rock', 'leaves', 'water', 'ice', 'facades', 'roofs', 'copper', 'steel', 'bridge_concrete',
     'tree_elm', 'tree_ash', 'tree_poplar', 'tree_shrub', 'tree_spruce', 'bark', 'sawhorse', 'sign_closed', 'caution', 'jersey', 'fabric', 'board', 'planks', 'fence_wood', 'chainlink']) T[n] = tex('tex/' + n + '.png');
@@ -139,7 +142,7 @@ async function main() {
   const scene = new THREE.Scene();
   const SKY = buildSky(T); scene.add(SKY); window.__QA = { renderer, SKY, PSX, rtCtor: THREE.WebGLRenderTarget }; window.__scene = scene; window.__cam = camera; window.__camera = camera;
   scene.fog = new THREE.Fog(0xb4b8bc, 10, 125);   // built-in fog for the few unlit (MeshBasic) props/signs, synced to the PSX fog every frame
-  penthousePad(S, ground); const TUNH = carveTunnel(ground); const [fb0, fb1, fb2, fb3] = S.play.bounds; const terrain = ground.mesh(terrainMaterial(T, meta), [fb0 - 120, fb1 - 120, fb2 + 120, Math.max(fb3 + 120, 1040)]); scene.add(terrain);
+  penthousePad(S, ground); const TUNH = carveTunnel(ground); const [fb0, fb1, fb2, fb3] = S.play.bounds; const terrain = ground.mesh(terrainMaterial(T, meta), [fb0 - 120, fb1 - 120, Math.min(fb2 + 120, S.play.fineMaxX ?? 1e9), Math.max(fb3 + 120, FLAGS.east ? 1140 : 1040)]); scene.add(terrain);
   TUNH.restore(); S.grind = S.grind.filter(([, pts]) => !pts.some(q => inTunnelZone(q[0], q[1], 0.3, false))); S.grind.push(...tunnelRails((x, y) => ground.at(x, y)), ...militaryRails(S));   // roads/props drape at grade; re-carved for physics after the world is built
   { // 11th St E tunnel: foot/cycle paths stop at the ramp walls (the ramp slab is the path) — split them around the corridor
     const out = []; for (const r of S.roads) { if (!['footway', 'path', 'cycleway', 'steps', 'pedestrian'].includes(r.k) || !r.pts.some(q => inTunnelZone(q[0], q[1], 0.5))) { out.push(r); continue; }
@@ -240,6 +243,7 @@ async function main() {
     paved(x, y) {
       if (PH && PH.paved(x, y)) return true;
       if (window.__SOUTH?.paved(x, y)) return true;
+      if (window.__EAST?.paved(x, y)) return true;
       const [bx0, by0, pw, ph] = S.play.paved; const i = Math.floor(x - bx0), j = ph - 1 - Math.floor(y - by0);
       if (i >= 0 && j >= 0 && i < pw && j < ph && pavedImg.d[(j * pw + i) * 4] > 127) return true;
       const r = meta.region, gi = Math.floor((x - r[0]) / 2), gj = gmImg.h - 1 - Math.floor((y - r[1]) / 2);
@@ -410,6 +414,7 @@ async function main() {
     const CL = buildClutter({ scene, S, ground, col, T, skip }); window.__CLUTTER = CL.counts; console.log('clutter', JSON.stringify(CL.counts));
   } catch (e) { console.warn('clutter', e); }
   try { window.__SOUTH = buildSouth({ scene, S, ground, T, col, DAY }); } catch (e) { console.warn('south', e); }
+  if (FLAGS.east) try { window.__EAST = buildEast({ scene, S, ground, T, col, DAY }); } catch (e) { console.warn('east', e); }
   try { const RL = buildRiverLanding({ scene, S, ground, T, col, DAY, player, MS }); window.__RL = RL; (window.__TICKS ||= []).push(() => RL.update()); } catch (e) { console.warn('riverlanding', e); }
   try { window.__MIL = buildMilitary({ scene, S, col, life: LIFE, makePerson, DAY, T }); } catch (e) { console.warn('military', e); }
   let INT = null; try { INT = new Interiors({ scene, ground, col, player }); } catch (e) { console.warn('interiors', e); }
@@ -525,6 +530,7 @@ async function main() {
   }
   window.__step = (n = 1) => { for (let i = 0; i < n; i++) frame(); return frames; };
   window.__sim = (sec) => { for (let i = 0; i < sec * 60; i++) player.update(1 / 60, cam.yaw); return player; };
+  window.__QA.spawnZombie = (x, y) => LIFE?.spawnAt(x, y);   // QA hook (stripped with __QA in the final cleanup)
   window.__G = { player, cam, input, flick, camera, CINE: CAP.CINE, get LIFE() { return LIFE; }, get MS() { return MS; }, get EGG() { return EGG; }, PH, DAY, ground, col, S, get VEH() { return VEH; }, post, flur, scene };
   if (!SHOT && !STEP) { spawnAt(); cam.cur = null; }
   if (!STEP) { try { updateCamera(0); camera.updateMatrixWorld(); if (renderer.compileAsync) await Promise.race([renderer.compileAsync(scene, camera), new Promise(r => setTimeout(r, 12000))]); } catch (e) { console.warn('precompile', e); } }

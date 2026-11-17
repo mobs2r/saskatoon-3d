@@ -67,6 +67,9 @@ export class Traffic {
     const P = this.player.p; if (!this.player.driving) chk(P.x, P.y); else if (this.veh?.active) chk(this.veh.active.x, this.veh.active.y);
     for (const o of this.list) if (o !== c) chk(o.x, o.y);
     for (const z of this.life?.zombies || []) if (!z.userData.dead) chk(z.userData.x, z.userData.y);
+    // the armoured bus and the freight train: give way (sample points along their bodies so a crossing train blocks the lane)
+    const B = window.__BUS?.pose; if (B && Math.abs(B.x - c.x) < range + 10 && Math.abs(B.y - c.y) < range + 10) { const bc = Math.cos(B.yaw), bs = Math.sin(B.yaw); for (let u = -6; u <= 7; u += 2.6) chk(B.x + bc * u, B.y + bs * u); }
+    for (const k of window.__RAIL?.cars || []) { const p = k.p; if (!p || Math.abs(p.x - c.x) > range + 12 || Math.abs(p.y - c.y) > range + 12) continue; const kc = Math.cos(p.yaw), ks = Math.sin(p.yaw); for (let u = -k.L / 2; u <= k.L / 2; u += 2.5) chk(p.x + kc * u, p.y + ks * u); }
     return best;
   }
   update(dt) {
@@ -83,6 +86,7 @@ export class Traffic {
         c.yaw += Math.max(-1, Math.min(1, da)) * dt * 1.6; want = dP > 9 ? c.vMax : 3;
         if ((c.shotT -= dt) <= 0 && dP < 26) { c.shotT = 0.9 + Math.random() * 0.7; sfx('shot', Math.max(0.3, 1 - dP / 40)); this.flash(c); if (Math.random() < (this.player.driving ? 0.25 : 0.35)) L?.hurt(this.player.driving ? 8 : 12, 'Raider fire'); }
         if (dP < 8 && Math.abs(c.v) < 4 && (c.stopT = (c.stopT || 0) + dt) > 1.2) this.bail(c);
+      } else if (c.hp <= 0 || (c.shoveT > 0 && (c.shoveT -= dt) > 0)) { want = 0;   // shoved aside by the train / bus, or wrecked: sit there
       } else if (!c.bailed) {
         c.s += c.v * dt; if (c.s > c.l.L - 4 || c.s < 4) { c.dir *= -1; c.s = Math.max(5, Math.min(c.l.L - 5, c.s)); c.v *= 0.2; }
         const q = this.at(c.l, c.s + c.dir * 0, c.dir, c.off), q2 = this.at(c.l, c.s + c.dir * 6, c.dir, c.off);

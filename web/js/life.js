@@ -280,6 +280,7 @@ export class Life {
       this.scene.add(g); this.zombies.push(g); return;
     }
   }
+  spawnAt(x, y) { const g = makeZombie(); g.position.copy(V(x, y, this.ground.at(x, y))); Object.assign(g.userData, { x, y, zone: zoneAt(x, y), speed: 0.8, aggro: 13, biteT: 0, dead: false, wx: 0, wy: 0, wt: 0, ambient: true }); this.scene.add(g); this.zombies.push(g); return g; }   // QA / scripted spawns
   killZombie(z, by, from, power = 1.2) { const u = z.userData; if (u.dead) return; u.dead = true; const f = from || this.player.p; { const zx = u.x ?? z.position.x, zy = u.y ?? -z.position.z, l = Math.hypot(zx - f.x, zy - f.y) || 1; initBlood(this.scene, this.ground); spray(zx, zy, this.ground.at(zx, zy) + 1.3, 'zombie', (zx - f.x) / l, (zy - f.y) / l); setTimeout(() => pool(zx, zy, 'zombie'), 700); } ragdollStart(z, f.x, f.y, power); if (by === 'player') { this.loot(u); this.revive(); }
     if (power >= 1.9 && u.rig && Math.random() < 0.55) { initGore(this.scene, this.ground); const L = ['armL', 'armR', 'legL', 'legR']; sever(z, L[Math.floor(Math.random() * 4)], f, { power, full: true }); if (Math.random() < 0.3) sever(z, L[Math.floor(Math.random() * 4)], f, { power }); } }
   // zombie loot: cash every kill, sometimes rounds for your gun, rarely a vest

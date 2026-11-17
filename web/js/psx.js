@@ -277,11 +277,11 @@ export function riverMaterial(T, meta) {
   const r = meta.region;
   return new THREE.ShaderMaterial({
     uniforms: { ...PSX.uniforms, mask: { value: T.rivermask }, tIce: { value: T.ice }, tWater: { value: T.water }, tSnow: { value: T.snow },
-      uRegion: { value: new THREE.Vector4(r[0], r[1], r[2] - r[0], r[3] - r[1]) } },
+      uRegion: { value: new THREE.Vector4(r[0], r[1], r[2] - r[0], r[3] - r[1]) }, uEastX: { value: meta.eastX || new Array(64).fill(1e5) } },
     defines: { PERSP: '' },
     vertexShader: VERT_HEAD + VERT_MAIN.replace('vec2 tuv = uv * uUvScale;', 'vec2 tuv = vec2(position.x, -position.z) / 8.0;'),
     fragmentShader: /* glsl */`
-      uniform sampler2D mask, tIce, tWater, tSnow; uniform vec4 uRegion; uniform vec3 uFogCol; uniform float uTime;
+      uniform sampler2D mask, tIce, tWater, tSnow; uniform vec4 uRegion; uniform vec3 uFogCol; uniform float uTime; uniform float uEastX[64];
       varying vec3 vUvw; varying vec3 vLight; varying float vFog; varying vec3 vWorld; varying float vUpN;
       float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
@@ -291,6 +291,7 @@ export function riverMaterial(T, meta) {
         vec2 wxy = vec2(vWorld.x, -vWorld.z);
         float open = texture2D(mask, (wxy - uRegion.xy) / uRegion.zw).r;
         open = max(open, smoothstep(-1640.0, -1700.0, wxy.y));   // M4: the sea south of the island is open water (shore ice is meshed)
+        { float fy = clamp((wxy.y + 2400.0) / 3700.0 * 63.0, 0.0, 62.999); int i0 = int(floor(fy)); float ex = mix(uEastX[i0], uEastX[i0 + 1], fract(fy)); open = max(open, smoothstep(ex + 2.0, ex + 40.0, wxy.x)); }   // M5a: the sea east of the island
         vec3 ice = mix(texture2D(tIce, uv).rgb, texture2D(tSnow, uv * 0.5).rgb, smoothstep(0.4, 0.8, vnoise(wxy * 0.05)));
         // pressure ridges: thin bright/dark bands following a warped noise field
         float rr = abs(fract(vnoise(wxy * 0.02) * 6.0 + vnoise(wxy * 0.15) * 0.4) - 0.5);

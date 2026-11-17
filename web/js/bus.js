@@ -21,9 +21,15 @@ const BROADWAY = (x, y, S) => (S._bw ||= S.roads.filter(r => r.n === 'Broadway A
 
 function buildRoute(S, ground) {
   let pts = [];
-  for (const [n, ax, a, b, band] of LEGS) { const o = ax === 'x' ? 1 : 0; const P = []; for (const r of S.roads) if (r.n === n) for (const p of r.pts) { const v = ax === 'x' ? p[0] : p[1], w = p[o]; if (w >= band[0] && w <= band[1] && v >= Math.min(a, b) && v <= Math.max(a, b)) P.push([p[0], p[1]]); }
-    // bin along the street every 10 m and average across (divided / doubled OSM ways would zig-zag), then smooth
-    const bins = new Map(); for (const p of P) { const v = ax === 'x' ? p[0] : p[1], k = Math.round(v / 10); const e = bins.get(k) || bins.set(k, [0, 0]).get(k); e[0] += p[o]; e[1]++; }
+  for (const [n, ax, a, b, band] of LEGS) { const o = ax === 'x' ? 1 : 0; const P = [];
+    // densify every OSM way of the street (2 m) so every bin sees every carriageway
+    for (const r of S.roads) if (r.n === n) for (let i = 0; i < r.pts.length - 1; i++) { const p0 = r.pts[i], p1 = r.pts[i + 1], L = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]), m = Math.max(1, Math.ceil(L / 2));
+      for (let k = 0; k <= m; k++) { const p = [p0[0] + (p1[0] - p0[0]) * k / m, p0[1] + (p1[1] - p0[1]) * k / m], v = ax === 'x' ? p[0] : p[1], w = p[o]; if (w >= band[0] && w <= band[1] && v >= Math.min(a, b) && v <= Math.max(a, b)) P.push(p); } }
+    // bin along the street every 10 m; on a divided street (8th St, north Victoria) keep only the carriageway on the bus's right
+    // (M4d: averaging both carriageways put the bus on the median), on a single street that's just the centreline
+    const fwd = b > a ? 1 : -1, rightSign = ax === 'x' ? -fwd : fwd;   // eastbound: right = smaller y; southbound: right = smaller x
+    const bins = new Map(); for (const p of P) { const v = ax === 'x' ? p[0] : p[1], k = Math.round(v / 10); (bins.get(k) || bins.set(k, []).get(k)).push(p[o]); }
+    for (const [k, ws] of bins) { const ext = rightSign > 0 ? Math.max(...ws) : Math.min(...ws), near = ws.filter(w => Math.abs(w - ext) < 4); bins.set(k, [near.reduce((s2, w) => s2 + w, 0), near.length]); }
     let Q = [...bins.entries()].sort((p, q) => (b > a ? 1 : -1) * (p[0] - q[0])).map(([k, e]) => [k * 10, e[0] / e[1]]);
     Q = Q.map((q, i) => { let sm = 0, n = 0; for (let j = Math.max(0, i - 3); j <= Math.min(Q.length - 1, i + 3); j++) { sm += Q[j][1]; n++; } return [q[0], sm / n]; });
     for (const [v, w] of Q) { const p = ax === 'x' ? [v, w] : [w, v]; if (!pts.length || Math.hypot(p[0] - pts[pts.length - 1][0], p[1] - pts[pts.length - 1][1]) > 3) pts.push(p); } }
@@ -66,11 +72,13 @@ export function buildBus({ scene, S, ground, T, col, DAY, player, MS, life }) {
   for (const s2 of [-1, 1]) { BX(9.6, 0.95, 0.04, -0.6, s2 * 1.29, 1.95, win); for (let k = 0; k < 24; k++) BX(0.05, 1.0, 0.05, -5.2 + k * 0.4, s2 * 1.33, 1.93, cage); BX(9.8, 0.05, 0.05, -0.6, s2 * 1.33, 2.45, cage); BX(9.8, 0.05, 0.05, -0.6, s2 * 1.33, 1.93, cage); }
   BX(0.04, 1.2, 2.3, 6.11, 0, 1.8, win); for (let k = 0; k < 9; k++) BX(0.06, 1.25, 0.05, 6.16, -1.0 + k * 0.25, 1.78, cage);
   const dest = signTex(512, 96, '#101010', [{ t: '07 ARMOURED · NOT IN SERVICE', size: 40, color: '#ffb020', y: 60, glow: '#ff8000', blur: 6 }], { grime: 0 }); { const p = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 0.36), new THREE.MeshBasicMaterial({ map: dest })); p.position.set(6.13, 3.0, 0); p.rotation.y = Math.PI / 2; g.add(p); }
-  { const t = signTex(1024, 128, null, [{ t: 'BRIDGE CITY TRANZIT', size: 84, color: '#1a4a9a', y: 88 }], { grime: 0.5 }); for (const s2 of [-1, 1]) { const p = new THREE.Mesh(new THREE.PlaneGeometry(6, 0.75), mat({ map: t, transparent: true, alphaTest: 0.1 })); p.position.set(-1.0, 0.95, s2 * 1.3); p.rotation.y = s2 > 0 ? 0 : Math.PI; g.add(p); } }
+  { const t = signTex(1024, 128, null, [{ t: 'BRIDGE CITY TRANZIT', size: 84, color: '#1a4a9a', y: 88 }], { grime: 0.5 }); for (const s2 of [-1, 1]) { const p = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 0.62), mat({ map: t, transparent: true, alphaTest: 0.1 })); p.position.set(-0.6, 1.13, s2 * 1.34); p.rotation.y = s2 > 0 ? 0 : Math.PI; g.add(p); } }
   // plow (wedge of plates), scrap plates, wheels, roof turret ring + MG
-  { const pw = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 1.9, 2.8, 3, 1).rotateZ(-Math.PI / 2).rotateX(Math.PI / 6), plateG); pw.scale.set(0.9, 0.55, 1.3); pw.position.set(6.9, 0.75, 0); g.add(pw);
+  { // V-wedge of two welded steel plates (boxes: proper normals, no black facets) + a bottom blade + ribs
+    for (const s2 of [-1, 1]) { const pw = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.72, 0.08), plate); pw.position.set(6.66, 0.62, s2 * 0.62); pw.rotation.y = s2 * 0.86; g.add(pw); const rb = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.08, 0.1), plateG); rb.position.set(6.66, 0.92, s2 * 0.64); rb.rotation.y = s2 * 0.86; g.add(rb); }
+    BX(0.12, 0.16, 2.5, 6.2, 0, 0.3, plateG);
     for (let k = -3; k <= 3; k++) { const b = BX(0.1, 0.1, 0.1, 6.5, k * 0.36, 0.3, cage); b.scale.set(1, 1, 1); } }
-  for (let k = 0; k < 8; k++) { const p = BX(1.4 + (k % 3) * 0.5, 0.8 + (k % 2) * 0.3, 0.06, -5 + k * 1.4, (k % 2 ? 1 : -1) * 1.31, 0.7 + (k % 3) * 0.12, k % 3 ? plate : plateG); p.rotation.x = (k % 2 ? 1 : -1) * 0.06; }
+  for (let k = 0; k < 8; k++) { const p = BX(1.4 + (k % 3) * 0.5, 0.55 + (k % 2) * 0.12, 0.06, -5 + k * 1.4, (k % 2 ? 1 : -1) * 1.31, 0.14 + (k % 3) * 0.04, k % 3 ? plate : plateG);   /* skirt plates kept below the fleet name */ p.rotation.x = (k % 2 ? 1 : -1) * 0.06; }
   for (const u of [4.0, -3.6]) for (const s2 of [-1, 1]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.52, 0.34, 14).rotateX(Math.PI / 2), dark); w.position.set(u, 0.52, s2 * 1.12); g.add(w); }
   const turret = new THREE.Group(); turret.position.set(-1.5, 3.4, 0); g.add(turret);
   { const ring = new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.1, 6, 16).rotateX(Math.PI / 2), cage); turret.add(ring); for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2; const sp = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.6, 0.06), plateG); sp.position.set(Math.cos(a) * 0.95, 0.3, Math.sin(a) * 0.95); sp.rotation.y = -a + Math.PI / 2; turret.add(sp); }
@@ -87,7 +95,7 @@ export function buildBus({ scene, S, ground, T, col, DAY, player, MS, life }) {
   // a crew gunner on the turret (steps down inside when you take it)
   const gunner = makeRigged('civ', { coat: 0x1a4a9a, hatc: 0x2a2a2a, plain: true, gun: true }); gunner.position.set(-1.5, 2.55, 0); gunner.rotation.y = Math.PI / 2; g.add(gunner);
   g.traverse(o => { o.frustumCulled = false; });
-  const BUS = { s: stops.length ? stops[0].s - 200 : 0, v: 0, vmax: 10, state: 'run', dwell: 0, next: 0, riding: false, t: 0, quipT: 0 };
+  const BUS = { s: stops.length ? ((stops[0].s - 200) % R.L + R.L) % R.L : 0, v: 0, vmax: 10, state: 'run', dwell: 0, next: 0, riding: false, t: 0, quipT: 0 };
   const headPos = new THREE.Vector3(); DAY?.addLight({ pos: () => headPos, col: new THREE.Color(2.2, 2.0, 1.6), r: 20, pri: 0.14, k: () => (DAY?.n || 0) > 0.2 ? 1 : 0.2 });
   const QUIPS = { board: ["Fare is one bullet or one can of beans. Exact change not required.", "Welcome aboard. Please keep your limbs inside the cage. You will want them later.", "Hold on. I brake for nothing."], stop: ["This stop: %s. Mind the gap. The gap may bite.", "%s. Doors open. Zombies, please wait for the next bus.", "Now arriving: %s. Schedule adherence: 100 percent. Passenger survival: improving."], plow: ["Obstruction removed.", "That was not a passenger.", "Transfer denied."], off: ["Thank you for riding Bridge City Tranzit. Your transfer is valid until you die.", "Exit at the rear. Or the roof. I am not your mother."], bw: ["Broadway is not on my route. Broadway will never be on my route."] };
   const say = (k, name) => { const L = QUIPS[k]; const t = L[Math.floor(Math.random() * L.length)].replace('%s', name || ''); MS?.pop?.('M.E.R.V.: ' + t, '#ffb020'); };
@@ -102,11 +110,17 @@ export function buildBus({ scene, S, ground, T, col, DAY, player, MS, life }) {
     BUS, R, stops, at, mount, dismount, get pose() { return pose; },
     update(dt) { if (!dt) return; BUS.t += dt; hitCD.p -= dt; hitCD.q -= dt;
       const st = stops[BUS.next], L = R.L; const dS = st ? ((st.s - BUS.s) % L + L) % L : 1e9;
-      if (BUS.state === 'run') { let cap = BUS.vmax; for (let k = 0; k < 24; k += 2) { const i = Math.floor(((BUS.s + k) % L) / 2) % R.N; cap = Math.min(cap, R.CAP[i]); } const vt = Math.min(cap, Math.sqrt(2 * 0.9 * Math.max(0, dS - 0.2)) + 0.3); BUS.v += Math.max(-2.2 * dt, Math.min(1.0 * dt, vt - BUS.v)); if (dS < 0.5) { BUS.v = 0; BUS.state = 'dwell'; BUS.dwell = st.hub ? 18 : 10; if (BUS.riding || Math.hypot(player.p.x - st.x, player.p.y - st.y) < 30) say('stop', st.name); } }
+      if (BUS.state === 'run') { let cap = BUS.vmax; for (let k = 0; k < 24; k += 2) { const i = ((Math.floor((((BUS.s + k) % L) + L) % L / 2) % R.N) + R.N) % R.N; cap = Math.min(cap, R.CAP[i]); } const vt = Math.min(cap, Math.sqrt(2 * 0.9 * Math.max(0, dS - 0.2)) + 0.3); BUS.v += Math.max(-2.2 * dt, Math.min(1.0 * dt, vt - BUS.v)); if (dS < 0.5) { BUS.v = 0; BUS.state = 'dwell'; BUS.dwell = st.hub ? 18 : 10; if (BUS.riding || Math.hypot(player.p.x - st.x, player.p.y - st.y) < 30) say('stop', st.name); } }
       else { BUS.v = 0; if ((BUS.dwell -= dt) <= 0) { BUS.state = 'run'; BUS.next = (BUS.next + 1) % stops.length; } }
       // the player's car (or a parked car) right ahead: wait for it instead of driving through
       const ahead = at(BUS.s + 9), VEH = window.__VEH, va = VEH?.active; if (va && Math.hypot(va.x - ahead.x, va.y - ahead.y) < 4.5) BUS.v = Math.min(BUS.v, 0);
-      BUS.s = (BUS.s + BUS.v * dt) % L;
+      // traffic cars in the lane ahead: brake behind them, then after a few seconds creep forward and shove them out of the lane
+      { const TR = window.__TRAF; if (TR?.list?.length && pose) { const c = Math.cos(pose.yaw), s = Math.sin(pose.yaw); let blk = Infinity;
+        for (const k of TR.list) { const dx = k.x - pose.x, dy = k.y - pose.y; if (Math.abs(dx) > 30 || Math.abs(dy) > 30) continue; const u = dx * c + dy * s, v = -dx * s + dy * c;
+          if (u > 4 && u < 22 && Math.abs(v) < 2.4) blk = Math.min(blk, u);
+          if (u > -7.6 && u < 8.4 && Math.abs(v) < 2.5) { const sg = v >= 0 ? 1 : -1, push = Math.min(0.5, 2.5 - Math.abs(v)); k.x += -s * sg * push; k.y += c * sg * push; k.v *= 0.3; k.shoveT = 2.5; if (BUS.v > 4) k.hp = (k.hp ?? 100) - BUS.v; BUS.shoved = (BUS.shoved || 0) + dt; TR.seat?.(k); } }
+        if (blk < Infinity) { BUS.blockT = (BUS.blockT || 0) + dt; BUS.v = Math.min(BUS.v, BUS.blockT < 3 ? Math.max(0, (blk - 8.5) * 0.5) : 2.2); } else BUS.blockT = 0; } }
+      BUS.s = (((BUS.s + BUS.v * dt) % L) + L) % L;
       const A = at(BUS.s - 3.8), B = at(BUS.s + 4.0), C = at(BUS.s); pose = { x: C.x, y: C.y, z: (A.z + B.z) / 2, yaw: Math.atan2(B.y - A.y, B.x - A.x), pitch: Math.atan2(B.z - A.z, 7.8) };
       g.position.copy(V(pose.x, pose.y, pose.z)); g.rotation.order = 'YZX'; g.rotation.set(0, pose.yaw, pose.pitch); turret.rotation.y = BUS.riding ? -(player.yaw - pose.yaw) : Math.sin(BUS.t * 0.4) * 0.8;
       { const c = Math.cos(pose.yaw), s = Math.sin(pose.yaw); headPos.copy(V(pose.x + c * 12, pose.y + s * 12, pose.z + 2)); }

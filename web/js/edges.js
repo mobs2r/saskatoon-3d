@@ -13,6 +13,7 @@ import { V } from './world.js';
 import { psxMaterial } from './psx.js';
 import { sfx } from './dialogue.js';
 import { bridgeFns, KESTREL_NORTH } from './military.js';
+import { FEATURES as FLAGS } from './features.js';
 
 const pipF = (x, y, f) => { let c = false; for (let i = 0, j = f.length - 1; i < f.length; j = i++) if ((f[i][1] > y) !== (f[j][1] > y) && x < (f[j][0] - f[i][0]) * (y - f[i][1]) / (f[j][1] - f[i][1]) + f[i][0]) c = !c; return c; };
 function ctex(w, h, draw, rep = true) { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; if (rep) t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; }
@@ -20,9 +21,9 @@ function ctex(w, h, draw, rep = true) { const c = document.createElement('canvas
 // fence lines (map metres). Each ends in the river so there is no way round.
 export const FENCES = [
   // M4: the old CPR-line fence came down — the island runs south to the sea. East + west lines now end in the water.
-  { n: 'east', pts: [[335, -2120], [335, 572]], out: [1, 0], horde: [[335, -2060], [335, 572]] },
+  // M5a: the east fence came down too — the island's east coast (eastcoast.js) is the edge now, and Nutana north of 12th is open to the river bank.
+  ...(FLAGS.east ? [] : [{ n: 'east', pts: [[335, -2120], [335, 572]], out: [1, 0], horde: [[335, -2060], [335, 572]] }, { n: 'north', pts: [[335, 572], [200, 572]], out: [0, 1] }]),
   { n: 'west', pts: [[-1546, -870], [-1546, -2140]], out: [-1, 0], horde: [[-1546, -870], [-1546, -2050]] },
-  { n: 'north', pts: [[335, 572], [200, 572]], out: [0, 1] },
   { n: 'north-w', pts: [[163, 572], [100, 640], [22, 712]], out: [-0.7, 0.7] },
 ];
 const BROADWAY_GAP = [[200, 572], [163, 572]];   // Broadway Ave at 12th St: burned bus + car pileup instead of fence
