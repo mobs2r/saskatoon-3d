@@ -155,6 +155,9 @@ export class Player {
         if (this.sub === 'ground') { if (!this.tryParkour(true)) { this.vz = 4.9 * (0.8 + 0.2 * (this.loadMul ?? 1)); this.sub = 'air'; this.jumpHeld = true; this.play('Jump_Start', 0.08); } }
       }
       if ((c === 'KeyS' || c === 'KeyC') && this.sub === 'hang') this.dropHang();
+      // M9d CoD movement (first person): C = crouch toggle, C while sprinting = slide; jumping out of a slide carries the speed
+      if (c === 'KeyC' && this.fpMode && this.sub === 'ground') { const sp = Math.hypot(this.hv.x, this.hv.y); if (this.sprint && sp > 4.5 && !(this.fpSlideCD > 0)) { const k = 8.2 / sp; this.fpSlideV = { x: this.hv.x * k, y: this.hv.y * k }; this.fpSlide = 0.75; this.fpCrouch = false; window.__sfxSlide?.(); } else this.fpCrouch = !this.fpCrouch; }
+      if (c === 'Space' && this.fpSlide > 0) { this.fpSlide = 0; this.fpSlideCD = 0.4; }
       return;
     }
     if (c === 'Space' && (this.sub === 'ground' || this.sub === 'manual')) { this.charging = true; this.charge = 0; }
@@ -357,12 +360,16 @@ export class Player {
     const lm = this.loadMul ?? 1; this.stam = 1; this.winded = false;
     const CR = window.__CRIP, lk = CR ? CR.legK() : 1, lame = lk < 1;   // crippled legs: no sprint, slower walk
     const AIM = !!window.__SHOOT?.aiming;   // t359u: aiming = strafe at a careful walk, body faces the crosshair, no auto-vault (stay in cover)
-    if (ix || iy) { const a = camYaw + Math.atan2(-ix, iy); const sp = AIM ? 1.45 * lk * lm : (run && !this.winded && !lame ? 5.4 : 1.8 * lk) * lm; tx = Math.cos(a) * sp; ty = Math.sin(a) * sp; }
+    const FP = !!this.fpMode; if (!FP) { this.fpCrouch = false; this.fpSlide = 0; } if (this.fpSlideCD > 0) this.fpSlideCD -= dt;
+    if (FP && run && (ix || iy)) this.fpCrouch = false;   // sprinting stands you up
+    if (ix || iy) { const a = camYaw + Math.atan2(-ix, iy); const ADS = FP && window.__G?.input?.rmb; const sp = FP ? (ADS ? 2.1 : this.fpCrouch ? 1.7 : run && !lame && iy > 0 ? 6.4 : 3.3) * lk * lm : AIM ? 1.45 * lk * lm : (run && !this.winded && !lame ? 5.4 : 1.8 * lk) * lm; tx = Math.cos(a) * sp; ty = Math.sin(a) * sp; }
     const air = this.sub === 'air';
-    const acc = air ? 6 : (this.landLock > 0 ? 4 : 18);                       // air control: steer, but less
+    if (FP && this.fpSlide > 0 && !air) { this.fpSlide -= dt; const f = Math.max(0, this.fpSlide / 0.75); tx = this.fpSlideV.x * (0.35 + 0.65 * f); ty = this.fpSlideV.y * (0.35 + 0.65 * f); if (this.fpSlide <= 0) { this.fpCrouch = true; this.fpSlideCD = 0.35; } }
+    const acc = air ? (FP ? 9 : 6) : (this.landLock > 0 ? 4 : FP ? 34 : 18);                       // air control: steer, but less; FP = snappy CoD accel
     this.hv.x += (tx - this.hv.x) * Math.min(1, acc * dt); this.hv.y += (ty - this.hv.y) * Math.min(1, acc * dt);
     const sp = Math.hypot(this.hv.x, this.hv.y);
-    if (AIM && !air) { let d = camYaw - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); this.yaw += d * Math.min(1, dt * 16); }
+    if (FP) this.yaw = camYaw;   // FP: the body always faces the view (strafe)
+    else if (AIM && !air) { let d = camYaw - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); this.yaw += d * Math.min(1, dt * 16); }
     else if (sp > 0.2) { const target = Math.atan2(this.hv.y, this.hv.x); let d = target - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); this.yaw += d * Math.min(1, dt * (air ? 4 : 10)); }
     this.p.x += this.hv.x * dt; this.p.y += this.hv.y * dt;
     const hit = W.col.resolve(this.p, 0.35, this.z, PK.STEP);

@@ -195,7 +195,7 @@ export function buildUnit({ U, UNIT, uz, plat, kx, H, BAL, col }) {
     sq('splash', V(x1 - 0.005, y0 + 4.0, P + 0.94), V(x1 - 0.005, y0 + 0.65, P + 0.94), V(x1 - 0.005, y0 + 0.65, P + 1.45), V(x1 - 0.005, y0 + 4.0, P + 1.45), 14, 2);
     sq('splash', V(x1 - 0.6, y0 + 0.005, P + 0.94), V(x1 - 2.6, y0 + 0.005, P + 0.94), V(x1 - 2.6, y0 + 0.005, P + 1.45), V(x1 - 0.6, y0 + 0.005, P + 1.45), 8, 2);
     B('oakcab', kx + 0.5, y0 + 2.2, P, 0.6, 1.8, 0.9, 0, 0.9); B('counter', kx + 0.5, y0 + 2.2, P + 0.9, 0.75, 2.0, 0.04);   // peninsula
-    B('almond', x1 - 0.38, y0 + 4.4, P, 0.75, 0.8, 1.75); B('steel', x1 - 0.765, y0 + 4.1, P + 0.9, 0.02, 0.03, 0.4); B('steel', x1 - 0.765, y0 + 4.1, P + 1.35, 0.02, 0.03, 0.3);   // fridge + handles
+    B('almond', x1 - 0.38, y0 + 4.4, P, 0.75, 0.8, 1.75); (window.__LOOTQ ||= []).push({ kind: 'fridge', x: x1 - 0.38, y: y0 + 4.4, z: P, name: 'Fridge (almond, 1981)' }, { kind: 'cabinet', x: kx + 0.5, y: y0 + 2.2, z: P, name: 'Kitchen cabinets' }); B('steel', x1 - 0.765, y0 + 4.1, P + 0.9, 0.02, 0.03, 0.4); B('steel', x1 - 0.765, y0 + 4.1, P + 1.35, 0.02, 0.03, 0.3);   // fridge + handles
     B('dark', x1 - 0.762, y0 + 4.4, P + 1.28, 0.01, 0.76, 0.01);
     const mg = [[x1 - 0.765, y0 + 4.6, P + 1.5], [x1 - 0.765, y0 + 4.3, P + 1.42]]; for (const [mx, my, mz] of mg) B('red', mx, my, mz, 0.01, 0.07, 0.07);   // fridge magnets
     { const cal = new THREE.Mesh(new THREE.PlaneGeometry(0.25, 0.38), null); cal.userData.flatMap = X.calendar; cal.position.copy(V(x1 - 0.768, y0 + 4.55, P + 1.15)); cal.rotation.y = -Math.PI / 2; U.add(cal); }

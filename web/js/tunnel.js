@@ -248,6 +248,7 @@ export function buildTunnel({ scene, ground, col, saved, T: TX, DAY, terrainMat 
   { const z = gOrig(-576, 440), wood = M(0x5a4632);
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.17, 11, 7), wood); pole.position.copy(V(-575.2, 441.0, z + 5.5)); grp.add(pole); box(2.4, 0.12, 0.12, wood, -575.2, 441.0, z + 10.2, Math.PI / 2); col.addCircle(-575.2, 441, 0.2, { kind: 'pole' });
     box(0.6, 0.45, 1.2, M(0x6e7a6a), -577.2, 440.0, z + 0.6); col.addBox(-577.2, 440, 0.6, 0.45, 0, { zTop: z + 1.2, kind: 'box' });
+    { const dz = gOrig(-580.5, 451.5); (window.__LOOTQ ||= []).push({ kind: 'dumpster', x: -580.5, y: 451.5, z: dz, fac: 'raider' }); }
     { const dz = gOrig(-580.5, 451.5), rust = M(0x7a5236, TX?.steel), lid = M(0x2a3a2a, TX?.steel);   // rusty front-load dumpster: body, sloped lids, fork pockets, casters
       box(1.9, 1.15, 1.05, rust, -580.5, 451.5, dz + 0.68); box(1.95, 0.7, 0.06, lid, -580.5, 451.75, dz + 1.25); box(1.95, 0.55, 0.06, lid, -580.5, 451.15, dz + 1.18);
       for (const sx of [-0.6, 0.6]) box(0.18, 1.3, 0.14, M(0x5a3a26, TX?.steel), -580.5 + sx, 451.5, dz + 0.9); for (const sx of [-0.8, 0.8]) for (const sy of [-0.45, 0.45]) box(0.1, 0.1, 0.16, M(0x1a1a1a), -580.5 + sx, 451.5 + sy, dz + 0.08); } col.addBox(-580.5, 451.5, 1.9, 1.3, 0, { zTop: gOrig(-580.5, 451.5) + 1.3, kind: 'dumpster' });

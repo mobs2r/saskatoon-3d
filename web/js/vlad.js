@@ -51,7 +51,7 @@ function vladPerson() {
 export function buildVlad({ INT, life, GAS }) {
   if (!INT || !GAS) return null;
   const [sx0, sx1, sy0, sy1] = GAS.shop, door = { x: sx0 + 5.0, y: sy1 + 1.0 };
-  const def = INT.add({ id: 'vlads', name: "VLAD'S GAS BAR", sub: 'ENTER — DINER', noGuns: true, size: [18, 14], door, out: { x: door.x, y: door.y + 1.2, yaw: Math.PI / 2 },
+  const def = INT.add({ doorType: 'glass', id: 'vlads', name: "VLAD'S GAS BAR", sub: 'ENTER — DINER', noGuns: true, size: [18, 14], door, out: { x: door.x, y: door.y + 1.2, yaw: Math.PI / 2 },
     build(K, d0) {
       const H = 3.2;
       const tile = canvasTex(64, 64, (g, w, h) => { for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { g.fillStyle = (i + j) % 2 ? '#e8e2d4' : '#1e1c1c'; g.fillRect(i * 16, j * 16, 16, 16); } noise(g, w, h, 300, 0.12); g.fillStyle = 'rgba(80,60,30,0.18)'; g.fillRect(10, 30, 30, 12); });

@@ -508,11 +508,14 @@ export async function buildPenthouse(S, ground, T, col, scene) {
       if (player.mode !== 'walk' && player.mode !== 'skate') return null;
       const cd = (api._cool = Math.max(0, (api._cool || 0) - dt));
       if (cd > 0) return null;
-      if (!state.inside && Math.hypot(player.p.x - outside.x, player.p.y - outside.y) < 0.8 && Math.abs(player.z - m1.position.y) < 1.2) { api.enter(player); return 'enter'; }
-      if (state.inside && Math.hypot(player.p.x - m2.position.x, -player.p.y - m2.position.z) < 0.7 && player.z > uz - 1) { api.exit(player); return 'exit'; }
+      // M9e: Fallout doors + the RE door transition (doortrans.js) instead of walk-in markers
+      if (!api._doors) { api._doors = true; m1.visible = false; m2.visible = false; const Q = (window.__DOORQ ||= []);
+        if (!window.__PHC) Q.push({ x: outside.x, y: outside.y, z: m1.position.y, name: 'The Penthouse', title: 'THE PENTHOUSE', type: 'glass', go: () => api.enter(player), when: () => !state.inside });
+        Q.push(
+          { x: m2.position.x, y: -m2.position.z, z: uz, name: 'Exit', prompt: window.__PHC ? 'E — Unit 504 door · 5th-floor hall' : 'E — Leave the Penthouse', title: window.__PHC ? '5TH FLOOR' : 'OUTSIDE', type: 'wood', go: () => { api.exit(player); window.__PHC?.fromUnit(); }, when: () => state.inside }); }
       return null;
     },
-    enter(player) { state.inside = true; api._cool = 1.2; shell.visible = false; U.visible = true; m2.visible = true; player.mode = 'walk'; player.sub = 'ground'; player.spawn(api.unitSpawn.x, api.unitSpawn.y, Math.PI - 0.45); player.z = uz; },
+    enter(player) { state.inside = true; api._cool = 1.2; shell.visible = false; U.visible = true; m2.visible = false; player.mode = 'walk'; player.sub = 'ground'; player.spawn(api.unitSpawn.x, api.unitSpawn.y, Math.PI - 0.45); player.z = uz; },
     exit(player) { state.inside = false; api._cool = 1.2; ed.on = false; api.clearGhost(); shell.visible = true; U.visible = false; player.spawn(outside.x, outside.y + 1.6, Math.PI / 2); player.mode = 'skate'; },
     // editor ops (called from main with the player position/facing)
     async ghostAt(px, py, yaw) {

@@ -15,3 +15,10 @@ export const SFX = {
   fail() { tone(392, 0, 0.35, { type: 'sawtooth', g: 0.25, q: 1400 }); tone(370, 0.3, 0.35, { type: 'sawtooth', g: 0.25, q: 1300 }); tone(330, 0.6, 1.3, { type: 'sawtooth', g: 0.28, q: 1100, f2: 220 }); tone(82, 0.6, 1.4, { type: 'sine', g: 0.55 }); },
 };
 window.__SFX = SFX;
+// t367u weapon condition / Pip-Boy sounds
+window.__sfxClick = () => tone(2400, 0, 0.03, { type: 'square', g: 0.35, q: 5000 });                                   // dry fire / jam
+window.__sfxBreak = () => { tone(180, 0, 0.25, { type: 'sawtooth', g: 0.4, q: 900, f2: 70 }); tone(1900, 0.02, 0.06, { type: 'square', g: 0.3 }); };
+window.__sfxRepair = () => { tone(1400, 0, 0.05, { type: 'square', g: 0.3, q: 3000 }); tone(900, 0.08, 0.05, { type: 'square', g: 0.3, q: 3000 }); tone(1600, 0.18, 0.12, { type: 'triangle', g: 0.35 }); };
+window.__sfxPip = (on) => { tone(on ? 1200 : 700, 0, 0.05, { type: 'square', g: 0.22, q: 2600 }); tone(on ? 1800 : 450, 0.05, 0.07, { type: 'square', g: 0.2, q: 2600 }); };
+window.__sfxBuy = () => SFX.obj();
+window.__sfxSlide = () => tone(240, 0, 0.45, { type: 'sawtooth', g: 0.12, q: 600, f2: 90 });

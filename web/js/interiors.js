@@ -53,13 +53,31 @@ export class Interiors {
     const g = new THREE.Group(); g.visible = false; g.name = 'int_' + def.id; this.scene.add(g); def.g = g;
     const K = this.kit(def); const r = def.build(K, def) || {}; Object.assign(def, r);
     // street marker (+ label) at the door
-    const dz = def.door.z ?? this.ground.at(def.door.x, def.door.y); const m = yellowMarker(); m.position.copy(V(def.door.x, def.door.y, dz + 0.02)); this.scene.add(m);
+    const dz = def.door.z ?? this.ground.at(def.door.x, def.door.y); const m = yellowMarker(); if (def.noStreet) m.visible = false; m.position.copy(V(def.door.x, def.door.y, dz + 0.02)); this.scene.add(m);
     const lb = label(def.name, def.sub || 'ENTER'); lb.position.y = 2.25; m.add(lb); def.street = { m, x: def.door.x, y: def.door.y, z: dz };
     this.markers.push(m);
     for (const e of def.exits || []) { const mk = yellowMarker(0.55), z = O.h + (e.z || 0); mk.position.copy(V(O.x + e.u, O.y + e.v, z + 0.02)); g.add(mk); const l = label(e.label || 'EXIT', e.sub || 'TO STREET'); l.position.y = 2.2; mk.add(l); e.m = mk; e.wx = O.x + e.u; e.wy = O.y + e.v; e.wz = z; this.markers.push(mk); }
     for (const a of def.alsoIn || []) { const mk = yellowMarker(), z = a.z ?? this.ground.at(a.x, a.y); mk.position.copy(V(a.x, a.y, z + 0.02)); this.scene.add(mk); const l = label(a.label || def.name, a.sub || 'ENTER'); l.position.y = 2.25; mk.add(l); a.m = mk; a.wz = z; this.markers.push(mk); }
+    // M9e (t370u): Fallout-style doors replace the walk-in markers. Look at the door, E — the Resident Evil door transition plays
+    // (doortrans.js, never skippable) and the cell swaps mid-way. Markers stay in the scene graph (hidden) for the old shot presets.
+    const type = def.doorType || 'glass', Q = (window.__DOORQ ||= []);
+    m.visible = false; if (!def.noStreet) Q.push({ x: def.door.x, y: def.door.y, z: dz, name: def.name, type, go: () => this.swapIn(def), when: () => !this.inside });
+    for (const a of def.alsoIn || []) { a.m.visible = false; Q.push({ x: a.x, y: a.y, z: a.wz, name: a.label || def.name, type: a.doorType || type, go: () => this.swapIn(def, a.spawn), when: () => !this.inside }); }
+    const cx = (def.size?.[0] || 20) / 2, cy = (def.size?.[1] || 20) / 2;
+    for (const e of def.exits || []) { e.m.visible = false; const ang = Math.atan2(cy - e.v, cx - e.u);
+      // a door leaf + frame standing just behind the exit spot (facing into the room)
+      const dg = new THREE.Group(), dm = new THREE.MeshBasicMaterial({ color: { glass: 0x3a3226, wood: 0x8a5a34, steel: 0x6a6e70, theatre: 0x7a2a1e, club: 0x16161a }[e.doorType || type] || 0x6a5a4a }), fr = new THREE.MeshBasicMaterial({ color: 0xd8d0b8 });
+      const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.06, 2.05, 0.92), dm); leaf.position.y = 1.025; dg.add(leaf); for (const sz of [-0.5, 0.5]) { const f = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.15, 0.08), fr); f.position.set(0, 1.075, sz); dg.add(f); } { const f = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 1.08), fr); f.position.y = 2.13; dg.add(f); }
+      const kn = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), new THREE.MeshBasicMaterial({ color: 0xc8a040 })); kn.position.set(0.05, 1.0, 0.35); dg.add(kn);
+      dg.position.copy(V(e.wx - Math.cos(ang) * 0.55, e.wy - Math.sin(ang) * 0.55, e.wz)); dg.rotation.y = ang; g.add(dg);
+      Q.push({ x: e.wx, y: e.wy, z: e.wz, name: e.label || 'Exit', prompt: `E — ${e.label || 'Exit'}${e.sub ? ' · ' + e.sub.toLowerCase() : ''}`, title: e.to ? (e.label || 'EXIT') : 'OUTSIDE', type: e.doorType || type, go: () => this.swapOut(def, e.to), when: () => this.inside === def }); }
     this.list.push(def); return def;
   }
+  // instant cell swaps (called mid door-transition)
+  swapIn(def, at) { const s = at || def.spawn || [2, 2, 0, 0]; if (this.inside && this.inside !== def) this.inside.g.visible = false;
+    this.inside = def; def.g.visible = true; const P = this.player, [x, y] = [def.O.x + s[0], def.O.y + s[1]]; P.spawn(x, y, s[2] || 0); P.z = P.W.surface(x, y, def.O.h + (s[3] || 0) + 0.6); P.mode = 'walk'; P.sub = 'ground';
+    NoGun.set(def.noGuns ? def.name : null); def.onEnter?.(this); window.__cam && (window.__cam.cur = null); if (window.__G?.cam) window.__G.cam.yaw = s[2] || 0; }
+  swapOut(def, to) { def.g.visible = false; this.inside = null; const P = this.player, o = to || def.out; P.spawn(o.x, o.y, o.yaw || 0); if (o.z != null) P.z = P.W.surface(o.x, o.y, o.z + 0.6); P.mode = 'walk'; P.sub = 'ground'; NoGun.set(null); def.onExit?.(this); window.__cam && (window.__cam.cur = null); if (window.__G?.cam) window.__G.cam.yaw = o.yaw || 0; }
   // build kit in pocket (u, v, z) metres
   kit(def) {
     const O = () => def.O, g = def.g, col = this.col, self = this;
@@ -102,14 +120,11 @@ export class Interiors {
     this.fadeTo(() => { def.g.visible = false; this.inside = null; const P = this.player, o = to || def.out; P.spawn(o.x, o.y, o.yaw || 0); if (o.z != null) P.z = P.W.surface(o.x, o.y, o.z + 0.6); P.mode = 'walk'; P.sub = 'ground'; NoGun.set(null); def.onExit?.(this); window.__cam && (window.__cam.cur = null); });
   }
   fadeTo(fn) { this.cool = 1.4; this.fade.style.opacity = '1'; setTimeout(() => { try { fn(); } catch (e) { console.warn('interior', e); } setTimeout(() => this.fade.style.opacity = '0', 60); }, 230); }
-  ceilAt() { return this.inside?.ceilZ ?? null; }
+  // ceilZ may be absolute, relative to the pocket (old defs, e.g. Vlad's `ceilZ: H`), or a function of the player (multi-storey cells)
+  ceilAt() { const d = this.inside; if (!d) return null; let c = typeof d.ceilZ === 'function' ? d.ceilZ(this.player.z - d.O.h) : d.ceilZ; if (c == null) return null; if (c < d.O.h - 50) c += d.O.h; return c; }
   update(dt, t) {
     for (const m of this.markers) { m.userData.arrow.position.y = 1.6 + Math.sin(t * 3) * 0.12; m.userData.arrow.rotation.y += dt * 2; }
     const P = this.player; NoGun.tick(P); if (P.driving || P.dead || (this.cool -= dt) > 0) return null; if (P.mode !== 'walk' && P.mode !== 'skate') return null;
-    const near = (x, y, z, r = 0.8) => Math.hypot(P.p.x - x, P.p.y - y) < r && Math.abs(P.z - z) < 1.3;
-    if (!this.inside) { for (const d of this.list) { if (near(d.street.x, d.street.y, d.street.z)) { this.goIn(d); return 'enter'; }
-        for (const a of d.alsoIn || []) if (near(a.x, a.y, a.wz)) { this.goIn(d, a.spawn); return 'enter'; } } return null; }
-    for (const e of this.inside.exits || []) if (near(e.wx, e.wy, e.wz, 0.7)) { this.goOut(this.inside, e.to); return 'exit'; }
-    return null;
+    return null;   // M9e: no walk-in triggers any more — doors are used with E (doortrans.js)
   }
 }

@@ -38,6 +38,10 @@ import { preTenth, buildTenth, TENTH_CARS } from './tenth.js';
 import { preRuins, ruinCars, buildRuins } from './ruins.js';
 import { buildLitter } from './litter.js';
 import { buildVlad } from './vlad.js';
+import { buildInventory } from './inventory.js';
+import { buildContainers } from './containers.js';
+import { buildFPView } from './fpview.js';
+import { buildDoorTrans } from './doortrans.js';
 import { GAS_SITES } from './tomhortons.js';
 import { buildAnomalies, buildStorm } from './anomalies.js';
 import { makeNav } from './nav.js';
@@ -60,6 +64,7 @@ import { buildCripple } from './cripple.js';
 import { buildPlayerFx } from './playerfx.js';
 import { prepSouth, buildSouth } from './south.js';
 import { buildExpo } from './expo.js';
+import { buildListings } from './listings.js';
 import { prepRiverLanding, buildRiverLanding } from './riverlanding.js';
 import { prepRail, buildRail } from './rail.js';
 import { initShooter } from './shooter.js';
@@ -300,15 +305,15 @@ async function main() {
     if (e.code === 'KeyM' && !ui.paused) { window.__GH?.toggle(true); return; }
     if (ui.paused && !window.__GH?.open && menuKey(e.code)) { e.preventDefault(); return; }
     if (e.code === 'Escape' || e.code === 'KeyP') { if (e.code === 'KeyP' || !input.locked) setPause(!ui.paused); return; }
-    if (e.code === 'Tab') { e.preventDefault(); ui.tab = true; return; }
+    if (e.code === 'Tab') { e.preventDefault(); if (!ui.paused && !window.__TITLE && !MS?.blocking) window.__INV?.toggle(); return; }   // t367u: Tab toggles the Pip-Boy/Tarkov inventory (STATS tab = the old scoreboard)
     if (ui.paused) return;
     if (PH?.state.inside && editorKey(e)) return;
     if (player.driving) return;
     if (GAME_KEYS.has(e.code)) player.keyDown(e.code);
   });
-  addEventListener('keyup', e => { if (e.code === 'Tab') { ui.tab = false; return; } if (GAME_KEYS.has(e.code)) player.keyUp(e.code); });
+  addEventListener('keyup', e => { if (e.code === 'Tab') { e.preventDefault(); return; } if (GAME_KEYS.has(e.code)) player.keyUp(e.code); });
   addEventListener('blur', () => { ui.tab = false; for (const k of [...player.keys]) player.keyUp(k); });
-  input.onUnlock = () => { if (!SHOT && !ui.tab && !ed.on) setPause(true); };
+  input.onUnlock = () => { if (!SHOT && !ui.tab && !ed.on && !window.__INV?.open) setPause(true); };
   input.onPad = id => player.pop('Controller connected', 2);
   function setPause(on) {
     if (on === ui.paused && on) return; if (window.__TITLE && on) return;
@@ -382,8 +387,9 @@ async function main() {
   // mouse wheel: cycles primary/secondary (room editor: cycles items; Shift+wheel zooms the camera)
   let wheelT = 0;
   addEventListener('wheel', e => { if (ed.on) { cycle(e.deltaY > 0 ? 1 : -1); return; }
-    if (e.shiftKey) { cam.dist = Math.max(2.2, Math.min(9, cam.dist * (e.deltaY > 0 ? 1.1 : 0.9))); return; }
-    if (ui.paused || player.driving || !e.deltaY) return; const t = performance.now(); if (t - wheelT < 180) return; wheelT = t; player.swapSlots(); });
+    // t369u: the wheel zooms continuously from far third person ALL the way into first person (below 1.2 = FP). Slots: R / 1 / 2.
+    if (ui.paused || player.driving || !e.deltaY || window.__INV?.open) return; const st = Math.min(1.2, Math.abs(e.deltaY) / 100) * 0.45 * Math.sign(e.deltaY);
+    cam.dist = cam.dist < 1.2 ? (st > 0 ? 1.25 : 0.6) : Math.max(0.6, Math.min(9, cam.dist + st * (cam.dist > 4 ? 1.6 : 1))); if (cam.dist < 1.2) cam.dist = 0.6; });
   // slot switch HUD flash: icon + item name, centre-right, fades after ~1.2 s
   { const fl = document.createElement('div'); fl.id = 'slotflash'; fl.style.cssText = 'position:fixed;right:4.5%;top:22%;display:flex;align-items:center;gap:10px;font-family:Questrial,Arial;font-size:20px;color:#fff;text-shadow:0 0 3px #000,1px 1px 2px #000;opacity:0;transition:opacity .25s;pointer-events:none;z-index:30;background:rgba(0,0,0,.35);padding:6px 12px 6px 8px;border-radius:4px';
     fl.innerHTML = '<img style="width:42px;height:42px;filter:drop-shadow(0 0 2px #000)"><div><small style="display:block;font-size:12px;letter-spacing:2px;color:#cfe8a0"></small><b></b></div>'; document.body.appendChild(fl); let to = 0;
@@ -404,7 +410,8 @@ async function main() {
   // recoil kick), on board = low chase cam that frames tricks (pivot 1.0 m, arm 3.3, pulls back + up in the air, FOV 70->84 with
   // speed). Both share a lagged pivot (vertical lag on board kills grind/ramp jitter), a foot<->board blend, and a two-stage
   // collision probe (pivot->shoulder, shoulder->camera) so the camera never ends up inside a wall.
-  const rig = { sk: 0, piv: null, dsm: 4.2, sh: 0, air: 0, fov: 70 };
+  const rig = { sk: 0, piv: null, dsm: 4.2, sh: 0, air: 0, fov: 70, fp: 0 };
+  let FPV = null; try { FPV = buildFPView({ scene, camera, player, input }); window.__FPV = FPV; } catch (e) { console.warn('fpview', e); }
   function updateCamera(dt) {
     const skate = player.mode === 'skate' && player.sub !== 'bail';
     const SHT = window.__SHOOT; SHT?.update(dt, !!(MS?.cross && MS.cross.style.display === 'block'));
@@ -422,9 +429,9 @@ async function main() {
       cam.yaw += d * Math.min(1, dt * follow);
       cam.want = 3.3 + 0.6 * rig.air;
     } else {
-      cam.yaw -= L.x * 0.0035 * ls; cam.pitch = Math.max(-0.6, Math.min(1.2, cam.pitch + L.y * 0.0025 * ls)); cam.off = 0;
+      cam.yaw -= L.x * 0.0035 * ls; cam.pitch = Math.max(rig.fp > 0.5 ? -1.35 : -0.6, Math.min(rig.fp > 0.5 ? 1.35 : 1.2, cam.pitch + L.y * 0.0025 * ls)); cam.off = 0;
       const moving = Math.hypot(player.hv.x, player.hv.y) > 0.6;
-      if (aimK < 0.05 && moving && clock.elapsedTime - cam.lastLook > 1.6 && player.sub !== 'hang') { let d = player.yaw - cam.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); cam.yaw += d * Math.min(1, dt * 1.3); cam.pitch += (0.2 - cam.pitch) * Math.min(1, dt); }
+      if (rig.fp < 0.5 && aimK < 0.05 && moving && clock.elapsedTime - cam.lastLook > 1.6 && player.sub !== 'hang') { let d = player.yaw - cam.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); cam.yaw += d * Math.min(1, dt * 1.3); cam.pitch += (0.2 - cam.pitch) * Math.min(1, dt); }
       const base = PH?.state.inside ? 3.4 : 3.9; cam.want = base + (2.1 - base) * aimK; if (PH?.state.inside && clock.elapsedTime - cam.lastLook > 1.6 && aimK < 0.05) cam.pitch += (0.32 - cam.pitch) * Math.min(1, dt);
     }
     const sk = rig.sk, kick = SHT && !skate ? SHT.cam() : { kickP: 0, kickY: 0, side: 1 };
@@ -454,11 +461,21 @@ async function main() {
     const gz = world.surface(p.x, -p.z, p.y + 0.5) + 0.35; if (p.y < gz) p.y = gz;
     if (PH?.state.inside) { const c = PH.uz + 2.25; if (p.y > c) p.y = c; }
     { const ic = window.__INT?.ceilAt(); if (ic != null) { const c = ic - 0.35; if (p.y > c) p.y = c; } }
+    // M9d first person: blend the camera from the TPS rig into the eyes (body hidden, viewmodel on)
+    const fpOn = cam.dist < 1.2 && !skate && player.mode === 'walk' && !player.driving && !SHOT; rig.fp += ((fpOn ? 1 : 0) - rig.fp) * Math.min(1, dt * 9); if (dt === 0) rig.fp = fpOn ? 1 : 0; if (rig.fp < 0.002) rig.fp = 0; if (rig.fp > 0.995) rig.fp = 1;
+    window.__FP = rig.fp > 0.5; player.fpMode = window.__FP;
+    if (rig.fp > 0) { const eh = player.fpSlide > 0 ? 0.95 : player.fpCrouch ? 1.12 : 1.62, bob = Math.sin((FPV?.st.bob || 0) * 2) * 0.025 * Math.min(1, Math.hypot(player.hv.x, player.hv.y) / 4);
+      rig.eye = (rig.eye ?? eh) + (eh - (rig.eye ?? eh)) * Math.min(1, dt * 12);
+      const eye = V(player.p.x + Math.cos(cam.yaw) * 0.08, player.p.y + Math.sin(cam.yaw) * 0.08, player.z + rig.eye + bob); p.lerp(eye, rig.fp); }
+    if (!player.driving && (rig.fp > 0 || rig.fpWas)) { player.obj.visible = rig.fp <= 0.6; } rig.fpWas = rig.fp > 0;
     cam.cur = p; camera.position.copy(p);
-    camera.lookAt(look.x - dx * 10, look.y - Math.sin(pitch) * 10, look.z + dy * 10);
+    if (rig.fp > 0.5) camera.lookAt(p.x - dx * 10, p.y - Math.sin(pitch) * 10, p.z + dy * 10); else camera.lookAt(look.x - dx * 10, look.y - Math.sin(pitch) * 10, look.z + dy * 10);
+    if (rig.fp > 0.5) { const fv = 72 - 20 * (input.rmb ? 1 : 0); rig.fpfov = (rig.fpfov ?? 72) + (fv - (rig.fpfov ?? 72)) * Math.min(1, dt * 14); camera.fov = rig.fpfov; camera.updateProjectionMatrix(); }
+    FPV?.update(dt, rig.fp > 0.6, cam);
     if (window.__QUEASY > 0) { const q = Math.min(1, window.__QUEASY), tt = clock.elapsedTime; camera.rotation.z += Math.sin(tt * 1.9) * 0.07 * q; camera.position.y += Math.sin(tt * 1.3) * 0.08 * q; }   // Rot Bloom sickness
   }
 
+  let DT = null; try { DT = buildDoorTrans(); window.__DOORT = DT; const Q = (window.__DOORQ ||= []); for (const d of Q) DT.addDoor(d); Q.push = (...a) => { for (const d of a) DT.addDoor(d); return DT.doors.length; }; } catch (e) { console.warn('doortrans', e); }
   let MS = null; try { MS = new Missions({ scene, camera, player, ground, col }); window.__MS = MS; } catch (e) { console.warn('missions', e); }
   try { initShooter({ input, player }); } catch (e) { console.warn('shooter', e); }
   const DAY = makeDay({ PSX, sky: SKY, post, Q, sunDir, save: MS?.S }); window.__DAY = DAY; if (window.__pinFog) { DAY.fogPinned = true; PSX.uniforms.uFog.value.set(...window.__pinFog); } for (const L of (PH?.litLights || [])) DAY.addLight({ ...L, k: () => DAY.n || 0 }); for (const L of (PH?.garLights || [])) DAY.addLight({ ...L, k: L.night ? () => DAY.n || 0 : () => 1 });
@@ -499,11 +516,14 @@ async function main() {
   try { const NAV = makeNav({ col, ground, scene, player }); (window.__TICKS ||= []).push(dt => NAV.update(dt)); } catch (e) { console.warn('nav', e); }
   try { const AN = buildAnomalies({ scene, ground, player, life: LIFE, missions: MS }); window.__ANOM = AN; (window.__TICKS ||= []).push(dt => AN.update(dt)); } catch (e) { console.warn('anomalies', e); }
   try { const ST = buildStorm({ scene, camera }); window.__STORM = ST; (window.__TICKS ||= []).push(dt => ST.update(dt)); } catch (e) { console.warn('storm', e); }
+  try { window.__INV = buildInventory({ player, MS, life: LIFE }); } catch (e) { console.warn('inventory', e); }
+  try { window.__CARS = CARS; const CT = buildContainers({ scene, player, MS, camera, life: LIFE }); window.__CONT = CT; (window.__TICKS ||= []).push(() => CT.update()); } catch (e) { console.warn('containers', e); }
   try { const SW = buildSwordsman({ scene, S, life: LIFE, MS }); window.__SW = SW; } catch (e) { console.warn('swordsman', e); }
   if (window.__QA) { window.__meleeOf = meleeOf; window.__MELEE_TABLE = MELEE.map(([re, m]) => [String(re), m]); window.__MELEESTAT = {}; }
   try { const VL = buildVlad({ INT, life: LIFE, GAS: GAS_SITES[0] }); window.__VLAD = VL; if (VL) (window.__TICKS ||= []).push(dt => VL.update(dt)); } catch (e) { console.warn('vlad', e); }
   let MQ = null; try { MQ = buildMarquee({ scene, ground, col, life: LIFE, missions: MS, player, INT, VIC }); window.__MQ = MQ; (window.__TICKS ||= []).push(dt => MQ.update(dt)); } catch (e) { console.warn('marquee', e); }
   try { const EX = buildExpo({ scene, S, ground, T, col, DAY, INT, life: LIFE, MS, player, CLOWNS }); (window.__TICKS ||= []).push(dt => EX.update(dt)); } catch (e) { console.warn('expo', e); }
+  try { window.__LST = buildListings({ INT, PH, player }); } catch (e) { console.warn('listings', e); }   // M9e: listing-based interiors (1202 Victoria, The Clothes Cafe, Penthouse commons)
   try { const RAIL = buildRail({ scene, S, ground, T, col, DAY, player, MS, life: LIFE }); window.__RAIL = RAIL; if (RAIL) (window.__TICKS ||= []).push(dt => RAIL.update(dt)); } catch (e) { console.warn('rail', e); }
   if (EASTD) try { window.__FARMS = buildFarms({ scene, ground, T, col, treeCards, E: EASTD }); } catch (e) { console.warn('farms', e); }   // M8b north farmland
   try { const BUS = buildBus({ scene, S, ground, T, col, DAY, player, MS, life: LIFE }); window.__BUS = BUS; if (BUS) (window.__TICKS ||= []).push(dt => BUS.update(dt)); } catch (e) { console.warn('bus', e); }
@@ -566,7 +586,8 @@ async function main() {
   function frameBody() {
     let dt = Math.min(clock.getDelta(), 0.05); if (FIXED) dt = 1 / FPS; frames++; if (window.__DIR) window.__DIR(dt, frames, window.__G); CAP.tick(dt);
     input.flickMode = player.mode === 'skate'; input.poll(dt); padEdges();
-    if (!ui.paused) {
+    DT?.update(dt, camera.aspect); if (!DT?.active) DT?.updateDoors(player, camera);
+    if (!ui.paused && !window.__INV?.open && !DT?.active) {
       const mv = MS?.blocking ? { x: 0, y: 0 } : (window.__AXIS || input.move()); player.axis.x = mv.x; player.axis.y = mv.y; player.sprint = input.sprint();
       if (player.mode === 'skate') for (const ev of flick.update(input.flick, dt)) player.flickEvent(ev);
       if (input.pad && player.mode === 'skate') { const tr = Math.max(input.pad.lt || 0, input.pad.rt || 0) > 0.5; if (tr && !cam.trig) player.keyDown('Revert'); else if (!tr && cam.trig) player.keyUp('Revert'); cam.trig = tr; }
@@ -600,7 +621,8 @@ async function main() {
     PSX.uniforms.uUpV.value.set(0, 1, 0).transformDirection(camera.matrixWorldInverse);
     DAY.update(ui.paused ? 0 : dt, clock.elapsedTime, camera); scene.fog.color.copy(PSX.uniforms.uFogCol.value); scene.fog.near = PSX.uniforms.uFog.value.x; scene.fog.far = PSX.uniforms.uFog.value.y * 1.1; CHUNK?.update(camera, PSX.uniforms.uFog.value.y * 1.1); GH?.update(dt, cam.yaw); PSX.uniforms.uTime.value = clock.elapsedTime; CARS?.userData.update(clock.elapsedTime);
     updateRigs(SHOT ? 1 / 30 : dt, camera); camera.updateMatrixWorld(); EYES?.update(SHOT ? 1 / 30 : dt, player);
-    if (!window.__NORENDER) { renderer.setRenderTarget(rt); renderer.render(scene, camera); renderer.setRenderTarget(null); renderer.render(postScene, postCam); EYES?.render(renderer); }   // __NORENDER: trailer preview fast-forward   // eyes after the grade: never yellowed or fogged
+    if (DT?.active && !window.__NORENDER) { renderer.setRenderTarget(null); renderer.render(DT.scene, DT.cam); if (window.__INT) window.__INT.fade.style.opacity = String(DT.fade()); if (DT.st.t + 0.06 >= DT.DUR && window.__INT) setTimeout(() => window.__INT.fade.style.opacity = '0', 40); }
+    else if (!window.__NORENDER) { renderer.setRenderTarget(rt); renderer.render(scene, camera); renderer.setRenderTarget(null); renderer.render(postScene, postCam); EYES?.render(renderer); }   // __NORENDER: trailer preview fast-forward   // eyes after the grade: never yellowed or fogged
     hud(player, ui, PH, input);
     if (SHOT && frames === (fixedCam?.frames || 40)) window.__shotReady = true;
   }
@@ -628,8 +650,9 @@ function hud(p, ui, PH, input) {
   const bal = $('bal'); const show = p.sub === 'grind' || p.sub === 'manual'; bal.style.display = show ? 'block' : 'none';
   if (show) bal.firstChild.style.left = (97 + Math.max(-1, Math.min(1, p.balance)) * 97) + 'px';
   const tab = $('tab'); tab.style.display = ui.tab && !ui.paused ? 'flex' : 'none';
-  if (ui.tab) {
+  if (ui.tab || (window.__INV?.open && window.__INV.st.tab === 'STATS')) {
     const MSv = window.__MS, SV = MSv?.S;
+    window.__statsHTML = () => `<table>` + $('sb').innerHTML + `</table>`;
     $('sb').innerHTML = `<tr><th>STAT</th><th>VALUE</th></tr><tr><td>Skate score</td><td>${p.score}</td></tr><tr><td>Best combo</td><td>${p.stats.best}${p.stats.bestName ? ' — ' + p.stats.bestName : ''}</td></tr><tr><td>Tricks</td><td>${p.stats.tricks}</td></tr>`
       + (SV ? `<tr><th>FACTION</th><th>REPUTATION</th></tr>` + Object.entries(MSv.FACTIONS).filter(([k]) => k === 'lanewatch' || SV.rep[k]).map(([k, f]) => `<tr><td style="color:${f.color}">${f.name} <small>(${f.turf})</small>${f.blurb ? `<br><small style="opacity:.72;font-size:10px">${f.blurb}</small>` : ""}</td><td>${SV.rep[k] || 0} · ${MSv.repTier(SV.rep[k] || 0)}</td></tr>`).join('')
       + `<tr><th>MISSION</th><th>BEST</th></tr>` + MSv.defs.map(d => `<tr><td>${d.title}${SV.done[d.id] ? ' ✓' : ''}</td><td>${SV.boards[d.id]?.[0]?.score ?? '—'}</td></tr>`).join('') : '');

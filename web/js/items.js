@@ -1,3 +1,4 @@
+import { GUNS } from './weapons.js';
 // Item database (2007-appropriate): grid size (w x h cells), weight (kg), value ($), category, effects. Shared by the backpack
 // inventory, the ammo belt, stores and enemy loot. Clothing carries a wardrobe slot + look; faction gear is DROP-ONLY.
 export const ITEMS = {
@@ -12,6 +13,8 @@ export const ITEMS = {
   'Baseball Bat': { w: 1, h: 3, kg: 0.9, $: 60, cat: 'weapon', melee: true, desc: 'Louisville-style ash bat.' },
   'Hockey Stick': { w: 1, h: 4, kg: 0.6, $: 45, cat: 'weapon', melee: true, desc: 'Taped blade. Canadian standard issue. The hardest-hitting blunt weapon there is: a full swing can pop a head clean off.' },
   "Swordsman's Sword": { w: 1, h: 4, kg: 1.3, $: 0, cat: 'weapon', melee: true, unique: true, desc: 'Taken from the madman on the Traffic Bridge pier. The sharpest blade in Saskatoon: takes limbs and heads.' },
+  'Machete': { w: 1, h: 3, kg: 0.7, $: 35, cat: 'weapon', melee: true, desc: '18-inch Tramontina machete from the hardware aisle. Takes the odd arm.' },
+  'Crowbar': { w: 1, h: 3, kg: 1.6, $: 25, cat: 'weapon', melee: true, desc: 'Steel wrecking bar. Opens crates, cars and skulls. Nearly indestructible.' },
   'Skateboard': { w: 1, h: 3, kg: 1.9, $: 120, cat: 'board', desc: 'Popsicle deck, 8.0". Rides on your back when you walk.' },
   'BMX Bike': { w: 3, h: 3, kg: 11, $: 280, cat: 'ride', ride: 'bike', desc: '20" freestyle BMX. Rideable.' },
   'Kick Scooter': { w: 1, h: 3, kg: 3.2, $: 110, cat: 'ride', ride: 'scooter', desc: 'Aluminium kick scooter. Rideable, folds onto the pack.' },
@@ -53,6 +56,11 @@ export const ITEMS = {
 // ammo belt: pouches per calibre (not in the grid). key = weaponOf().key
 export const CALIBRES = { pistol: { name: '9 mm', kg: 0.012, $: 0.5 }, revolver: { name: '.357', kg: 0.016, $: 1 }, smg: { name: '9 mm SMG', kg: 0.012, $: 0.5 }, ar: { name: '5.56', kg: 0.012, $: 1 }, rifle: { name: '.30-06', kg: 0.025, $: 1.5 },
   shotgun: { name: '12 ga', kg: 0.04, $: 1 }, lmg: { name: '.50 BMG', kg: 0.11, $: 3 }, frost: { name: ".30-06 match (Frost's)", kg: 0.025, $: 0 }, golf: { name: 'Golf balls', kg: 0.046, $: 0.75 }, '22': { name: '.22 LR', kg: 0.003, $: 0.1 } };
+// t368u arsenal: every gun in weapons.js GUNS is an item (grid size, weight, value, calibre, rarity)
+for (const [n, g] of Object.entries(GUNS)) ITEMS[n] = { ...(ITEMS[n] || {}), w: g.w, h: g.h, kg: g.kg, $: g.$, cat: 'weapon', cal: g.cal, rifle: !!g.long, unique: !!g.unique, rar: g.rar, desc: g.desc };
+Object.assign(CALIBRES, { '762': { name: '7.62x39', kg: 0.016, $: 0.8 }, '303': { name: '.303 British', kg: 0.025, $: 1.2 }, '50ae': { name: '.50 AE', kg: 0.03, $: 3 }, arrow: { name: 'Broadhead arrows', kg: 0.03, $: 4 } });
+// rarity for everything else (inventory tile backgrounds)
+for (const [n, it] of Object.entries(ITEMS)) it.rar ??= it.unique ? 'unique' : it.drop ? 'military' : it.$ >= 400 ? 'rare' : it.$ >= 90 ? 'uncommon' : 'common';
 export const item = (id) => ITEMS[id] || { w: 1, h: 1, kg: 0.5, $: 1, cat: 'misc', desc: '' };
 
 // MELEE BALANCE (t364u/t365u): the Swordsman's Sword is the top SHARP weapon, the hockey stick the top BLUNT weapon; nothing else

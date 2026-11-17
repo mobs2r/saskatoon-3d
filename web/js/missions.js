@@ -3,7 +3,9 @@
 import { SFX } from './sfx.js';
 import * as THREE from 'three';
 import { npcReady, makeRigged } from './npc.js';
-import { useRound } from './gtahud.js';
+import { useRound, heldCond, wearHeld } from './gtahud.js';
+import { condSpread, condDmg } from './weapons.js';
+import { ITEMS } from './items.js';
 import { V } from './world.js';
 import { sever, limbOfHit, initGore } from './gore.js';
 import { Dialogue } from './dialogue.js';
@@ -78,7 +80,7 @@ function placeBang(m, npc, t) { if (!npc) return; const ud = m.userData; npc.get
   m.position.set(_wp.x + ud.ox, _wp.y + ud.oy + 0.32 + Math.sin(t * 2.2) * 0.05, _wp.z + ud.oz); }
 export class Missions {
   constructor({ scene, camera, player, ground, col, hud }) {
-    Object.assign(this, { scene, camera, player, ground, col, hud }); this.dlg = new Dialogue(); this.S = Save.load(); this.S.inv ??= {}; for (const k of Object.keys(FACTIONS)) this.S.rep[k] ??= (k === 'midway' ? 10 : 0); if (this.S.loadout) Object.assign(player.loadout, this.S.loadout);
+    Object.assign(this, { scene, camera, player, ground, col, hud }); this.dlg = new Dialogue(); this.S = Save.load(); this.S.inv ??= {}; for (const k of Object.keys(FACTIONS)) this.S.rep[k] ??= (k === 'midway' ? 10 : 0); if (this.S.loadout) Object.assign(player.loadout, this.S.loadout); player.cond = { ...(this.S.lc || {}) }; this.S.wpn ??= []; migrateWeapons(this.S);
     this.active = null; this.markers = []; this.zombies = []; this.cps = []; this.ray = new THREE.Raycaster(); this.lastTrick = -9; this.t = 0;
     this.ui = document.createElement('div'); this.ui.id = 'mission'; document.body.appendChild(this.ui);
     this.cross = document.createElement('div'); this.cross.id = 'cross'; document.body.appendChild(this.cross);
@@ -86,7 +88,10 @@ export class Missions {
     this.defs = [LANE_WATCH_1, LANE_WATCH_2]; this.FACTIONS = FACTIONS; this.repTier = repTier;
     for (const d of this.defs) this.addMarker(d);
     this.gate = () => { for (const m of this.markers) { const d = m.userData.def, ok = (!d.requires || this.S.done[d.requires]) && !(d.once && this.S.done[d.id]) && !d.hidden?.(this); if (!this.active) m.visible = ok; m.userData.npc.visible = true; } };
-    window.addEventListener('mousedown', (e) => { if (e.button === 0 && !this.dlg.active && !this.blocking && !this.player.driving && !this.player.paused && (this.active?.armed || (!this.active && this.S.done.lw1_bins_night))) this.fire(); });
+    window.addEventListener('mousedown', (e) => { if (e.button === 0 && !this.dlg.active && !this.blocking && !this.player.driving && !this.player.paused && !window.__INV?.open && !window.__DOORT?.active && (this.active?.armed || (!this.active && this.S.done.lw1_bins_night))) { this.fire(); this._lmb = true; clearInterval(this._autoT);
+      // t368u full auto (C7, C9, MP5, Uzi, AK): keep firing while the button is held
+      if (window.__weaponInfo?.(this.player)?.auto) this._autoT = setInterval(() => { if (!this._lmb || this.blocking || this.player.paused || window.__INV?.open || !window.__weaponInfo?.(this.player)?.auto) { clearInterval(this._autoT); return; } this.fire(); }, /C9|LMG/.test(this.player.weapon() || '') ? 92 : /MP5|Uzi/.test(this.player.weapon() || '') ? 75 : 100); } });
+    window.addEventListener('mouseup', (e) => { if (e.button === 0) { this._lmb = false; clearInterval(this._autoT); } });
     window.addEventListener('keydown', (e) => { if (this.screen.style.display === 'block' && (e.code === 'Space' || e.code === 'Enter')) { this.screen.style.display = 'none'; } });
     this.mprompt = document.createElement('div'); this.mprompt.id = 'mprompt'; document.body.appendChild(this.mprompt);
     addEventListener('keydown', (e) => { if (e.code !== 'KeyT' || e.repeat || !this.talkable || this.active || this.blocking || this.confirming || this.player.driving) return; e.stopImmediatePropagation(); const d = this.talkable, P = this.player; if (P.mode === 'skate') P.v = 0; this.talkable = null; this.mprompt.style.display = 'none'; if (d.confirm) this.askConfirm(d); else this.start(d); }, true);
@@ -99,11 +104,12 @@ export class Missions {
       else if (e.code === 'KeyN' || e.code === 'Escape') { removeEventListener('keydown', k, true); this.screen.style.display = 'none'; back(); setTimeout(() => this.confirming = null, 500); } };
     addEventListener('keydown', k, true);
   }
-  save() { Save.save(this.S); }
+  save() { this.S.lc = { ...(this.player.cond || {}) }; this.S.loadout = { ...this.player.loadout }; Save.save(this.S); }
   addDef(d) { this.defs.push(d); this.addMarker(d); }
-  give(item) {
-    const where = this.player.giveItem(item);
-    if (where === 'bag') { this.S.inv[item] = (this.S.inv[item] || 0) + 1; this.pop(`${item} → bag (both slots full — Tab)`); }
+  give(item, cond = 100) {
+    const where = this.player.giveItem(item); const P = this.player; P.cond ??= {};
+    if (where === 'primary' || where === 'secondary') { P.cond[where] = cond; this.S.lc = { ...P.cond }; }
+    if (where === 'bag' || (where === 'slot' && ITEMS[item]?.cat === 'weapon')) { if (ITEMS[item]?.cat === 'weapon') (this.S.wpn ??= []).push({ n: item, c: cond }); else this.S.inv[item] = (this.S.inv[item] || 0) + 1; this.pop(`${item}${ITEMS[item]?.cat === 'weapon' ? ` (${Math.round(cond)}%)` : ''} → bag (Tab)`); }
     else if (where !== 'slot') this.pop(`${item} → ${where.toUpperCase()} slot`);
     this.S.loadout = { ...this.player.loadout }; Save.save(this.S);
   }
@@ -169,7 +175,7 @@ export class Missions {
     // that is what provokes them (life.js).
     if (window.__NOGUN) { this.pop('No guns in here', '#ffd21a'); return; }
     if ((window.__JAM || 0) > performance.now() && this.player.weapon()) { this.pop('Jammed! (Bramble)', '#bfd8ff'); return; }
-    const A = this.active, P = this.player, L = this.life; const sw = window.__CRIP?.sway || [0, 0], SH = window.__SHOOT, sp = SH ? SH.spreadNdc() : [0, 0]; this.ray.setFromCamera(new THREE.Vector2(sw[0] + sp[0], sw[1] + sp[1]), this.camera);   // t359u: shot spread = crosshair bloom   // crippled arms: the aim drifts this.ray.far = /frost/i.test(P.weapon() || '') ? 140 : 40;
+    const A = this.active, P = this.player, L = this.life; const sw = window.__CRIP?.sway || [0, 0], SH = window.__SHOOT, sp0 = SH ? SH.spreadNdc() : [0, 0], Wi = window.__weaponInfo?.(P) || {}, cnd = heldCond(P), ks = condSpread(cnd) * (Wi.spr ?? 1), sp = [sp0[0] * ks, sp0[1] * ks];   // t367u: worn guns spray this.ray.setFromCamera(new THREE.Vector2(sw[0] + sp[0], sw[1] + sp[1]), this.camera);   // t359u: shot spread = crosshair bloom   // crippled arms: the aim drifts this.ray.far = /frost/i.test(P.weapon() || '') ? 140 : 40;
     const targets = [...this.zombies, ...(L ? L.zombies : [])].filter(z => !z.userData.dead), npcs = L ? L.npcs.filter(n => !n.userData.dead) : [];
     let hits = this.ray.intersectObjects([...targets, ...npcs], true);
     // aim assist (Options, OFF by default): a miss within ~4% of screen of a dead one's chest snaps to it
@@ -177,19 +183,20 @@ export class Missions {
       if (best) { this.ray.setFromCamera(new THREE.Vector2(best[0], best[1]), this.camera); hits = this.ray.intersectObjects([...targets, ...npcs], true); } }
     const pp = V(P.p.x, P.p.y, P.z + 1);
     const melee0 = P.mode === 'walk' && hits.length && hits[0].object.userData.zombie && hits[0].object.userData.zombie.position.distanceTo(pp) < 2.6;
-    if (!melee0 && !useRound(P, (t, c) => this.pop(t, c))) return;   // ammo: clip/reserve per gun type (gtahud.js)
+    if (!melee0 && !useRound(P, (t, c) => this.pop(t, c))) return;
+    if (melee0 && P.weapon()) wearHeld(P, ITEMS[P.weapon()]?.melee ? 1 : 0.3, (t, c) => this.pop(t, c));   // t367u melee wear (gun-butting wears a gun a little)   // ammo: clip/reserve per gun type (gtahud.js)
     this.flash(); dispatchEvent(new CustomEvent('exhibit-shot', { detail: { melee: melee0 } }));
     if (!hits.length) return;
     const o = hits[0].object;
     { const hu = o.userData.zombie || o.userData.npc; if (hu) queueMicrotask(() => { const kill = !!hu.userData?.dead; SH?.hit(kill); dispatchEvent(new CustomEvent('exhibit-hit', { detail: { kill, melee: melee0 } })); }); }   // t359u hit marker + tick
     if (o.userData.npc && !o.userData.zombie) { const n = o.userData.npc, melee = n.position.distanceTo(pp) < 2.6 && P.mode === 'walk'; L.attackNpc(n, melee, hits[0]); return; }
-    const z = o.userData.zombie, d = z.position.distanceTo(pp), amb = !!z.userData.ambient, MEL = d < 2.6 && P.mode === 'walk' ? meleeOf(P.weapon()) : null;   // t364u/t365u melee balance (items.js MELEE)
+    const z = o.userData.zombie, d = z.position.distanceTo(pp), amb = !!z.userData.ambient, MEL = d < 2.6 && P.mode === 'walk' ? (cnd > 0 ? meleeOf(P.weapon()) : meleeOf('')) : null;   // broken = a shove   // t364u/t365u melee balance (items.js MELEE)
     const FR = /frost/i.test(P.weapon() || '');   // Frost's Rifle: most powerful gun in the game — one-shot kills, no lameshot rule, 4 dmg on bosses
-    if (z.userData.bossHp > 1) { z.userData.bossHp -= FR ? 4 : MEL ? MEL.boss : 1; z.userData.stagger = 0.35; if (z.userData.bossHp > 0) { this.pop(`${z.userData.bossName || 'BOSS'} — ${Math.max(0, z.userData.bossHp)} HP`, '#ff8040'); return; } }
+    if (z.userData.bossHp > 1) { z.userData.bossHp -= FR ? 4 : MEL ? MEL.boss : Math.max(1, Math.round((Wi.dmg || 2) / 2 * condDmg(cnd))); z.userData.stagger = 0.35; if (z.userData.bossHp > 0) { this.pop(`${z.userData.bossName || 'BOSS'} — ${Math.max(0, z.userData.bossHp)} HP`, '#ff8040'); return; } }
     // limb hits (M3): free-roam / ambient dead lose an arm or a leg instead of dropping (legs → crawler). A maim isn't a kill: no
     // lameshot penalty, and trick shots still pay. Big guns can take the head clean off (that one is a kill).
     { const zu = z.userData, lb = zu.rig && !zu.bossHp && !zu.onKill && (amb || !A) && !(d < 2.6 && P.mode === 'walk') ? limbOfHit(hits[0]) : null, nl = Object.keys(zu.lost || {}).length;
-      const big = FR || /shotgun|lmg|rifle/i.test(window.__weaponInfo?.(P)?.key || '');
+      const big = FR || !!Wi.big;
       if (lb && /arm|leg/.test(lb) && nl < 2 && Math.random() < (FR ? 0.3 : 0.6) && sever(z, lb, P.p, { power: big ? 2 : 1 })) {
         const tr = this.trickActive() || this.t - this.lastTrick < 0.75, pts = tr ? 100 * Math.max(1, P.comboMult) : 0; if (A) A.score += pts; else P.score += pts;
         this.pop(`${lb.startsWith('leg') ? 'LEG OFF — CRAWLER' : 'ARM OFF'}${pts ? ' +' + pts : ''}`, '#ff7050'); return; }
@@ -203,7 +210,7 @@ export class Missions {
     const grace = this.t - this.lastTrick < 0.75;
     // two-handed long gun fired from the board: stance penalty (1 in 3 shots go wide unless you're airborne)
     const W = P.weapon() || '';
-    if (P.mode === 'skate' && /\(2H\)|AR|LMG/.test(W) && P.sub !== 'air' && Math.random() < 0.33) { this.pop('Wobbly stance — shot went wide', '#ff9040'); return; }
+    if (P.mode === 'skate' && (Wi.long || /\(2H\)|AR|LMG/.test(W)) && P.sub !== 'air' && Math.random() < 0.33) { this.pop('Wobbly stance — shot went wide', '#ff9040'); return; }
     if (FR && !(this.trickActive() || grace)) { award('FROST SHOT', 300); return; }
     if (A?.d.anyShot && !(this.trickActive() || grace)) { award('HIT', 150); return; }   // missions with no trick-shot rule
     if (!(this.trickActive() || grace) && (window.__DAY?.n || 0) > 0.5 && !z.userData.hit1 && Math.random() < 0.5) { z.userData.hit1 = true; this.pop('NIGHT WALKER — hit it again', '#ff9040'); return; }   // night: ~1.5x health
@@ -326,7 +333,7 @@ export const LANE_WATCH_1 = {
       update(M) { const P = M.player; const c = M.cps.find(c => c.visible); if (!c) return true; if (Math.hypot(P.p.x - c.userData.x, P.p.y - c.userData.y) < c.userData.r) { c.visible = false; M.active.score += 150; M.pop('CHECKPOINT +150'); } return !M.cps.some(c => c.visible); } },
     { title: 'Trick-shot the three shamblers on the cross lane',
       lines: [['walt', "Oh jeez. Those are the Penner boys. Were. Don't stand still — get some air under you and then shoot."]],
-      setup(M, A) { A.armed = true; M.give(".22 Rifle (2H)"); M.spawnZombie(-440, 378.5, { aggro: 16 }); M.spawnZombie(-420, 377.5, { aggro: 16 }); M.spawnZombie(-404, 377.2, { aggro: 16 }); },
+      setup(M, A) { A.armed = true; M.give('Ruger 10/22'); M.spawnZombie(-440, 378.5, { aggro: 16 }); M.spawnZombie(-420, 377.5, { aggro: 16 }); M.spawnZombie(-404, 377.2, { aggro: 16 }); },
       hud(M) { return `Trick-shot the shamblers (${3 - ALIVE(M).length}/3) — click while in the air, grinding or manualing`; },
       update(M) { return ALIVE(M).length === 0; } },
     { title: "Clear the one at the Riches' gate — on foot, hockey stick",
@@ -392,3 +399,6 @@ export const LANE_WATCH_2 = {
 // Reusable one-off missions from oddballs met in the world (GTA V / Red Dead style): '?' marker + radar blip, no rep with any
 // faction, played once, any clean shot counts. The giver is usually a setpiece-owned figure (def.npcObj) rather than a standing NPC.
 export function strangerMission(def) { return Object.assign({ type: 'stranger', faction: null, rep: {}, once: true, anyShot: true }, def); }
+
+// t367u: weapons in the old counted bag (S.inv) become condition-tracked instances (S.wpn); found/bought before condition existed = 100 %
+export function migrateWeapons(S) { S.wpn ??= []; for (const k of ['primary', 'secondary']) if (S.loadout?.[k] === '.22 Rifle (2H)') S.loadout[k] = 'Ruger 10/22'; if (S.inv?.['.22 Rifle (2H)']) { S.inv['Ruger 10/22'] = S.inv['.22 Rifle (2H)']; delete S.inv['.22 Rifle (2H)']; } for (const [n, k] of Object.entries(S.inv || {})) if (ITEMS[n]?.cat === 'weapon' && k > 0) { for (let i = 0; i < k; i++) S.wpn.push({ n, c: 100 }); delete S.inv[n]; } }

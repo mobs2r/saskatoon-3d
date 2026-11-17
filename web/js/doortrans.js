@@ -1,0 +1,91 @@
+// t370u/t371u M9e DOOR TRANSITION (Resident Evil style). Entering or leaving a building cell plays the building's own door model
+// slowly swinging open, isolated on a black starry night with animated aurora borealis ribbons (green + purple), camera pushing
+// through the doorway, with a latch click and a creak. It doubles as the load screen: the cell swap happens while the doorway
+// fills the frame. t371u: NEVER skippable — it always plays in full (2.6 s), on the way in and on the way out.
+import * as THREE from 'three';
+import { bus } from './mix.js';
+
+const DUR = 2.6, SWAP = 2.25;
+export const DOOR_TYPES = ['glass', 'wood', 'steel', 'theatre', 'club'];
+export function buildDoorTrans() {
+  const scene = new THREE.Scene(); scene.background = new THREE.Color(0x000000);
+  const cam = new THREE.PerspectiveCamera(52, 16 / 9, 0.05, 400);
+  // ---- stars ----
+  { const N = 1800, pos = new Float32Array(N * 3), sz = new Float32Array(N), ph = new Float32Array(N); for (let i = 0; i < N; i++) { const u = Math.random() * 2 - 1, a = Math.random() * 6.283, r = 150, s = Math.sqrt(1 - u * u); pos.set([Math.cos(a) * s * r, Math.abs(u) * r * 0.9 - 20, Math.sin(a) * s * r], i * 3); sz[i] = Math.random() < 0.06 ? 3.2 : 1 + Math.random() * 1.4; ph[i] = Math.random() * 6.283; }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('sz', new THREE.BufferAttribute(sz, 1)); g.setAttribute('ph', new THREE.BufferAttribute(ph, 1));
+    const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { t: { value: 0 } }, vertexShader: 'attribute float sz; attribute float ph; uniform float t; varying float a; void main(){ a = 0.55 + 0.45 * sin(t * 2.3 + ph); gl_PointSize = sz * (0.8 + 0.4 * a); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: 'varying float a; void main(){ vec2 d = gl_PointCoord - 0.5; float r = length(d); if (r > 0.5) discard; gl_FragColor = vec4(vec3(0.85, 0.9, 1.0), a * (1.0 - r * 2.0)); }' });
+    const pts = new THREE.Points(g, m); pts.frustumCulled = false; scene.add(pts); scene.userData.stars = m; }
+  // ---- aurora: vertical-gradient ribbons, folding in time (green core, purple fringe up top) ----
+  const aur = []; { const vs = 'uniform float t; uniform float sd; varying vec2 vUv; void main(){ vUv = uv; vec3 p = position; p.z += sin(p.x * 0.045 + t * 0.6 + sd) * 9.0 + sin(p.x * 0.11 - t * 0.9 + sd * 2.0) * 3.0; p.y += sin(p.x * 0.07 + t * 0.4 + sd) * 2.5; gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }';
+    const fs = 'uniform float t; uniform float sd; varying vec2 vUv; void main(){ float v = vUv.y; float curtain = 0.55 + 0.45 * sin(vUv.x * 60.0 + t * 1.7 + sd * 3.0) * sin(vUv.x * 23.0 - t * 0.8); vec3 g = vec3(0.15, 1.0, 0.45), pu = vec3(0.65, 0.2, 0.95); vec3 c = mix(g, pu, smoothstep(0.35, 0.95, v)); float a = smoothstep(0.0, 0.12, v) * (1.0 - smoothstep(0.55, 1.0, v)) * curtain * (0.6 + 0.4 * sin(t * 0.5 + sd)); a *= smoothstep(0.0, 0.15, vUv.x) * (1.0 - smoothstep(0.85, 1.0, vUv.x)); gl_FragColor = vec4(c, a * 0.75); }';
+    for (let i = 0; i < 4; i++) { const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { t: { value: 0 }, sd: { value: i * 1.7 } }, vertexShader: vs, fragmentShader: fs });
+      const r = new THREE.Mesh(new THREE.PlaneGeometry(260, 34 + i * 6, 160, 1), m); r.position.set(-10 + i * 12, 22 + i * 7, -95 - i * 14); r.rotation.y = (i - 1.5) * 0.18; r.frustumCulled = false; scene.add(r); aur.push(m); } }
+  // faint snowy ground glow under the door so it doesn't float in pure void
+  { const m = new THREE.Mesh(new THREE.CircleGeometry(5, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x1a2a2e, transparent: true, opacity: 0.55 })); m.position.y = -0.01; scene.add(m); }
+  // ---- door models ----
+  const B = (w, h, d, c, o = {}) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color: c, transparent: !!o.op, opacity: o.op ?? 1 })); return m; };
+  const doorRig = new THREE.Group(); scene.add(doorRig); let hinge = null, glow = null;
+  function buildDoor(type) {
+    while (doorRig.children.length) doorRig.remove(doorRig.children[0]);
+    const W = type === 'glass' ? 1.0 : 0.92, H = type === 'glass' ? 2.15 : 2.05, frameC = { glass: 0x3a3226, wood: 0xe8e2d0, steel: 0x5a5e60, theatre: 0x6a1a1a, club: 0x1a1a1e }[type] || 0x666666;
+    // frame + wall chunk
+    const wallC = { glass: 0x5a5448, wood: 0x46505a, steel: 0x50463c, theatre: 0x7a6646, club: 0x222228 }[type] || 0x777777;
+    for (const sx of [-1, 1]) { const w = B(0.55, H + 0.55, 0.3, wallC); w.position.set(sx * (W / 2 + 0.12 + 0.275), (H + 0.55) / 2, -0.05); doorRig.add(w); }   // a small wall chunk: the door floats in the night
+    { const w = B(W + 1.34, 0.35, 0.3, wallC); w.position.set(0, H + 0.12 + 0.175 + 0.1, -0.05); doorRig.add(w); }
+    for (const sx of [-1, 1]) { const f = B(0.12, H + 0.12, 0.34, frameC); f.position.set(sx * (W / 2 + 0.06), (H + 0.12) / 2, 0); doorRig.add(f); }
+    { const f = B(W + 0.24, 0.12, 0.34, frameC); f.position.set(0, H + 0.06, 0); doorRig.add(f); const th = B(W + 0.3, 0.04, 0.5, 0x3a3a3a); th.position.set(0, 0.02, 0.05); doorRig.add(th); }
+    // light spilling out of the doorway (revealed as it opens)
+    glow = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshBasicMaterial({ color: type === 'club' ? 0xff3a6a : 0xffd8a0, transparent: true, opacity: 0.0 })); glow.position.set(0, H / 2, -0.12); doorRig.add(glow);
+    // the leaf, hinged on the left edge
+    hinge = new THREE.Group(); hinge.position.set(-W / 2, 0, 0); doorRig.add(hinge); const leaf = new THREE.Group(); leaf.position.set(W / 2, 0, 0); hinge.add(leaf);
+    const add = (m, x, y, z = 0) => { m.position.set(x, y, z); leaf.add(m); return m; };
+    if (type === 'glass') { add(B(W, 0.14, 0.05, 0x3a3226), 0, 0.07); add(B(W, 0.1, 0.05, 0x3a3226), 0, H - 0.05); add(B(0.08, H, 0.05, 0x3a3226), -W / 2 + 0.04, H / 2); add(B(0.08, H, 0.05, 0x3a3226), W / 2 - 0.04, H / 2);
+      add(B(W - 0.16, H - 0.24, 0.015, 0x9ac0d0, { op: 0.32 }), 0, H / 2); add(B(W - 0.24, 0.05, 0.06, 0xb8b8b0), 0, 1.0, 0.06); add(B(0.3, 0.07, 0.003, 0xe8e8e8), 0.2, 1.25, 0.03); }
+    else if (type === 'wood' || type === 'theatre') { const c = type === 'theatre' ? 0x7a2a1e : 0x8a5a34; add(B(W, H, 0.05, c), 0, H / 2); for (const [py, ph] of [[0.35, 0.5], [1.0, 0.6], [1.68, 0.5]]) for (const px of [-0.22, 0.22]) add(B(0.32, ph, 0.02, type === 'theatre' ? 0x6a2016 : 0x7a4e2c), px * W / 0.92, py + ph / 2 - 0.1, 0.035);
+      add(new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), new THREE.MeshBasicMaterial({ color: 0xc8a040 })), W / 2 - 0.1, 1.0, 0.06); if (type === 'wood') add(B(W * 0.7, 0.18, 0.02, 0xd8e0c8, { op: 0.5 }), 0, H - 0.2, 0.03); }
+    else if (type === 'steel' || type === 'club') { const c = type === 'club' ? 0x16161a : 0x6a6e70; add(B(W, H, 0.05, c), 0, H / 2); add(B(W - 0.1, 0.25, 0.01, 0x8a8a8a), 0, 0.15, 0.03); add(B(W - 0.2, 0.05, 0.07, 0xc8c8c0), 0, 1.0, 0.06);
+      for (let k = 0; k < 3; k++) add(B(0.04, 0.3 + k * 0.1, 0.005, 0x6a3a1a, { op: 0.5 }), -0.2 + k * 0.17, 0.5, 0.028); if (type === 'club') add(B(0.5, 0.08, 0.01, 0xff3a6a), 0, 1.7, 0.03); }
+    return { W, H };
+  }
+  // ---- audio ----
+  let AC = null; const ac = () => { try { AC ??= new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === 'suspended') AC.resume?.(); return AC; } catch (e) { return null; } };
+  function latch(t0 = 0) { const a = ac(); if (!a) return; const n = a.createBufferSource(), b = a.createBuffer(1, a.sampleRate * 0.08, a.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (a.sampleRate * 0.008)); n.buffer = b; const f = a.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 2400; f.Q.value = 3; const g = a.createGain(); g.gain.value = 0.9; n.connect(f); f.connect(g); g.connect(bus(a, 'sfx')); n.start(a.currentTime + t0); }
+  function creak(t0, dur) { const a = ac(); if (!a) return; const o = a.createOscillator(), lfo = a.createOscillator(), lg = a.createGain(), f = a.createBiquadFilter(), g = a.createGain(), t = a.currentTime + t0; o.type = 'sawtooth'; o.frequency.setValueAtTime(95, t); o.frequency.linearRampToValueAtTime(140, t + dur * 0.4); o.frequency.linearRampToValueAtTime(80, t + dur);
+    lfo.frequency.value = 23; lg.gain.value = 30; lfo.connect(lg); lg.connect(o.frequency); f.type = 'bandpass'; f.frequency.value = 900; f.Q.value = 6; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.22, t + 0.15); g.gain.setValueAtTime(0.22, t + dur - 0.3); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(f); f.connect(g); g.connect(bus(a, 'sfx')); o.start(t); lfo.start(t); o.stop(t + dur + 0.05); lfo.stop(t + dur + 0.05); }
+  // ---- playback ----
+  const label = document.createElement('div'); label.style.cssText = 'position:fixed;left:0;right:0;bottom:9%;text-align:center;z-index:45;font-family:Questrial,sans-serif;font-size:22px;letter-spacing:4px;color:#e8f0e8;text-shadow:0 0 8px #000;opacity:0;transition:opacity .4s;pointer-events:none'; document.body.appendChild(label);
+  const prompt = document.createElement('div'); prompt.style.cssText = 'position:fixed;left:50%;top:58%;transform:translateX(-50%);z-index:22;font-family:Questrial,sans-serif;font-size:17px;color:#fff3c8;background:rgba(10,8,4,.72);border:1px solid #c8a040;padding:5px 14px;letter-spacing:1px;display:none;pointer-events:none'; document.body.appendChild(prompt);
+  addEventListener('keydown', (e) => { if (st.active) { e.stopImmediatePropagation(); e.preventDefault(); return; }   // t371u: nothing skips or interrupts it
+    if (e.code !== 'KeyE' || e.repeat) return; if (!api.target || window.__INV?.open) return; e.stopImmediatePropagation(); e.preventDefault(); api.use(); }, true);
+  const st = { active: false, t: 0, type: 'wood', swap: null, done: null, swapped: false, plays: 0 };
+  const ease = (x) => x < 0 ? 0 : x > 1 ? 1 : x * x * (3 - 2 * x);
+  const api = {
+    scene, cam, st, get active() { return st.active; }, DUR,
+    play(type, name, swap, done) { if (st.active) return false; Object.assign(st, { active: true, t: 0, type: DOOR_TYPES.includes(type) ? type : 'wood', swap, done, swapped: false }); st.plays++; buildDoor(st.type); label.textContent = name || ''; label.style.opacity = name ? 1 : 0;
+      latch(0.35); creak(0.45, 1.6); window.__DOORPLAYS = (window.__DOORPLAYS || 0) + 1; return true; },
+    // fixed step from the game loop (dt seconds); always runs to the end — there is no skip (t371u)
+    update(dt, aspect) {
+      if (!st.active) return; st.t += Math.min(dt, 0.05); const t = st.t; cam.aspect = aspect || cam.aspect; cam.updateProjectionMatrix();
+      scene.userData.stars.uniforms.t.value = t; for (const m of aur) m.uniforms.t.value = t + 10;
+      const open = ease((t - 0.45) / 1.55) * 1.75; if (hinge) hinge.rotation.y = -open * (t < 0.42 && t > 0.33 ? 0.02 : 1);   // latch jolt then the slow swing
+      if (glow) glow.material.opacity = Math.min(0.9, open * 0.6);
+      const push = ease((t - 0.85) / 1.5); cam.position.set(Math.sin(t * 0.7) * 0.06, 1.55 + Math.sin(t * 1.3) * 0.02, 4.4 - 1.1 * ease(t / 0.8) - 4.6 * push); cam.lookAt(0, 1.25 + 0.6 * ease((t - 1.6) / 1.0), -6);
+      if (!st.swapped && t >= SWAP) { st.swapped = true; try { st.swap?.(); } catch (e) { console.warn('door swap', e); } }
+      if (t >= DUR) { st.active = false; label.style.opacity = 0; try { st.done?.(); } catch (e) {} }
+    },
+    // ---- Fallout-style interactive doors: look at one within reach → "E — Enter <name>"; E plays the transition, then the cell swap ----
+    doors: [], target: null,
+    addDoor(d) { api.doors.push(d); return d; },
+    updateDoors(P, camera) { api.target = null; if (st.active || P.driving || window.__INV?.open || window.__MS?.blocking) { prompt.style.display = 'none'; return; }
+      const f = new THREE.Vector3(); camera.getWorldDirection(f); const fx = f.x, fy = -f.z, fl = Math.hypot(fx, fy) || 1; let best = null, bs = -1;
+      for (const d of api.doors) { if (d.when && !d.when()) continue; const dx = d.x - P.p.x, dy = d.y - P.p.y; if (Math.abs(dx) > 3 || Math.abs(dy) > 3) continue; const dd = Math.hypot(dx, dy); if (dd > (d.r || 2.2) || Math.abs((d.z ?? P.z) - P.z) > 1.6) continue;
+        const dot = dd < 0.7 ? 1 : (dx * fx + dy * fy) / (dd * fl); if (dot < 0.45) continue; const sc = dot - dd * 0.1; if (sc > bs) { bs = sc; best = d; } }
+      api.target = best; prompt.style.display = best ? 'block' : 'none'; if (best) prompt.textContent = best.prompt || `E — Enter ${best.name}`; },
+    use(d = api.target) { if (!d || st.active) return false; return api.play(d.type, d.title || d.name, () => d.go(), () => d.after?.()); },
+    // how much to fade the door scene to black at the end (main render overlays the post fade)
+    fade() { return st.active ? Math.max(0, Math.min(1, (st.t - (DUR - 0.45)) / 0.3)) : 0; },
+  };
+  return api;
+}

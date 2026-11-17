@@ -7,6 +7,8 @@ import { npcReady, makeRigged, bakeZombie, boneProp } from './npc.js';
 import { V } from './world.js';
 import { psxMaterial, tex } from './psx.js';
 import { initGore, sever, limbOfHit } from './gore.js';
+import { condDmg, pickLoot, lootCond } from './weapons.js';
+import { ITEMS } from './items.js';
 import { meleeOf } from './items.js';
 import { makeZombie, Save, repTier, ragdollStart, ragdollStep, FACTIONS } from './missions.js';
 import { sfx, VOICES } from './dialogue.js';
@@ -80,6 +82,8 @@ const VENDORS = [
   { sign: 'RADIO FIX', item: 'Batteries', price: 40, heal: 0, color: 0x2a4a6a, who: 'ike', lines: [["ike", "CKUK's been playing the same tape loop for four days. Somebody's in that station. I'd bet my last D-cell on it."]] },
   { sign: 'BEANS $15', item: 'Beans', price: 15, heal: 20, color: 0x6a5a2a, who: 'marge', lines: [["marge", "Beans! Pork and beans, beans and pork. Prices are what they are, hon."]] },
   { sign: 'FIREWOOD', item: 'Firewood', price: 15, heal: 0, color: 0x5a3a1a, who: 'walt', lines: [["walt", "Split it myself. Fences don't need to be fences anymore, if you follow me."]] },
+  { sign: 'GUNS & AMMO', item: 'Guns', price: 0, heal: 0, shop: 'civ', color: 0x3a3a3a, who: 'walt', lines: [["walt", "Bridge City Arms, what's left of it. Farm guns, deer rifles, a few things off the back of a truck. Bring me your doubles and I'll buy 'em."]] },
+  { sign: 'QUARTERMASTER', item: 'Kit', price: 0, heal: 0, shop: 'lanewatch', color: 0x4a5a3a, who: 'ron', lines: [["ron", "Quartermaster. Pistols and pumps for anyone camp-friendly. The army's rifles are for people the Lane Watch trusts — earn it."]] },
   { sign: 'KEVLAR', item: 'Vest', price: 150, heal: 0, armor: 50, color: 0x2a3a2a, who: 'ike', lines: [["ike", "Police-surplus vests. Hundred fifty. Stops teeth better than it stops bullets, honestly."]] },
 ];
 const CIV_LINES = [
@@ -160,6 +164,7 @@ export class Life {
       const sign = add(new THREE.PlaneGeometry(1.8, 0.66), new THREE.MeshBasicMaterial({ map: canvasSign(v.sign), side: THREE.DoubleSide }), x, y + (i % 2 ? -0.55 : 0.55), z + 1.75, 0);
       this.col.addBox(x, y, 2.6, 1.0, 0, { zTop: z + 0.9, kind: 'bench' });
       this.lanterns.push(this.makeLantern(x + (i % 2 ? 1.3 : -1.3), y + (i % 2 ? 0.4 : -0.4), z + 2.15));
+      if (v.shop === 'lanewatch') for (let k = 0; k < 3; k++) { const lx = x - 1.0 + k * 0.62, ly = y + (i % 2 ? -1.9 : 1.9); add(new THREE.BoxGeometry(0.58, 1.8, 0.5), M(0x4a5a3a), lx, ly, z + 0.9, 0); add(new THREE.BoxGeometry(0.02, 0.12, 0.02), M(0x9a9a9a), lx + 0.2, ly + (i % 2 ? 0.26 : -0.26), z + 1.0, 0); this.col.addBox(lx, ly, 0.58, 0.5, 0, { zTop: z + 1.8, kind: 'locker' }); (window.__LOOTQ ||= []).push({ kind: 'locker', x: lx, y: ly + (i % 2 ? 0.4 : -0.4), z, name: 'Lane Watch locker', fac: 'lanewatch' }); }
       const vend = this.addNpc(makePerson({ coat: v.color === 0xe8e8e0 ? 0xd8d8d0 : undefined }), x, y + (i % 2 ? 1.3 : -1.3), { role: 'vendor', vendor: v, yaw: i % 2 ? -Math.PI / 2 : Math.PI / 2 });
     });
     // the camp MEDIC (M3): a white first-aid tent with a red cross on the row's east end; mends crippled limbs and HP for cash
@@ -284,6 +289,16 @@ export class Life {
   spawnAt(x, y) { const g = makeZombie(); g.position.copy(V(x, y, this.ground.at(x, y))); Object.assign(g.userData, { x, y, zone: zoneAt(x, y), speed: 0.8, aggro: 13, biteT: 0, dead: false, wx: 0, wy: 0, wt: 0, ambient: true }); this.scene.add(g); this.zombies.push(g); return g; }   // QA / scripted spawns
   killZombie(z, by, from, power = 1.2) { const u = z.userData; if (u.dead) return; u.dead = true; const f = from || this.player.p; { const zx = u.x ?? z.position.x, zy = u.y ?? -z.position.z, l = Math.hypot(zx - f.x, zy - f.y) || 1; initBlood(this.scene, this.ground); spray(zx, zy, this.ground.at(zx, zy) + 1.3, 'zombie', (zx - f.x) / l, (zy - f.y) / l); setTimeout(() => pool(zx, zy, 'zombie'), 700); } ragdollStart(z, f.x, f.y, power); if (by === 'player') { this.loot(u); this.revive(); }
     if (power >= 1.9 && u.rig && Math.random() < 0.55) { initGore(this.scene, this.ground); const L = ['armL', 'armR', 'legL', 'legR']; sever(z, L[Math.floor(Math.random() * 4)], f, { power, full: true }); if (Math.random() < 0.3) sever(z, L[Math.floor(Math.random() * 4)], f, { power }); } }
+  // t368u faction loot: a killed NPC sometimes drops a worn gun (weapons.js LOOT tables) + a few rounds. Walk over it to take it.
+  dropLoot(n) { const u = n.userData; if (u.noLoot) return; const tab = u.raider ? 'raider' : u.faction === 'marquee' ? 'marquee' : u.faction === 'kestrel' || u.role === 'guard' || u.role === 'patrol' ? 'lanewatch' : u.faction === 'clowns' ? null : 'civ';
+    if (!tab) return; window.__CONT?.addBody(n); }   // M9c: the body itself is searchable (faction gun / ammo / cash — containers.js)
+  dropItem(name, x, y, cond = lootCond(name)) { this.drops ??= []; const g = new THREE.Group(), it = ITEMS[name] || {}, L = 0.25 + 0.22 * Math.max(it.w || 1, it.h || 1);
+    const m = new THREE.Mesh(new THREE.BoxGeometry(L, 0.07, 0.12), new THREE.MeshBasicMaterial({ color: 0x1c1c1e })); g.add(m); const s = new THREE.Mesh(new THREE.BoxGeometry(L * 0.4, 0.05, 0.1), new THREE.MeshBasicMaterial({ color: 0x6a4224 })); s.position.x = -L * 0.32; s.position.y = 0.01; g.add(s);
+    g.position.copy(V(x, y, this.ground.at(x, y) + 0.05)); g.rotation.y = Math.random() * 6; this.scene.add(g); const d = { x, y, n: name, c: cond, g, t: this.t }; this.drops.push(d); return d; }
+  stepDrops() { if (!this.drops?.length) return; const P = this.player;
+    for (const d of [...this.drops]) { if (this.t - d.t > 600) { this.scene.remove(d.g); this.drops.splice(this.drops.indexOf(d), 1); continue; } d.g.rotation.y += 0.02;
+      if (Math.hypot(d.x - P.p.x, d.y - P.p.y) < 1.4 && !P.driving) { this.scene.remove(d.g); this.drops.splice(this.drops.indexOf(d), 1); this.MS.give(d.n, d.c);
+        const W = window.__weaponOf?.(d.n); if (W?.clip) { P.ammo ??= {}; const a = P.ammo[W.key] ??= { clip: 0, res: 0 }; const k = 2 + Math.floor(Math.random() * W.clip); if (a.res !== Infinity) a.res += k; } sfx('buy'); } } }
   // zombie loot: cash every kill, sometimes rounds for your gun, rarely a vest
   loot(u) { const S = this.SV, c = 8 + Math.floor(Math.random() * 28); S.cash += c; let t = `+$${c}`;
     const W = window.__weaponInfo?.(this.player); if (W?.clip && W.key !== '22' && Math.random() < 0.35) { const n = 2 + Math.floor(Math.random() * W.clip * 0.4); W.ammo.res += n; t += ` · +${n} rounds`; }
@@ -317,12 +332,13 @@ export class Life {
     const u = n.userData; if (u.dead || u.essential) return;
     if (u.onHit) { u.onHit(n, melee, hit, this); return; }   // bespoke NPCs (swordsman.js)
     // limb hits (M3): ranged shots (and machete swings) can take an arm or leg off; the target stays up for this hit
-    let cut = null, head = false; const W = window.__weaponInfo?.(this.player), big = /frost|shotgun|lmg|rifle/.test(W?.key || ''), MEL = melee ? meleeOf(this.player.weapon()) : null, blade = MEL?.cls === 'sharp';
+    let cut = null, head = false; const W = window.__weaponInfo?.(this.player), big = W?.big ?? /frost|shotgun|lmg|rifle/.test(W?.key || ''), cnd = window.__heldCond?.(this.player) ?? 100, MEL = melee ? meleeOf(cnd > 0 ? this.player.weapon() : '') : null, blade = MEL?.cls === 'sharp';
     if ((!melee || blade) && hit && u.rig) { const lb = limbOfHit(hit); initGore(this.scene, this.ground);
       if (lb && lb !== 'torso' && lb !== 'head' && !(blade && lb.startsWith('leg') && !MEL.legs) && Math.random() < (big ? 0.8 : blade ? MEL.cut : 0.45) && sever(n, lb, this.player.p, { power: big ? 2 : 1 })) cut = lb;
       else if (((lb === 'head' && big && Math.random() < 0.6) || (blade && Math.random() < (MEL.head || 0))) && sever(n, 'head', this.player.p, { power: 2 })) head = true; }
     if (melee && MEL?.pop && hit && u.rig && !head) { initGore(this.scene, this.ground); const lb = limbOfHit(hit); if ((lb === 'head' || this.player.sprint || Math.random() < MEL.pop) && sever(n, 'head', this.player.p, { power: 2.6 })) { head = true; this.MS.pop('HEAD POP!', '#ff5050'); } }   // t365u: the hockey stick pops heads
-    u.hp -= head ? 99 : melee ? MEL.dmg : 2; if (cut && u.hp <= 0) u.hp = 1;
+    if (melee && this.player.weapon()) window.__wearHeld?.(this.player, MEL.cls ? 1 : 0.3);   // t367u melee wear
+    u.hp -= head ? 99 : melee ? MEL.dmg : Math.max(1, Math.round((W?.dmg || 2) * condDmg(cnd))); if (cut && u.hp <= 0) u.hp = 1;
     if (cut) this.MS.pop(cut.startsWith('leg') ? (u.crawl ? 'LEG OFF — CRAWLER' : 'LEG OFF — FINAL STAND') : 'ARM OFF', '#ff7050'); sfx(melee ? 'thud' : 'shot'); const fac = u.faction || 'lanewatch'; { const bk = fac === 'clowns' ? 'clown' : 'human', pp = this.player.p, l = Math.hypot(u.x - pp.x, u.y - pp.y) || 1; initBlood(this.scene, this.ground); spray(u.x, u.y, this.ground.at(u.x, u.y) + 1.3, bk, (u.x - pp.x) / l, (u.y - pp.y) / l); if (u.hp <= 0) setTimeout(() => pool(u.x, u.y, bk), 700); }
     const killed = u.hp <= 0; this.repHit(killed ? -25 : -10, fac);
     if (killed) { this.revive(); u.dead = true; ragdollStart(n, this.player.p.x, this.player.p.y, melee ? 0.6 : 1); this.dropLoot?.(n); this.MS.pop(fac === 'clowns' ? 'KILLER CLOWN DOWN' : fac === 'marquee' ? 'YOU KILLED AN OMERTA MEMBER' : fac === 'midway' ? 'YOU KILLED A FURRY' : u.role === 'civ' || u.role === 'vendor' ? 'YOU KILLED A SURVIVOR' : 'YOU KILLED A LANE WATCH GUARD', '#ff5040'); }
@@ -340,6 +356,7 @@ export class Life {
     if (e.code === 'KeyT') { const n = this.nearestNpc(); if (!n) return; e.stopImmediatePropagation(); this.talk(n); }
     else if (this.offer?.menu && /^Digit[1-5]$/.test(e.code) && this.offer.menu[+e.code.slice(5) - 1]) { e.stopImmediatePropagation(); this.buyTom(this.offer.menu[+e.code.slice(5) - 1]); }
     else if (e.code === 'KeyB' && this.offer?.menu) { e.stopImmediatePropagation(); this.buyTom(this.offer.menu[0]); }
+    else if (e.code === 'KeyB' && this.offer?.shop) { e.stopImmediatePropagation(); window.__INV?.trade(this.offer.shop); }   // t368u gun counters: TRADE tab
     else if (e.code === 'KeyB' && this.offer) { e.stopImmediatePropagation(); this.buy(this.offer); }
     else if (e.code === 'KeyH') { this.useHeal(); }
   }
@@ -382,7 +399,7 @@ export class Life {
   }
   // ---------------- per frame ----------------
   update(dt) {
-    this.t += dt; const P = this.player, t = this.t; if (P.coffeeT > 0) P.coffeeT -= dt;
+    this.t += dt; const P = this.player, t = this.t; if (P.coffeeT > 0) P.coffeeT -= dt; this.stepDrops();
     if (this.downed) { this.downed.t -= dt; window.__CRIP?.standUI(this.downed.t, true); if (this.downed.t <= 0) this.endStand('Bled out — ' + (this.downed.why || '')); }
     if (!this.dead && !this.downed && t - this.lastHurt > 6 && this.hp < 100) this.hp = Math.min(100, this.hp + dt * 4);
     this.nightStep(t, dt);
@@ -466,7 +483,7 @@ export class Life {
     if (this.offer && (t - this.offerT > 12 || !talkable || talkable.userData.vendor !== this.offer)) this.offer = null;
     const S = this.SV;
     this.prompt.style.display = (talkable || this.offer) && !blocking && !P.driving ? 'block' : 'none';
-    this.prompt.innerHTML = this.offer?.menu ? `${this.offer.menuName || "VLAD NORTON'S"} — ${this.offer.menu.map((m, i) => `${i + 1} ${m.item} ($${m.price})`).join(' · ')}` : this.offer ? `B — buy ${this.offer.item} ($${this.offer.price})` : talkable ? talkable.userData.prompt || `T — talk${talkable.userData.name ? ' to ' + talkable.userData.name : ''}${talkable.userData.role === 'vendor' ? ' / trade' : ''}` : '';
+    this.prompt.innerHTML = this.offer?.menu ? `${this.offer.menuName || "VLAD NORTON'S"} — ${this.offer.menu.map((m, i) => `${i + 1} ${m.item} ($${m.price})`).join(' · ')}` : this.offer?.shop ? 'B — trade (buy guns, ammo · sell your spares)' : this.offer ? `B — buy ${this.offer.item} ($${this.offer.price})` : talkable ? talkable.userData.prompt || `T — talk${talkable.userData.name ? ' to ' + talkable.userData.name : ''}${talkable.userData.role === 'vendor' ? ' / trade' : ''}` : '';
     const heals = VENDORS.filter(v => v.heal > 0).reduce((a, v) => a + (S.inv[v.item] || 0), 0);
     this.ui.innerHTML = heals ? `<div class="lz">H heal (${heals})</div>` : '';   // health/armor/money live in the GTA HUD (gtahud.js)
   }

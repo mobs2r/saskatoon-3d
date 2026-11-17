@@ -124,7 +124,7 @@ export function buildMarquee({ scene, ground, col, life, missions: MS, player, I
   const POSTERS = [['FLESH & FOOTLIGHTS', 'nightly · no refunds'], ['THE BOUND & THE BEAUTIFUL', 'a cabaret in chains'], ['NO ENCORES', 'starring Zara Asiimov'], ['CLOSING THE BRIDGE', 'a spectacular in one act'], ['MIDNIGHT MATINÉE', 'the dead may not attend']];
 
   // ---------- the theatre interior (pocket) ----------
-  const def = INT.add({ id: 'theatre', name: 'BROADWAY THEATRE', sub: 'ENTER — THE OMERTA', noGuns: true, size: [46, 16], door: { x: out.x, y: out.y }, out: { x: out.x - 1.8, y: out.y, yaw: Math.PI },
+  const def = INT.add({ doorType: 'theatre', id: 'theatre', name: 'BROADWAY THEATRE', sub: 'ENTER — THE OMERTA', noGuns: true, size: [46, 16], door: { x: out.x, y: out.y }, out: { x: out.x - 1.8, y: out.y, yaw: Math.PI },
     build(K) {
       const M = { carpet: K.mat({ map: T.carpet }), damask: K.mat({ map: T.damask }), velvet: K.mat({ map: T.velvet }), boards: K.mat({ map: T.boards }), plaster: K.mat({ map: T.plaster }), conc: K.mat({ map: T.concrete }),
         gold: K.mat(0xa8802a), black: K.mat(0x0e0c0c), red: K.mat(0x8a1020), seat: K.mat(0x6a0e18), wood: K.mat(0x3a2414), steel: K.mat(0x4a4c50), lamp: new THREE.MeshBasicMaterial({ color: 0xfff0c0 }), neon: new THREE.MeshBasicMaterial({ color: 0xff2a60 }), glow: new THREE.MeshBasicMaterial({ color: 0xff3040 }) };

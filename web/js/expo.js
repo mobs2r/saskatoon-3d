@@ -256,7 +256,7 @@ function makeTrailer(T) {
 function buildClubInterior({ INT, DAY, MS, player, T, talkers }) {
   if (!INT) return null;
   const crowd = [], lasers = [], fogs = [], wash = []; let audio = null, an = null, buf = null, beat = 0, t = 0, floorM = null, floorCols = [];
-  const def = INT.add({ id: 'klaus', name: "KLAUS VEEN'S", sub: 'ENTER — THE CLUB (NO GUNS)', noGuns: true, size: [40, 30], door: { x: CLUB_DOOR.x, y: CLUB_DOOR.y }, out: { x: CLUB_DOOR.x + 2.2, y: CLUB_DOOR.y, yaw: 0 },
+  const def = INT.add({ doorType: 'club', id: 'klaus', name: "KLAUS VEEN'S", sub: 'ENTER — THE CLUB (NO GUNS)', noGuns: true, size: [40, 30], door: { x: CLUB_DOOR.x, y: CLUB_DOOR.y }, out: { x: CLUB_DOOR.x + 2.2, y: CLUB_DOOR.y, yaw: 0 },
     build(K, d) {
       const blk = K.mat(0x121216), wall = K.mat({ map: T.steel, tint: 0x24202c }), wood = K.mat({ map: T.board, tint: 0x3a2a22 }), steel = K.mat({ map: T.steel, tint: 0x6a6e72 });
       K.floor(0, 0, 40, 30, 0, blk, 3); K.ceil(0, 0, 40, 30, 9, K.mat(0x08080a), 4);

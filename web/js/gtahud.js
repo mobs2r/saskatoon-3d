@@ -4,6 +4,7 @@
 // Weapon icons: game-icons.net (CC BY 3.0: Lorc, Delapouite, John Colburn, Skoll, Sbed), recoloured white with an outline + drop shadow.
 import { zoneAt, CAMP } from './life.js';
 import { TOM_SITES, tomAt } from './tomhortons.js';
+import { GUNS, wearOf, condJam, isUnique } from './weapons.js';
 
 // ---------- weapons + ammo ----------
 const WT = [
@@ -13,17 +14,33 @@ const WT = [
   [/\bAR\b|ak|assault|carbine/i, 'ar', 'ak47', 30, 120], [/rifle|\.30|hunting/i, 'rifle', 'rifle', 5, 30], [/shotgun|sawed/i, 'shotgun', 'sawed-off-shotgun', 2, 24],
   [/pistol|9mm|glock|\.22/i, 'pistol', 'pistol-gun', 12, 96],
 ];
-export function weaponOf(name) { if (!name) return null; for (const [re, key, icon, clip, res] of WT) if (re.test(name)) return { name, key, icon, clip, res }; return { name, key: 'misc', icon: 'pistol-gun', clip: 12, res: 60 }; }
+// melee held models (playerfx makeGun) by name
+const MELEE_MODEL = [[/sword/i, 'sword'], [/hockey/i, 'hockey'], [/bat\b/i, 'bat'], [/crowbar/i, 'crowbar'], [/machete/i, 'machete'], [/golf/i, 'golf']];
+export function weaponOf(name) { if (!name) return null;
+  const g = GUNS[name]; if (g) return { name, key: g.cal, icon: g.icon, clip: g.clip, res: g.cal === 'frost' ? 15 : g.clip * 3, model: g.model, big: !!g.big, auto: !!g.auto, dmg: g.dmg, spr: g.spr, long: !!g.long, silent: !!g.silent };
+  for (const [re, key, icon, clip, res] of WT) if (re.test(name)) { const m = key === 'melee' ? (MELEE_MODEL.find(([r]) => r.test(name)) || [0, 'hockey'])[1] : key; return { name, key, icon, clip, res, model: m, big: /shotgun|rifle|frost|lmg|ar/.test(key) }; } return { name, key: 'misc', icon: 'pistol-gun', clip: 12, res: 60 }; }
 // the gun you shoot with; with no gun in either slot you fall back on Walt's .22 (bottomless reserve so missions never soft-lock)
 export function weaponInfo(P) {
   const W = weaponOf(P.weapon()) || { name: "Walt's .22", key: '22', icon: 'pistol-gun', clip: 10, res: Infinity };
-  P.ammo ??= {}; const a = P.ammo[W.key] ??= { clip: W.clip || 0, res: W.res ?? 0 }; return { ...W, ammo: a };
+  P.ammo ??= {}; const a = P.ammo[W.key] ??= { clip: W.clip || 0, res: W.res ?? 0 }; if (W.clip && a.clip > W.clip) { if (a.res !== Infinity) a.res += a.clip - W.clip; a.clip = W.clip; } return { ...W, ammo: a };
 }
+// t367u CONDITION (Fallout): every weapon instance has 0-100 %. The two loadout slots keep theirs in P.cond (saved as SV.lc);
+// bag copies live in SV.wpn [{n, c}] (inventory.js). Uniques wear slowly and are repaired for cash at a vendor.
+export function heldSlot(P) { const a = P.loadout[P.activeSlot]; return a && !/skateboard/i.test(a) ? P.activeSlot : (P.activeSlot === 'primary' ? 'secondary' : 'primary'); }
+export function heldCond(P) { const n = P.weapon(); if (!n) return 100; P.cond ??= {}; const s = heldSlot(P); return P.cond[s] ??= 100; }
+export function wearHeld(P, k = 1, pop) { const n = P.weapon(); if (!n) return; P.cond ??= {}; const s = heldSlot(P), c0 = P.cond[s] ?? 100, c = Math.max(0, c0 - wearOf(n) * k);
+  P.cond[s] = c; const SV = window.__MS?.S; if (SV) SV.lc = { ...P.cond };
+  if (c <= 0 && c0 > 0) { (pop || ((t, cl) => window.__MS?.pop(t, cl)))(`${n} BROKE — repair it with a duplicate (Tab)${isUnique(n) ? ' or pay a vendor' : ''}`, '#ff5040'); window.__sfxBreak?.(); }
+  else if (c < 25 && c0 >= 25) (pop || ((t, cl) => window.__MS?.pop(t, cl)))(`${n} is falling apart (${Math.round(c)}%)`, '#ff9040'); }
+window.__heldCond = heldCond; window.__wearHeld = wearHeld;
 // called by missions.fire for ranged shots: returns false when it can't fire (reloading / empty)
 export function useRound(P, pop) {
   const W = weaponInfo(P); if (!W.clip) return true; const a = W.ammo, t = performance.now();
   if (P.reloadUntil > t) return false;
   if (a.clip <= 0) { if (a.res > 0) { const n = Math.min(W.clip, a.res); a.res -= n; a.clip = n; P.reloadUntil = t + 1100 * (window.__CRIP?.reloadK() || 1); pop('Reloading…', '#ffd040'); } else pop('Out of ammo — loot zombies for rounds', '#ff9040'); return false; }
+  const c = heldCond(P); if (P.weapon() && c <= 0) { pop(`${P.weapon()} is broken`, '#ff5040'); window.__sfxClick?.(); return false; }
+  if (P.weapon() && Math.random() < condJam(c)) { P.reloadUntil = t + 900; pop('JAMMED — clearing…', '#ff9040'); window.__sfxClick?.(); window.__JAMS = (window.__JAMS || 0) + 1; return false; }
+  if (P.weapon()) wearHeld(P, 1, pop);
   if (W.key === 'frost') { if (P.boltUntil > t) return false; P.boltUntil = t + 1350 * (window.__CRIP?.reloadK() || 1); setTimeout(() => window.__sfxBolt?.(), 420); }   // slow bolt cycling
   a.clip--; return true;
 }
@@ -194,7 +211,7 @@ export function makeGtaHud({ S, player, life, missions, PH, DAY, ui, camera }) {
     const ia = (weaponOf(act) || { icon: 'skateboard' }).icon, ib = oth ? weaponOf(oth).icon : null;
     if (imgA.dataset.i !== ia) { imgA.src = `icons/${ia}.svg`; imgA.dataset.i = ia; }
     if ((imgB.dataset.i || '') !== (ib || '')) { imgB.dataset.i = ib || ''; imgB.style.display = ib ? 'block' : 'none'; if (ib) imgB.src = `icons/${ib}.svg`; }
-    const actW = weaponOf(act); const INF = '<span style="font-family:Questrial,Arial;font-weight:bold">∞</span>'; $('.ammo').innerHTML = actW && actW.clip ? `${W.ammo.clip}-${W.ammo.res === Infinity ? INF : W.ammo.res}` : (!act || /skate/i.test(act || '') ? (oth ? '' : `${W.ammo.clip}-${INF}`) : '');
+    const actW = weaponOf(act); const INF = '<span style="font-family:Questrial,Arial;font-weight:bold">∞</span>'; $('.ammo').innerHTML = actW && actW.clip ? `${W.ammo.clip}-${W.ammo.res === Infinity ? INF : W.ammo.res}` : (!act || /skate/i.test(act || '') ? (oth ? '' : `${W.ammo.clip}-${INF}`) : '') + (act && !/skate/i.test(act) ? (() => { const c = P.cond?.[P.activeSlot] ?? 100; return c < 100 ? `<div style="position:absolute;left:18px;right:18px;top:-4px;height:4px;background:#200"><i style="display:block;height:100%;width:${c}%;background:${c > 60 ? '#7ad86a' : c > 30 ? '#e8c040' : '#e86030'}"></i></div>` : ''; })() : '');
     $('.bar.hp i').style.width = Math.max(0, life ? life.hp : 100) + '%'; $('.bar.ar i').style.width = Math.max(0, life ? life.armor : 0) + '%'; $('.bar.ar').style.visibility = life && life.armor > 0 ? 'visible' : 'hidden';
     $('.money').textContent = '$' + String(Math.max(0, Math.floor(SV.cash || 0))).padStart(8, '0');
     $('.sub').textContent = DAY && DAY.n > 0.5 ? 'NIGHT — the dead are faster' : '';

@@ -17,7 +17,7 @@ const M = {}; const mat = (c) => M[c] ??= new THREE.MeshBasicMaterial({ color: c
 function part(g, geo, c, x, y, z, rx = 0, ry = 0, rz = 0) { const m = new THREE.Mesh(geo, mat(c)); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); g.add(m); return m; }
 const box = (w, h, d) => new THREE.BoxGeometry(w, h, d), cyl = (r, l, n = 6) => new THREE.CylinderGeometry(r, r, l, n).rotateX(Math.PI / 2);
 // gun models: origin = the firing hand's grip, barrel along +z, top = +y. muzzle z returned in userData.mz; foregrip in userData.fg
-function makeGun(key) {
+export function makeGun(key) {
   const g = new THREE.Group(), BL = 0x1a1a1c, GR = 0x2c2c2e, WD = 0x6a4224, MET = 0x50545a;
   let mz = 0.2, fg = 0.0, long = false;
   if (key === '22' || key === 'pistol') { part(g, box(0.028, 0.032, 0.19), key === '22' ? MET : BL, 0, 0.045, 0.06); part(g, box(0.026, 0.1, 0.036), key === '22' ? WD : GR, 0, -0.01, -0.012, -0.25); if (key === '22') part(g, cyl(0.007, 0.08), MET, 0, 0.05, 0.19); mz = key === '22' ? 0.23 : 0.16; }
@@ -33,12 +33,33 @@ function makeGun(key) {
     part(g, box(0.034, 0.13, 0.05), BL, 0, -0.04, 0.12, 0.35); part(g, box(0.034, 0.09, 0.3), 0x8a4a22, 0, 0.01, -0.22, 0.12); mz = 0.51; fg = 0.26; }
   else if (key === 'lmg') { long = true; part(g, box(0.07, 0.1, 0.42), GR, 0, 0.05, 0.1); part(g, cyl(0.016, 0.5), BL, 0, 0.06, 0.55); part(g, box(0.08, 0.11, 0.1), 0x3a4a2a, -0.06, -0.02, 0.06);
     part(g, box(0.04, 0.09, 0.28), BL, 0, 0.02, -0.25); for (const s of [-1, 1]) part(g, cyl(0.005, 0.24), MET, s * 0.04, -0.03, 0.62, 1.2, 0, s * 0.3); mz = 0.8; fg = 0.32; }
+  // ---- t368u arsenal (all pre-2007 designs) ----
+  else if (key === 'deagle') { part(g, box(0.034, 0.042, 0.25), 0x8a8e94, 0, 0.05, 0.08); part(g, box(0.03, 0.11, 0.042), BL, 0, -0.012, -0.015, -0.22); part(g, box(0.006, 0.01, 0.2), MET, 0, 0.074, 0.08); mz = 0.21; }
+  else if (key === 'rifle22') { long = true; part(g, cyl(0.009, 0.42), BL, 0, 0.055, 0.3); part(g, box(0.034, 0.045, 0.5), WD, 0, 0.03, 0.14); part(g, box(0.03, 0.09, 0.28), WD, 0, -0.005, -0.22, 0.2); part(g, box(0.03, 0.04, 0.14), BL, 0, 0.06, 0.04); part(g, box(0.022, 0.03, 0.03), BL, 0, 0.0, 0.05); mz = 0.51; fg = 0.25; }
+  else if (key === 'enfield') { long = true; part(g, cyl(0.009, 0.72), BL, 0, 0.065, 0.4); part(g, box(0.04, 0.05, 0.74), 0x5a3a1e, 0, 0.04, 0.2); part(g, box(0.036, 0.1, 0.32), 0x5a3a1e, 0, -0.005, -0.25, 0.2); part(g, box(0.03, 0.06, 0.07), BL, 0, -0.01, 0.06);
+    part(g, cyl(0.006, 0.06), MET, 0.04, 0.07, -0.02, 0, 1.2); part(g, box(0.02, 0.02, 0.05), BL, 0, 0.09, 0.0); mz = 0.76; fg = 0.32; }
+  else if (key === 'coach' || key === 'sawnoff') { long = key === 'coach'; const L = key === 'coach' ? 0.66 : 0.3, Z = L / 2 + 0.04; for (const sx of [-0.012, 0.012]) part(g, cyl(0.011, L), BL, sx, 0.06, Z); part(g, box(0.05, 0.04, L * 0.6), WD, 0, 0.035, Z * 0.7); part(g, box(0.05, 0.06, 0.1), MET, 0, 0.05, 0.0);
+    if (key === 'coach') part(g, box(0.036, 0.09, 0.34), WD, 0, 0.0, -0.22, 0.18); else part(g, box(0.034, 0.1, 0.05), WD, 0, -0.03, -0.04, -0.4); for (const sx of [-0.014, 0.014]) part(g, box(0.006, 0.02, 0.02), MET, sx, 0.08, -0.03); mz = L + 0.06; fg = long ? 0.3 : 0.14; }
+  else if (key === 'mp5') { part(g, box(0.042, 0.06, 0.3), BL, 0, 0.05, 0.08); part(g, cyl(0.022, 0.12, 8), BL, 0, 0.045, 0.27); part(g, cyl(0.008, 0.06), BL, 0, 0.05, 0.35); part(g, box(0.026, 0.15, 0.03), BL, 0, -0.04, 0.12, 0.35); part(g, box(0.03, 0.08, 0.035), BL, 0, -0.02, -0.01, -0.25);
+    part(g, box(0.03, 0.05, 0.2), BL, 0, 0.04, -0.16); mz = 0.38; fg = 0.25; }
+  else if (key === 'mini14') { long = true; part(g, cyl(0.009, 0.4), BL, 0, 0.06, 0.38); part(g, box(0.04, 0.05, 0.56), 0x7a5230, 0, 0.035, 0.12); part(g, box(0.034, 0.1, 0.3), 0x7a5230, 0, -0.005, -0.25, 0.2); part(g, box(0.026, 0.08, 0.04), BL, 0, -0.02, 0.1, 0.1); part(g, box(0.034, 0.03, 0.18), MET, 0, 0.07, 0.04); mz = 0.58; fg = 0.27; }
+  else if (key === 'ak') { long = true; part(g, box(0.044, 0.065, 0.3), BL, 0, 0.05, 0.05); part(g, cyl(0.009, 0.3), BL, 0, 0.055, 0.36); part(g, cyl(0.008, 0.2), BL, 0, 0.08, 0.27); part(g, box(0.05, 0.05, 0.17), 0x8a3a18, 0, 0.04, 0.26);
+    part(g, box(0.03, 0.15, 0.045), 0x30302c, 0, -0.06, 0.13, 0.5); part(g, box(0.03, 0.08, 0.035), 0x8a3a18, 0, -0.02, -0.03, -0.25); part(g, box(0.034, 0.08, 0.3), 0x8a3a18, 0, 0.01, -0.22, 0.12); mz = 0.52; fg = 0.27; }
+  else if (key === 'sks') { long = true; part(g, cyl(0.009, 0.56), BL, 0, 0.062, 0.36); part(g, box(0.04, 0.05, 0.62), 0x7a4a24, 0, 0.035, 0.16); part(g, box(0.034, 0.1, 0.3), 0x7a4a24, 0, -0.005, -0.25, 0.2); part(g, box(0.03, 0.05, 0.08), BL, 0, -0.005, 0.06);
+    part(g, box(0.008, 0.012, 0.3), MET, 0, 0.035, 0.5); mz = 0.65; fg = 0.3; }
+  else if (key === 'bow') { long = true; const lim = (s) => part(g, box(0.03, 0.42, 0.04), 0x2a3a2a, 0, s * 0.27, 0.12, s * -0.25); lim(1); lim(-1); part(g, box(0.035, 0.18, 0.04), 0x3a3a3a, 0, 0, 0.06);
+    for (const s2 of [1, -1]) part(g, cyl(0.035, 0.015, 10).rotateY(Math.PI / 2), 0x1a1a1a, 0, s2 * 0.47, 0.22); part(g, box(0.003, 0.95, 0.003), 0xd8d8c8, 0, 0, 0.27); part(g, cyl(0.004, 0.7), 0x9a5a2a, 0, 0.0, 0.2); mz = 0.5; }
+  else if (key === 'hockey') { part(g, cyl(0.014, 1.35), 0xc8a26a, 0, 0, 0.55); part(g, box(0.02, 0.09, 0.3), 0x1a1a1a, 0, -0.03, 1.27, 0, 0, 0); mz = 1.3; long = true; }
+  else if (key === 'bat') { part(g, new THREE.CylinderGeometry(0.035, 0.014, 0.82, 8).rotateX(Math.PI / 2), 0xc89a5a, 0, 0, 0.36); mz = 0.8; long = true; }
+  else if (key === 'crowbar') { part(g, cyl(0.011, 0.72), 0x2a2a30, 0, 0, 0.3); part(g, box(0.02, 0.1, 0.03), 0x2a2a30, 0, 0.04, 0.68, 0.6); part(g, box(0.02, 0.03, 0.06), 0xa02020, 0, 0, -0.05); mz = 0.7; long = true; }
+  else if (key === 'machete') { part(g, cyl(0.016, 0.13), 0x1a1a1a, 0, 0, 0.0); part(g, box(0.006, 0.055, 0.46), 0xb8bcc0, 0, 0.01, 0.3); mz = 0.55; long = true; }
+  else if (key === 'golf') { part(g, cyl(0.008, 1.0), 0x9a9aa2, 0, 0, 0.45); part(g, box(0.04, 0.06, 0.1), 0x2a2a2a, 0, -0.03, 0.96); mz = 1.0; long = true; }
   else if (key === 'sword') { const sw = swordMesh(); sw.rotation.x = -Math.PI / 2; sw.position.z = 1.0; g.add(sw); mz = 1.0; long = true; }
   else if (key === 'melee') { part(g, cyl(0.014, 1.35), 0xc8a26a, 0, 0, 0.55); part(g, box(0.02, 0.09, 0.3), 0x1a1a1a, 0, -0.03, 1.27, 0, 0, 0); mz = 1.3; long = true; }
   else { part(g, box(0.03, 0.035, 0.18), BL, 0, 0.045, 0.06); part(g, box(0.026, 0.1, 0.036), GR, 0, -0.01, -0.012, -0.25); mz = 0.16; }
   const fs = long ? 0.34 : 0.22, fl = new THREE.Mesh(new THREE.PlaneGeometry(fs, fs), new THREE.MeshBasicMaterial({ map: flashTex(), color: 0xffe0a0, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));   // M6b: star-burst texture (was a flat square)
   const fl2 = fl.clone(); fl2.rotation.y = Math.PI / 2; fl.add(fl2); fl.position.set(0, 0.06, mz + 0.08); fl.visible = false; g.add(fl);
-  g.userData = { mz, fg, long, fl, key: key === 'sword' ? 'melee' : key, v: key }; g.traverse(o => { o.frustumCulled = false; }); return g;
+  const MEL = /^(sword|melee|hockey|bat|crowbar|machete|golf)$/.test(key); g.userData = { mz, fg, long, fl, key: MEL ? 'melee' : key, v: key, silent: key === 'bow' }; g.traverse(o => { o.frustumCulled = false; }); return g;
 }
 
 // muzzle flash: hot core + 5 ragged spikes, soft falloff (one shared canvas texture)
@@ -47,7 +68,7 @@ let _flT = null; function flashTex() { if (_flT) return _flT; const c = document
   g.fillStyle = rg; g.beginPath(); for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2 - Math.PI / 2, R = i % 2 ? 16 : 52 + (i * 37 % 11); g.lineTo(64 + Math.cos(a) * R, 64 + Math.sin(a) * R); } g.closePath(); g.fill();
   const rc = g.createRadialGradient(64, 64, 0, 64, 64, 18); rc.addColorStop(0, 'rgba(255,255,255,1)'); rc.addColorStop(1, 'rgba(255,230,160,0)'); g.fillStyle = rc; g.fillRect(40, 40, 48, 48);
   _flT = new THREE.CanvasTexture(c); _flT.colorSpace = THREE.SRGBColorSpace; return _flT; }
-const U0long = (k) => /shotgun|rifle|frost|ar|lmg/.test(k);   // long guns stay visible (slung low) on the board
+const U0long = (k) => /shotgun|rifle|frost|^ar$|lmg|enfield|coach|mini14|^ak$|sks|bow|rifle22/.test(k);   // long guns stay visible (slung low) on the board
 export function buildPlayerFx({ player: P, input, scene, cam, camState }) {
   const B = {}; P.model.traverse(o => { if (o.isBone) B[o.name] = o; });
   if (!B.upperarm_r || !B.thigh_l) return null;
@@ -65,7 +86,7 @@ export function buildPlayerFx({ player: P, input, scene, cam, camState }) {
     bone.getWorldQuaternion(_bw); _bw.premultiply(_q); bone.parent.getWorldQuaternion(_pq); bone.quaternion.copy(_pq.invert().multiply(_bw)); bone.updateMatrixWorld(true); }
   const K = { sk: 0, air: 0, grind: 0, man: 0, aim: 0, down: 0, push: 0 }, ease = (k, v, r, dt) => { K[k] += (v - K[k]) * Math.min(1, dt * r); return K[k]; };
   let shotT = -9, recoil = 0, swingT = -9;
-  addEventListener('exhibit-shot', (e) => { shotT = performance.now() / 1000; recoil = 1; if (e.detail?.melee || cur?.userData.key === 'melee') swingT = shotT; if (cur) { cur.userData.fl.visible = cur.userData.key !== 'melee'; cur.userData.fl.rotation.z = Math.random() * 3; setTimeout(() => { if (cur) cur.userData.fl.visible = false; }, 55); } });
+  addEventListener('exhibit-shot', (e) => { shotT = performance.now() / 1000; recoil = 1; if (e.detail?.melee || cur?.userData.key === 'melee') swingT = shotT; if (cur) { cur.userData.fl.visible = cur.userData.key !== 'melee' && !cur.userData.silent; cur.userData.fl.rotation.z = Math.random() * 3; setTimeout(() => { if (cur) cur.userData.fl.visible = false; }, 55); } });
   const camDir = new THREE.Vector3(), aimDir = new THREE.Vector3(), grip = new THREE.Vector3();
 
   P.poseFx = function (dt) {
@@ -105,10 +126,10 @@ export function buildPlayerFx({ player: P, input, scene, cam, camState }) {
     // ---------------- final stand: sat down ----------------
     if (kDown > 0.01) { P.obj.position.y -= 0.74 * kDown; swing(B.spine_01, up, fwd.clone().negate(), 0.28 * kDown); swing(B.thigh_l, down, fwd, 1.45 * kDown); swing(B.thigh_r, down, fwd, 1.35 * kDown); swing(B.calf_l, down, fwd, -0.15 * kDown); swing(B.calf_r, down, fwd, -0.35 * kDown); swing(B.upperarm_l, down, fwd.clone().negate(), 0.6 * kDown); }
     // ---------------- guns ----------------
-    const name = P.weapon(), wi = name ? weaponOf(name) : null; let key = wi ? wi.key : null; if (key === 'board') key = null;
+    const name = P.weapon(), wi = name ? weaponOf(name) : null; let key = wi ? (wi.model || wi.key) : null; if (key === 'board') key = null;
     const aiming = !driving && (input?.rmb || now - shotT < 0.9 || P.downed) && P.sub !== 'parkour' && P.sub !== 'hang' && P.sub !== 'bail';
     if (!key && aiming && now - shotT < 0.9) key = '22';   // the bottomless fallback .22
-    const want0 = key && !driving && P.obj.visible !== false && (!skate || aiming || U0long(key)) ? key : null, want = want0 === 'melee' && /sword/i.test(name || '') ? 'sword' : want0;
+    const want0 = key && !driving && P.obj.visible !== false && (!skate || aiming || U0long(key)) ? key : null, want = want0 === 'melee' ? 'hockey' : want0;
     if ((cur?.userData.v || null) !== want) { if (cur) cur.visible = false; cur = want ? (guns[want] ||= (() => { const g = makeGun(want); scene.add(g); return g; })()) : null; if (cur) cur.visible = true; }
     if (!cur) return;
     let gripOn = false; const U = cur.userData, melee = U.key === 'melee', ka = ease('aim', aiming && !melee ? 1 : 0, 14, dt); recoil = Math.max(0, recoil - dt * 7);

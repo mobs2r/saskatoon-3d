@@ -23,7 +23,7 @@ export function initShooter({ input, player }) {
   let AC = null; const ac = () => (AC ||= new (window.AudioContext || window.webkitAudioContext)());
   function blip(f0, f1, dur, vol, type = 'square') { try { const a = ac(), o = a.createOscillator(), g = a.createGain(); o.type = type; o.frequency.setValueAtTime(f0, a.currentTime); o.frequency.exponentialRampToValueAtTime(f1, a.currentTime + dur); g.gain.setValueAtTime(vol, a.currentTime); g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + dur); o.connect(g).connect(bus(a, 'sfx')); o.start(); o.stop(a.currentTime + dur + 0.02); } catch (e) {} }
   addEventListener('keydown', e => { if (e.repeat) return; if (e.code === 'KeyZ' && !player.driving) { st.side = -st.side; OP().shoulder = st.side; st._z = 0; try { localStorage.setItem('exhibit.opts', JSON.stringify(OP())); } catch (er) {} } });
-  addEventListener('exhibit-shot', (e) => { if (e.detail?.melee) return; const W = window.__weaponInfo?.(player)?.key || ''; const big = /shotgun|rifle|frost|lmg|ar/i.test(W);
+  addEventListener('exhibit-shot', (e) => { if (e.detail?.melee) return; const WI = window.__weaponInfo?.(player) || {}, W = WI.key || ''; const big = WI.big ?? /shotgun|rifle|frost|lmg|ar/i.test(W);
     st.spread = Math.min(1.8, st.spread + (big ? 0.7 : 0.38)); st.kickP += big ? 0.05 : 0.026; st.kickY += (Math.random() - 0.5) * (big ? 0.03 : 0.014); });
   const SH = {
     st,
