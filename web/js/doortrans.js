@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { bus } from './mix.js';
 
 const DUR = 2.6, SWAP = 2.25;
-export const DOOR_TYPES = ['glass', 'wood', 'steel', 'theatre', 'club'];
+export const DOOR_TYPES = ['glass', 'wood', 'steel', 'theatre', 'club', 'french'];
 export function buildDoorTrans() {
   const scene = new THREE.Scene(); scene.background = new THREE.Color(0x000000);
   const cam = new THREE.PerspectiveCamera(52, 16 / 9, 0.05, 400);
@@ -28,9 +28,9 @@ export function buildDoorTrans() {
   const doorRig = new THREE.Group(); scene.add(doorRig); let hinge = null, glow = null;
   function buildDoor(type) {
     while (doorRig.children.length) doorRig.remove(doorRig.children[0]);
-    const W = type === 'glass' ? 1.0 : 0.92, H = type === 'glass' ? 2.15 : 2.05, frameC = { glass: 0x3a3226, wood: 0xe8e2d0, steel: 0x5a5e60, theatre: 0x6a1a1a, club: 0x1a1a1e }[type] || 0x666666;
+    const W = type === 'glass' ? 1.0 : 0.92, H = type === 'glass' ? 2.15 : 2.05, frameC = { glass: 0x3a3226, wood: 0xe8e2d0, steel: 0x5a5e60, theatre: 0x6a1a1a, club: 0x1a1a1e, french: 0xece6d6 }[type] || 0x666666;
     // frame + wall chunk
-    const wallC = { glass: 0x5a5448, wood: 0x46505a, steel: 0x50463c, theatre: 0x7a6646, club: 0x222228 }[type] || 0x777777;
+    const wallC = { glass: 0x5a5448, wood: 0x46505a, steel: 0x50463c, theatre: 0x7a6646, club: 0x222228, french: 0x8a7e66 }[type] || 0x777777;
     for (const sx of [-1, 1]) { const w = B(0.55, H + 0.55, 0.3, wallC); w.position.set(sx * (W / 2 + 0.12 + 0.275), (H + 0.55) / 2, -0.05); doorRig.add(w); }   // a small wall chunk: the door floats in the night
     { const w = B(W + 1.34, 0.35, 0.3, wallC); w.position.set(0, H + 0.12 + 0.175 + 0.1, -0.05); doorRig.add(w); }
     for (const sx of [-1, 1]) { const f = B(0.12, H + 0.12, 0.34, frameC); f.position.set(sx * (W / 2 + 0.06), (H + 0.12) / 2, 0); doorRig.add(f); }
@@ -42,6 +42,9 @@ export function buildDoorTrans() {
     const add = (m, x, y, z = 0) => { m.position.set(x, y, z); leaf.add(m); return m; };
     if (type === 'glass') { add(B(W, 0.14, 0.05, 0x3a3226), 0, 0.07); add(B(W, 0.1, 0.05, 0x3a3226), 0, H - 0.05); add(B(0.08, H, 0.05, 0x3a3226), -W / 2 + 0.04, H / 2); add(B(0.08, H, 0.05, 0x3a3226), W / 2 - 0.04, H / 2);
       add(B(W - 0.16, H - 0.24, 0.015, 0x9ac0d0, { op: 0.32 }), 0, H / 2); add(B(W - 0.24, 0.05, 0.06, 0xb8b8b0), 0, 1.0, 0.06); add(B(0.3, 0.07, 0.003, 0xe8e8e8), 0.2, 1.25, 0.03); }
+    else if (type === 'french') { const c = 0xf0ebe0; add(B(W, 0.32, 0.05, c), 0, 0.16); add(B(W, 0.1, 0.05, c), 0, H - 0.05); add(B(0.1, H, 0.05, c), -W / 2 + 0.05, H / 2); add(B(0.1, H, 0.05, c), W / 2 - 0.05, H / 2);   // white wood French (garden) door: 10-lite glass, brass lever
+      add(B(W - 0.2, H - 0.42, 0.012, 0xa8c4cc, { op: 0.35 }), 0, 0.32 + (H - 0.42) / 2); for (let k = 1; k < 5; k++) add(B(W - 0.2, 0.035, 0.04, c), 0, 0.32 + k * (H - 0.42) / 5); add(B(0.035, H - 0.42, 0.04, c), 0, 0.32 + (H - 0.42) / 2);
+      add(B(0.14, 0.03, 0.05, 0xc8a040), W / 2 - 0.16, 1.0, 0.06); }
     else if (type === 'wood' || type === 'theatre') { const c = type === 'theatre' ? 0x7a2a1e : 0x8a5a34; add(B(W, H, 0.05, c), 0, H / 2); for (const [py, ph] of [[0.35, 0.5], [1.0, 0.6], [1.68, 0.5]]) for (const px of [-0.22, 0.22]) add(B(0.32, ph, 0.02, type === 'theatre' ? 0x6a2016 : 0x7a4e2c), px * W / 0.92, py + ph / 2 - 0.1, 0.035);
       add(new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), new THREE.MeshBasicMaterial({ color: 0xc8a040 })), W / 2 - 0.1, 1.0, 0.06); if (type === 'wood') add(B(W * 0.7, 0.18, 0.02, 0xd8e0c8, { op: 0.5 }), 0, H - 0.2, 0.03); }
     else if (type === 'steel' || type === 'club') { const c = type === 'club' ? 0x16161a : 0x6a6e70; add(B(W, H, 0.05, c), 0, H / 2); add(B(W - 0.1, 0.25, 0.01, 0x8a8a8a), 0, 0.15, 0.03); add(B(W - 0.2, 0.05, 0.07, 0xc8c8c0), 0, 1.0, 0.06);

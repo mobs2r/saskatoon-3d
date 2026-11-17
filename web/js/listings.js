@@ -143,7 +143,7 @@ export function buildListings({ INT, PH, player }) {
         B(11.4, 4.0, 0.9, 0.9, 0.8, M.box, { c: 'solid', top: true }); B(10.2, 4.0, 0.7, 0.7, 0.6, M.box, { c: 'solid', top: true });
         LOOT(K, 'cabinet', 9.6, 7.5, BZ, 'Storage shelves'); LOOT(K, 'locker', 11.4, 4.0, BZ, 'Old trunk', 'lanewatch');
         for (const [u, v] of [[2, 2], [6, 2], [10, 5.5], [2, 6.2]]) f.lamp(u, v, BZ + 2.6, 0.35);
-        return { spawn: [0.9, 2.0, 0], exits: [{ u: 0.5, v: 2.0, label: 'FRONT DOOR', sub: 'TO VICTORIA AVE' }, { u: 11.7, v: 5.5, label: 'GARDEN DOORS', sub: 'TO THE DECK', doorType: 'glass', to: { x: -120.9, y: -165.2, yaw: 0 } }] };
+        return { spawn: [0.9, 2.0, 0], exits: [{ u: 0.5, v: 2.0, label: 'FRONT DOOR', sub: 'TO VICTORIA AVE' }, { u: 11.7, v: 5.5, label: 'GARDEN DOORS', sub: 'TO THE DECK', doorType: 'french', to: { x: -120.9, y: -165.2, yaw: 0 } }] };
       } });
   } catch (e) { console.warn('victoria1202', e); }
 

@@ -66,7 +66,7 @@ export class Interiors {
     const cx = (def.size?.[0] || 20) / 2, cy = (def.size?.[1] || 20) / 2;
     for (const e of def.exits || []) { e.m.visible = false; const ang = Math.atan2(cy - e.v, cx - e.u);
       // a door leaf + frame standing just behind the exit spot (facing into the room)
-      const dg = new THREE.Group(), dm = new THREE.MeshBasicMaterial({ color: { glass: 0x3a3226, wood: 0x8a5a34, steel: 0x6a6e70, theatre: 0x7a2a1e, club: 0x16161a }[e.doorType || type] || 0x6a5a4a }), fr = new THREE.MeshBasicMaterial({ color: 0xd8d0b8 });
+      const dg = new THREE.Group(), dm = new THREE.MeshBasicMaterial({ color: { glass: 0x3a3226, wood: 0x8a5a34, steel: 0x6a6e70, theatre: 0x7a2a1e, club: 0x16161a, french: 0xf0ebe0 }[e.doorType || type] || 0x6a5a4a }), fr = new THREE.MeshBasicMaterial({ color: 0xd8d0b8 });
       const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.06, 2.05, 0.92), dm); leaf.position.y = 1.025; dg.add(leaf); for (const sz of [-0.5, 0.5]) { const f = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.15, 0.08), fr); f.position.set(0, 1.075, sz); dg.add(f); } { const f = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 1.08), fr); f.position.y = 2.13; dg.add(f); }
       const kn = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), new THREE.MeshBasicMaterial({ color: 0xc8a040 })); kn.position.set(0.05, 1.0, 0.35); dg.add(kn);
       dg.position.copy(V(e.wx - Math.cos(ang) * 0.55, e.wy - Math.sin(ang) * 0.55, e.wz)); dg.rotation.y = ang; g.add(dg);
