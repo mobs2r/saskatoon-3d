@@ -107,6 +107,24 @@ export function makeGtaHud({ S, player, life, missions, PH, DAY, ui, camera }) {
   g.font = 'bold 22px Questrial,sans-serif'; g.textAlign = 'center'; g.fillStyle = 'rgba(255,255,255,0.75)'; g.strokeStyle = '#000'; g.lineWidth = 3;
   for (const [n, polys] of Object.entries(S.hoods || {})) { const P = polys[0]; let cx = 0, cy = 0; P.forEach(p => { cx += p[0]; cy += p[1]; }); cx /= P.length; cy /= P.length; g.strokeText(n.toUpperCase(), mx(cx), my(cy)); g.fillText(n.toUpperCase(), mx(cx), my(cy)); }
 
+  // ---------- M7: east-side layer (the old map only covers S.meta.region, so the east was a blank grey disc) ----------
+  // 4 m/px canvas over the east LiDAR grid: land, the sea beyond the coast line, drive roads, the island loop railway.
+  // The old play area is punched out (destination-out) so the detailed old map shows through there.
+  let EM = null, EMB = null, EMt = 0; const EMPP = 4;
+  function buildEastMap() { const E = window.__EASTDATA; if (!E || !E.grid || !E.CO) return null; const G = E.grid, X0 = G.x0, Y0 = G.y0, X1 = G.x0 + (G.w - 1) * G.step, Y1 = G.y0 + (G.h - 1) * G.step;
+    const c = document.createElement('canvas'); c.width = Math.ceil((X1 - X0) / EMPP); c.height = Math.ceil((Y1 - Y0) / EMPP); const e = c.getContext('2d'), ex = (x) => (x - X0) / EMPP, ey = (y) => (Y1 - y) / EMPP;
+    const pth = (pts, close) => { e.beginPath(); pts.forEach((p, i) => i ? e.lineTo(ex(p[0]), ey(p[1])) : e.moveTo(ex(p[0]), ey(p[1]))); if (close) e.closePath(); };
+    e.fillStyle = '#7d8a72'; e.fillRect(0, 0, c.width, c.height);
+    const P = E.CO.P, n = P.length; e.fillStyle = '#2c4a66'; pth(P.concat([[P[n - 1][0] + 9000, P[n - 1][1]], [P[n - 1][0] + 9000, Y0 - 9000], [P[0][0], Y0 - 9000]]), true); e.fill();   // sea: right of the coast (land on the left)
+    e.fillStyle = '#2c4a66'; e.fillRect(0, ey(-2075), c.width, c.height);   // the south sea below the island
+    e.lineCap = e.lineJoin = 'round'; const rc = { motorway: '#e8c860', trunk: '#e8c860', primary: '#f0e0a0', secondary: '#f0e8c0' };
+    for (const r of E.roads || []) { if (/rail|foot|path|cycle|steps/.test(r.k || '')) continue; e.strokeStyle = '#2a2a2a'; e.lineWidth = Math.max(1.5, (r.w || 7) / EMPP + 1.2); pth(r.pts); e.stroke(); }
+    for (const r of E.roads || []) { if (/rail|foot|path|cycle|steps/.test(r.k || '')) continue; e.strokeStyle = rc[r.k] || '#e8e6e0'; e.lineWidth = Math.max(1, (r.w || 7) / EMPP); pth(r.pts); e.stroke(); }
+    const RP = window.__RAIL?.path; if (RP) { const pts = []; for (let i = 0; i < RP.N; i += 4) pts.push([RP.X[i], RP.Y[i]]); pts.push([RP.X[0], RP.Y[0]]); e.strokeStyle = '#3a2a1e'; e.lineWidth = 4; pth(pts); e.stroke(); e.setLineDash([3, 3]); e.strokeStyle = '#d8d0c0'; e.lineWidth = 1.6; pth(pts); e.stroke(); e.setLineDash([]); }
+    const pw = S.play?.walls?.[0]; if (pw) { e.globalCompositeOperation = 'destination-out'; pth(pw, true); e.fill(); e.globalCompositeOperation = 'source-over'; }
+    EMB = { X0, Y1 }; return c; }
+  const drawEast = (ctx2) => { if (!EM && performance.now() - EMt > 3000) { EMt = performance.now(); try { EM = buildEastMap(); } catch (er) { console.warn('east map', er); EM = 0; } } if (EM) ctx2.drawImage(EM, mx(EMB.X0), my(EMB.Y1), EM.width * EMPP / MPP, EM.height * EMPP / MPP); };
+
   // ---------- points of interest ----------
   const pois = () => {
     const L = [];
@@ -130,7 +148,7 @@ export function makeGtaHud({ S, player, life, missions, PH, DAY, ui, camera }) {
     if ((window.__COMPASS_SCRAMBLE || 0) > performance.now()) camYaw += Math.sin(performance.now() * 0.011) * 2.4 + (Math.random() - 0.5) * 0.6;   // Rose anomaly: radar spins
     const P = player.p, R = 75, sc = 1 / MPP * 0.75; rg.save(); rg.clearRect(0, 0, 150, 150); rg.beginPath(); rg.arc(R, R, R, 0, 7); rg.clip();
     rg.fillStyle = '#2a2e30'; rg.fillRect(0, 0, 150, 150);
-    rg.translate(R, R); rg.rotate(camYaw - Math.PI / 2); rg.scale(sc, sc); rg.drawImage(map, -mx(P.x), -my(P.y)); rg.restore();
+    rg.translate(R, R); rg.rotate(camYaw - Math.PI / 2); rg.scale(sc, sc); rg.translate(-mx(P.x), -my(P.y)); rg.drawImage(map, 0, 0); drawEast(rg); rg.restore();
     const toR = (x, y) => { const dx = (x - P.x) / MPP * 0.75, dy = -(y - P.y) / MPP * 0.75, a = camYaw - Math.PI / 2, c = Math.cos(a), s = Math.sin(a); return [R + dx * c - dy * s, R + dx * s + dy * c]; };
     const edge = (q) => { const dx = q[0] - R, dy = q[1] - R, d = Math.hypot(dx, dy); return d > R - 10 ? [R + dx / d * (R - 10), R + dy / d * (R - 10)] : q; };
     for (const p of pois()) { const q = toR(p.x, p.y), dd = Math.hypot(q[0] - R, q[1] - R); if (dd < R - 6 || p.t === 'M' || p.t === '?' || p.t === 'T' || p.t === 'X' || p.t === '•') { const e = edge(q); blip(rg, e[0], e[1], p.c, p.t, 6); } }
@@ -152,7 +170,7 @@ export function makeGtaHud({ S, player, life, missions, PH, DAY, ui, camera }) {
   const toW = (sx, sy) => { const px = (sx - mc.width / 2) / view.z + view.cx, py = (sy - mc.height / 2) / view.z + view.cy; return [px * MPP + rx0, ry1 - py * MPP]; };
   function drawMap() {
     mc.width = innerWidth; mc.height = innerHeight; mg.imageSmoothingEnabled = view.z < 2; mg.fillStyle = '#0b0f14'; mg.fillRect(0, 0, mc.width, mc.height);
-    mg.save(); mg.translate(mc.width / 2, mc.height / 2); mg.scale(view.z, view.z); mg.translate(-view.cx, -view.cy); mg.drawImage(map, 0, 0); mg.restore();
+    mg.save(); mg.translate(mc.width / 2, mc.height / 2); mg.scale(view.z, view.z); mg.translate(-view.cx, -view.cy); mg.drawImage(map, 0, 0); drawEast(mg); mg.restore();
     for (const p of pois()) { const [sx, sy] = toS(p.x, p.y); blip(mg, sx, sy, p.c, p.t, 10); }
     if (api.waypoint) { const [sx, sy] = toS(api.waypoint.x, api.waypoint.y); mg.fillStyle = '#ff40c0'; mg.strokeStyle = '#000'; mg.lineWidth = 2; mg.beginPath(); mg.moveTo(sx, sy - 12); mg.lineTo(sx + 10, sy); mg.lineTo(sx, sy + 12); mg.lineTo(sx - 10, sy); mg.closePath(); mg.fill(); mg.stroke(); }
     const [px, py] = toS(player.p.x, player.p.y); arrow(mg, px, py, -player.yaw, 13);

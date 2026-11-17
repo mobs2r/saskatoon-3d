@@ -1,5 +1,6 @@
 // Single-player campaign framework: local reputation, mission markers, briefing (babble dialogue), objectives, fail/complete screens,
 // per-mission local leaderboards (shape matches a future online board: {missionId, score, time, date, name}).
+import { SFX } from './sfx.js';
 import * as THREE from 'three';
 import { npcReady, makeRigged } from './npc.js';
 import { useRound } from './gtahud.js';
@@ -125,13 +126,16 @@ export class Missions {
     if (d.time != null) window.__DAY?.set(d.time);   // missions can pin a time of day
     this._lastD = d; this.active = { d, step: -1, score: 0, t0: this.t, bites: 0, lames: 0, tshots: 0, armed: false, objT: 0, skate0: this.player.score };
     this.markers.forEach(m => m.visible = false);
-    this.dlg.play(d.briefing, () => this.nextObjective());
+    const fc = FACTIONS[d.faction]?.color || '#f0c020'; this.ui.style.setProperty('--fc', fc);
+    this.dlg.play(d.briefing, () => { this.titleCard(d, fc); this.nextObjective(); });
   }
+  // M7 polish: GTA-style title card when the job actually starts (after the briefing) + a sting
+  titleCard(d, fc) { const c = document.createElement('div'); c.className = 'mcard'; c.innerHTML = `<div class="f" style="color:${fc}">${(FACTIONS[d.faction]?.name || (d.type === 'stranger' ? 'Strangers & Freaks' : '')).toUpperCase()}</div><div class="t">${d.title.includes(' — ') ? d.title.split(' — ').slice(1).join(' — ') : d.title}</div><div class="l" style="background:${fc}"></div>`; document.body.appendChild(c); setTimeout(() => c.remove(), 4200); try { SFX.start(); } catch (e) {} }
   nextObjective() {
     const A = this.active; A.step++; A.objT = 0; this.clearObjectiveObjects();
     if (this.mprompt) this.mprompt.style.display = 'none';
     const o = A.d.objectives[A.step]; if (!o) { A.armed = false; return this.dlg.play(A.d.debrief || [], () => this.complete()); }
-    o.setup?.(this, A); this.pop(o.title);
+    o.setup?.(this, A); this.pop(o.title); if (A.step > 0) try { SFX.obj(); } catch (e) {}
     if (o.lines) this.dlg.play(o.lines);
   }
   clearObjectiveObjects() { for (const c of this.cps || []) this.scene.remove(c); this.cps = []; }
@@ -198,11 +202,16 @@ export class Missions {
   flash() { this.cross.classList.add('fire'); setTimeout(() => this.cross.classList.remove('fire'), 80); }
   pop(t, c = '#ffd040') { const e = document.createElement('div'); e.className = 'mpop'; e.style.color = c; e.textContent = t; document.body.appendChild(e); setTimeout(() => e.remove(), 2200); }
   fail(why) {
-    const A = this.active; if (!A) return; this.active = null; this.cleanup();
-    this.showScreen(`<h1 style="color:#ff5040">MISSION FAILED</h1><h2>${A.d.title}</h2><p>${why}</p><p>Score ${A.score} · Lameshots ${A.lames}</p><p class="k">Talk to them again (look for the !) to retry · SPACE to close</p>`);
+    const A = this.active; if (!A) return; this.active = null; this.cleanup(); try { SFX.fail(); } catch (e) {}
+    this.showScreen(`<h1 style="color:#ff5040">MISSION FAILED</h1><h2>${A.d.title}</h2><p>${why}</p><p>Score ${A.score} · Lameshots ${A.lames}</p><p class="k">R — retry now · SPACE to close · or talk to them again (look for the !)</p>`);
+    // M7: one-key retry — back to the giver and straight into the job (briefing skipped)
+    const d = A.d, k = (e) => { if (this.screen.style.display !== 'block') { removeEventListener('keydown', k, true); return; } if (e.code !== 'KeyR') return; e.preventDefault(); e.stopImmediatePropagation(); removeEventListener('keydown', k, true); this.screen.style.display = 'none';
+      const P = this.player; if (P.driving && P.exitVehicle) try { P.exitVehicle(); } catch (er) {} const a = Math.atan2(P.p.y - d.start[1], P.p.x - d.start[0]) || 0; P.spawn?.(d.start[0] + Math.cos(a) * 2.6, d.start[1] + Math.sin(a) * 2.6, a + Math.PI);
+      this.start({ ...d, briefing: [] }); };
+    addEventListener('keydown', k, true);
   }
   complete() {
-    const A = this.active, d = A.d, time = this.t - A.t0; this.active = null;
+    const A = this.active, d = A.d, time = this.t - A.t0; this.active = null; try { SFX.pass(); } catch (e) {}
     const timeBonus = Math.max(0, Math.round((d.par - time) * 20)); A.score += timeBonus - A.bites * 150 + (this.player.score - A.skate0);
     const S = this.S; S.done[d.id] = true; try { d.onComplete?.(this); } catch (e) { console.warn('onComplete', e); } for (const [f, v] of Object.entries(d.rep || {})) S.rep[f] = Math.max(-100, Math.min(100, (S.rep[f] || 0) + v));
     const b = (S.boards[d.id] ||= []); const entry = { missionId: d.id, score: A.score, time: Math.round(time), date: new Date().toISOString().slice(0, 10), name: 'YOU' };

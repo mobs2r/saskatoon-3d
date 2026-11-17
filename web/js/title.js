@@ -2,6 +2,7 @@
 // The dead roam the standing south span and the Rotary Park bank; the Lane Watch Sask Crescent camp lights glimmer on the RIGHT.
 // Half-Life 2-style menu on the darker LEFT: big EXHiBiT wordmark, plain left-aligned options, subtle hover, no boxes, Questrial.
 // Keyboard (↑↓/WS + Enter, Esc back), mouse, and gamepad (d-pad/stick + A, B back). Slow camera drift.
+import { SFX } from './sfx.js';
 import * as THREE from 'three';
 import { V } from './world.js';
 import { makeZombie } from './missions.js';
@@ -70,13 +71,13 @@ body.titling #hud,body.titling #gta,body.titling #garea,body.titling #radar,body
   };
   function show(p, s = 0) { page = p; items = pages[p](); sel = s; while (items[sel]?.off) sel++;
     ul.innerHTML = items.map((it, i) => `<li data-i="${i}" class="${it.off ? 'off' : ''}">${it.t}</li>`).join('');
-    ul.querySelectorAll('li').forEach(li => { const i = +li.dataset.i; li.onmouseenter = () => { if (!items[i].off) { sel = i; paint(); } }; li.onclick = () => { if (!items[i].off) items[i].go(); }; });
+    ul.querySelectorAll('li').forEach(li => { const i = +li.dataset.i; li.onmouseenter = () => { if (!items[i].off) { sel = i; paint(); } }; li.onclick = () => { if (!items[i].off) { SFX.select(); items[i].go(); } }; });
     if (p === 'controls') { const src = document.querySelector('#pause [data-p="controls"]'); pane.innerHTML = src ? src.innerHTML.replace(/<h1>.*?<\/h1>/, '').replace(/<button[^>]*>.*?<\/button>/g, '') : ''; pane.style.display = 'block'; pane.style.maxHeight = '40vh'; pane.style.overflow = 'auto'; ul.style.top = '91vh'; }
     else { pane.style.display = 'none'; ul.style.top = '50vh'; }
     paint(); }
   function paint() { ul.querySelectorAll('li').forEach((li, i) => li.classList.toggle('on', i === sel)); }
-  const move = (d) => { if (!items.length) return; let n = sel; for (let k = 0; k < items.length; k++) { n = (n + d + items.length) % items.length; if (!items[n].off) break; } sel = n; paint(); };
-  const back = () => { if (page !== 'main') show('main'); };
+  const move = (d) => { if (!items.length) return; let n = sel; for (let k = 0; k < items.length; k++) { n = (n + d + items.length) % items.length; if (!items[n].off) break; } if (n !== sel) SFX.move(); sel = n; paint(); };
+  const back = () => { if (page !== 'main') { SFX.back(); show('main'); } };
   function quit() { const q = document.createElement('div'); q.className = 'q'; q.textContent = 'THANKS FOR PLAYING'; el.appendChild(q); try { window.close(); } catch {} }
   function start() { if (!st.active) return; st.active = false; window.__TITLE = false; el.classList.add('fade'); document.body.classList.remove('titling'); setTimeout(() => { el.remove(); css.remove(); }, 650);
     removeEventListener('keydown', key, true); for (const z of zs) scene.remove(z.g);
@@ -84,7 +85,7 @@ body.titling #hud,body.titling #gta,body.titling #garea,body.titling #radar,body
   const SHOT = Q.get('shot') === 'title';
   function key(e) { if (!st.active) return; const c = e.code; if (c === 'ArrowUp' || c === 'KeyW') move(-1); else if (c === 'ArrowDown' || c === 'KeyS') move(1);
     else if (c === 'ArrowLeft' || c === 'KeyA') items[sel]?.adj?.(-1); else if (c === 'ArrowRight' || c === 'KeyD') items[sel]?.adj?.(1);
-    else if (c === 'Enter' || c === 'Space') items[sel]?.go(); else if (c === 'Escape' || c === 'Backspace') back(); else return; e.preventDefault(); e.stopPropagation(); }
+    else if (c === 'Enter' || c === 'Space') { if (items[sel]?.go) SFX.select(); items[sel]?.go(); } else if (c === 'Escape' || c === 'Backspace') back(); else return; e.preventDefault(); e.stopPropagation(); }
   addEventListener('keydown', key, true);
   let padPrev = {}, padRep = 0;
   show('main', hasSave ? 0 : 1);
@@ -97,7 +98,7 @@ body.titling #hud,body.titling #gta,body.titling #garea,body.titling #radar,body
       const now = { up: b(12) || ax < -0.55, dn: b(13) || ax > 0.55, lf: b(14) || axx < -0.55, rt: b(15) || axx > 0.55, a: b(0) || b(9), bk: b(1) };
       padRep -= dt; const edge = (k) => now[k] && (!padPrev[k] || padRep <= 0);
       if (edge('up')) { move(-1); padRep = 0.22; } if (edge('dn')) { move(1); padRep = 0.22; } if (edge('lf')) { items[sel]?.adj?.(-1); padRep = 0.22; } if (edge('rt')) { items[sel]?.adj?.(1); padRep = 0.22; }
-      if (now.a && !padPrev.a) items[sel]?.go(); if (now.bk && !padPrev.bk) back(); padPrev = now; break; } };
+      if (now.a && !padPrev.a) { SFX.select(); items[sel]?.go(); } if (now.bk && !padPrev.bk) back(); padPrev = now; break; } };
   st.camera = (cam) => { const [px, py, ph] = TITLE_CAM.pos, [lx, ly, lh] = TITLE_CAM.look, t = SHOT ? 0 : st.t;
     const dx = Math.sin(t * 0.05) * 6, dy = Math.cos(t * 0.037) * 3, dh = Math.sin(t * 0.06) * 0.8;
     cam.position.copy(V(px + dx, py + dy, ph + dh)); lookV.copy(V(lx + Math.sin(t * 0.04) * 3, ly, lh)); cam.lookAt(lookV);
