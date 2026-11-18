@@ -270,8 +270,10 @@ export function buildRail({ scene, S, ground, T, col, DAY, player, MS, life }) {
     for (const sd of [-1, 1]) { let pts = []; const flush = () => { if (pts.length > 1) K.grind('rail_abs', pts); pts = []; };
       for (let s = s0; s <= s1; s += 4) { if (inTruss(s)) { flush(); continue; } const a = at(s), nx = -Math.sin(a.a) * sd, ny = Math.cos(a.a) * sd; pts.push([a.x + nx * 3.55, a.y + ny * 3.55, a.z + 0.66]); if (pts.length > 40) { const l = pts[pts.length - 1]; flush(); pts.push(l); } } flush(); }
     // piers: every 30 m on the viaduct, every 48 m under the truss (river piers get a cutwater)
-    for (let s = s0 + 12; s < s1 - 6;) { const a = at(s), g0 = gz(a.x, a.y), wetp = g0 < 0.6, base = Math.min(g0, 0) - 1.5, top = a.z - 2.3; if (top - base > 1.5) { K.box(a.x, a.y, base, 2.6, 6.4, top - base, conc, { a: a.a, c: true }); K.box(a.x, a.y, top - 0.6, 3.2, 7.2, 0.6, conc, { a: a.a });
-        if (wetp) for (const e2 of [-1, 1]) K.cyl(a.x - Math.sin(a.a) * e2 * 3.2, a.y + Math.cos(a.a) * e2 * 3.2, base, 1.3, 2.4 - base, conc, { seg: 8, c: true }); }
+    for (let s = s0 + 12; s < s1 - 6;) { const a = at(s), g0 = gz(a.x, a.y), wetp = g0 < 0.6, base = Math.min(g0, 0) - 1.5, top = a.z - 2.3; if (top - base > 1.5) { const fz = Math.min(top - 1.2, (wetp ? 0 : g0) + 0.4), mz = fz + (top - fz) * 0.45;   // M10d: footing, battered two-stage shaft, stepped coping, cutwaters (matches the 1908 Weir Bridge piers)
+        K.box(a.x, a.y, base, 3.6, 7.8, fz - base, conc, { a: a.a, c: true }); K.box(a.x, a.y, fz, 3.0, 6.9, mz - fz, conc, { a: a.a, c: true }); K.box(a.x, a.y, mz, 2.6, 6.4, top - 0.75 - mz, conc, { a: a.a, c: true });
+        K.box(a.x, a.y, top - 0.75, 3.0, 6.9, 0.15, conc, { a: a.a }); K.box(a.x, a.y, top - 0.6, 3.5, 7.6, 0.6, conc, { a: a.a });
+        if (wetp) for (const e2 of [-1, 1]) { const cx = a.x - Math.sin(a.a) * e2 * 3.45, cy = a.y + Math.cos(a.a) * e2 * 3.45; K.cyl(cx, cy, base, 1.5, 2.6 - base, conc, { seg: 8, c: true }); K.cyl(cx, cy, 2.6, 1.5, 0.9, conc, { seg: 8, r2: 0.25 }); } }
       s += inTruss(s) ? 48 : 30; }
     // through truss (Pratt): two side frames, overhead bracing, portals with the bridge name
     if (sw0 >= 0) { const PANEL = 8, HT = 7.2, n = Math.max(2, Math.round((sw1 - sw0) / PANEL)), ds = (sw1 - sw0) / n;
