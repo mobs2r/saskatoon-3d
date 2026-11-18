@@ -189,7 +189,7 @@ export function buildTunnel({ scene, ground, col, saved, T: TX, DAY, terrainMat 
   // ---- 3. entrances: switchback ramp (2 legs + landings) + staircase per pit, retaining walls with caps, pipe railings ----
   // M10b materials from the City 2020 audit photos (Figs 7-163/7-167): smooth light-grey poured-concrete U-channel walls, galvanised
   // two-rail pipe handrails on posts with bolted base plates, a small dark fixture box on the end wall, drifted leaf litter at the wall feet
-  const wallC = M(0xc6c4be, TX?.concrete), plateM = M(0x9aa0a4, TX?.steel), leafM = M(0xb08a5a, TX?.leaves || TX?.concrete);
+  const wallC = M(0xc6c4be, TX?.concrete), plateM = M(0x9aa0a4, TX?.steel), leafM = M(0x6a5844, TX?.leaves || TX?.concrete);
   const chainTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); g.strokeStyle = 'rgba(150,152,150,1)'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, 32); g.lineTo(32, 0); g.lineTo(64, 32); g.lineTo(32, 64); g.closePath(); g.stroke(); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; })();
   const chainM = new THREE.MeshBasicMaterial({ map: chainTex, transparent: true, alphaTest: 0.4, side: THREE.DoubleSide, color: 0xb0b2ae });
   const quad = (a, b, c, e, m, us = 1, vs = 1) => { const P = [a, b, c, e].map(p => V(...p)); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([...P[0].toArray(), ...P[1].toArray(), ...P[2].toArray(), ...P[0].toArray(), ...P[2].toArray(), ...P[3].toArray()], 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, us, 0, us, vs, 0, 0, us, vs, 0, vs], 2)); grp.add(new THREE.Mesh(g, m)); };
