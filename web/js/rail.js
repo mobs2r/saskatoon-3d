@@ -27,11 +27,19 @@ VOICES.ida ||= { name: 'Foreman Ida Bilokury', pitch: 205, speed: 26, wave: 'tri
 // truss + west viaduct), runs up the west bank (x -250), east along the north shore (y 6100), back over the river on the North
 // Bridge, round the U of S north lands and the Silverspring bay, down the east coast and into the East Harbour corner. The rest of
 // the 8th Street corridor stays as a spiked-shut cut-off (static track, its own crossings). Per-corner radius = 3rd value.
-const CTRL = [[520, -1660], [520, -130], [1300, -130, 120], [1321, 1469, 150], [-250, 2871, 150], [-250, 6100, 150], [4100, 6100, 150], [4880, 5560, 150], [4900, 3800, 150], [6300, 3800, 150], [6150, 2000, 150], [5900, 1000, 150], [6720, -260, 120], [6720, -1880], [700, -1890], [400, -1985], [-1500, -1980], [-1500, -1640], [-760, -1640], [-400, -1652], [0, -1660]];
+// M10c (user decision Nov 18): the Weir Bridge now stands where the real CPR Bridge does — OSM way 4411530, ~220 m below the weir,
+// (1533,2998) east bank → (1172,3118) west bank, 381 m. Off the x1300 leg the line drops onto the east riverbank slope (mid-bank,
+// below the RUH/Dube/President's Residence lots — no building inside the right-of-way), runs north along the bank, swings round a
+// horseshoe over the open U of S river lands to meet the real CPR alignment (OSM 165531767) heading west, crosses, and follows
+// OSM 4411535 / 691431365 west to x 339 before turning north onto the old west-bank leg. The old crossing ~300 m below University
+// Bridge is gone (user-approved). Structure per the 1908 drawings (historicbridges.org): deck plate girders 1x80 ft, 8 x 125 ft
+// rivet-connected Warren deck trusses, deck plate girders 1x80 + 1x50 ft, on concrete piers; ~19.5 m over the river; the 1909
+// timber walkway cantilevered on the upstream side.
+const CTRL = [[520, -1660], [520, -130], [1300, -130, 120], [1321, 1469, 150], [975, 1660, 100], [1040, 1860, 150], [1190, 2080, 150], [1380, 2380, 150], [1470, 2650, 150], [1560, 2760, 120], [1800, 2700, 90], [1824, 2910, 90], [1704.1, 2941.9, 200], [1039, 3161.8, 600], [339, 3179, 60], [-250, 3185, 150], [-250, 6100, 150], [4100, 6100, 150], [4880, 5560, 150], [4900, 3800, 150], [6300, 3800, 150], [6150, 2000, 150], [5900, 1000, 150], [6720, -260, 120], [6720, -1880], [700, -1890], [400, -1985], [-1500, -1980], [-1500, -1640], [-760, -1640], [-400, -1652], [0, -1660]];
 const CTRL_P1 = [[520, -1660], [520, -130], [6640, -130], [6720, -260], [6720, -1880], [700, -1890], [400, -1985], [-1500, -1980], [-1500, -1640], [-760, -1640], [-400, -1652], [0, -1660]];   // M7a ring (?rail=p1)
 const CHORD = [[1180, -130], [6640, -130, 70], [6720, -330]];   // the 8th Street cut-off (open path)
 // bridges: deck graded straight between a (on the bluff) and b; truss over the water, girder viaduct elsewhere
-const BRIDGES = [{ a: [1083, 1681], b: [600, 2112], name: 'WEIR BRIDGE', sub: 'PRAIRIE NATIONAL · 1908' }, { a: [3000, 6100], b: [4045, 6100], name: 'NORTH RIVER BRIDGE', sub: 'PRAIRIE NATIONAL · 1931' }];
+const BRIDGES = [{ a: [1533.2, 2998.4], b: [1171.6, 3117.9], name: 'WEIR BRIDGE', sub: 'PRAIRIE NATIONAL · 1908', kind: 'deck1908' }, { a: [3000, 6100], b: [4045, 6100], name: 'NORTH RIVER BRIDGE', sub: 'PRAIRIE NATIONAL · 1931' }];
 const RAD = 70, STEP = 2, GAUGE = 1.435;
 export const YARD = { x0: -430, x1: -170, y0: -1980, y1: -1936 };
 const PLAT_X = -290;
@@ -61,6 +69,8 @@ function makePath(gat, CT0, closed = true, bridges = []) {
     const z0 = raw[i0], z1 = raw[i1]; for (let i = i0; i <= i1; i++) { raw[i] = z0 + (z1 - z0) * (i - i0) / (i1 - i0); BR[i] = bi; }
     let w0 = -1, w1 = -1; for (let i = i0; i <= i1; i++) if (wet[i]) { if (w0 < 0) w0 = i; w1 = i; } brs.push({ ...B, i0, i1, w0, w1 }); });
   const W = 50; for (let i = 0; i < N; i++) { let s = 0, w = 0; for (let j = -W; j <= W; j++) { let k = i + j; if (closed) k = (k + N) % N; else k = Math.max(0, Math.min(N - 1, k)); const ww = 1 - Math.abs(j) / (W + 1); s += raw[k] * ww; w += ww; } Z[i] = Math.max(2.2, s / w); }
+  // M10c: a deck bridge stays a straight grade end to end (the smoothing window used to sag the 1908 deck ~2 m mid-river)
+  for (const B of brs) if (B.kind === 'deck1908') { const z0 = Z[B.i0], z1 = Z[B.i1]; for (let i = B.i0; i <= B.i1; i++) Z[i] = z0 + (z1 - z0) * (i - B.i0) / (B.i1 - B.i0); }
   return { X, Y, Z, N, L, closed, BR, brs };
 }
 function norm(v) { const l = Math.hypot(v[0], v[1]) || 1; return [v[0] / l, v[1] / l]; }
@@ -188,7 +198,62 @@ export function buildRail({ scene, S, ground, T, col, DAY, player, MS, life }) {
       const ht = signTex(512, 128, null, [{ t: 'PN GRAIN', size: 60, color: '#2a2018', y: 82 }], { grime: 0.4 }); for (const sd of [1, -1]) K.plane(hx + nx * sd * 1.52, hy + ny * sd * 1.52, sz + 3.0, 5, 1.25, mat({ map: ht, transparent: true, alphaTest: 0.1 }), Math.atan2(nx * sd, -ny * sd)); } }
   // ---- M7c bridges: girder viaduct on concrete piers, a through truss over the water, walkable deck with handrails (grindable) ----
   const bridges = [];
-  for (const B of P.brs || []) { const s0 = B.i0 * STEP, s1 = B.i1 * STEP, sw0 = B.w0 >= 0 ? B.w0 * STEP - 24 : -1, sw1 = B.w1 >= 0 ? B.w1 * STEP + 24 : -1, inTruss = (s) => s >= sw0 && s <= sw1;
+  // ---- M10c: the 1908 Weir Bridge as built: deck plate girders + 8 x 125 ft Warren deck trusses on concrete piers, 1909 walkway on
+  // the upstream (south / left-of-travel, sd +1) side. Spans east -> west: 50 ft PG (position guessed), 80 ft PG, 8 x 125 ft truss, 80 ft PG.
+  const deck1908 = (B) => { const s0 = B.i0 * STEP, s1 = B.i1 * STEP, Lb = s1 - s0, SP = [[15.24, 'g'], [24.38, 'g'], ...Array(8).fill([38.1, 't']), [24.38, 'g']];
+    const tot = SP.reduce((a, q) => a + q[0], 0), ab = Math.max(3, (Lb - tot) / 2), sc = Math.min(1, (Lb - 6) / tot);
+    const plank = mat(0x5e5246), stl = mat({ map: T.steel, tint: 0x55524e }), stl2 = mat({ map: T.steel, tint: 0x4a4744 }), WK = 5.0, NR = 3.55, TOP = -0.95, TD = 5.0;
+    const P3 = (s, o, z) => { const a = at(s), nx = -Math.sin(a.a), ny = Math.cos(a.a); return [a.x + nx * o, a.y + ny * o, a.z + z]; };
+    const bx = (s, o, z0, l, w, h, m, c) => { const a = at(s), nx = -Math.sin(a.a), ny = Math.cos(a.a); K.box(a.x + nx * o, a.y + ny * o, a.z + z0, l, w, h, m, { a: a.a, c: !!c }); };
+    const colSeg = (sa, sb, o, zt, zb) => { const a = at((sa + sb) / 2), nx = -Math.sin(a.a), ny = Math.cos(a.a); col.addBox(a.x + nx * o, a.y + ny * o, sb - sa, 0.5, a.a, { zTop: a.z + zt, zBot: a.z + zb, kind: 'wall' }); };
+    // joints along s (east abutment front .. west abutment front)
+    const J = [s0 + ab]; for (const [l] of SP) J.push(J[J.length - 1] + l * sc); const dep = (k) => SP[k][1] === 't' ? TD : SP[k][0] > 20 ? 2.4 : 1.6;
+    // deck slab (ballast pan) out to the north guard rail; the walkway is separate planking on brackets
+    for (let s = s0; s < s1 - 0.01; s += 6) { const l = Math.min(6, s1 - s); bx(s + l / 2, 0, -0.95, l + 0.02, 7.1, 0.45, conc); }
+    // spans
+    SP.forEach(([, kind], k) => { const sa = J[k], sb = J[k + 1], l = sb - sa, d = dep(k), zb = TOP - d;
+      if (kind === 'g') { for (const o of [-1.1, 1.1]) { bx((sa + sb) / 2, o, zb, l, 0.22, d, stl); bx((sa + sb) / 2, o, TOP - 0.14, l, 0.9, 0.14, stl2); bx((sa + sb) / 2, o, zb, l, 0.9, 0.14, stl2); colSeg(sa, sb, o, TOP, zb);
+          for (let s = sa + 1.8; s < sb - 0.5; s += 1.8) bx(s, o, zb, 0.12, 0.6, d, stl2); }
+        for (let s = sa + 3; s < sb - 1; s += 6) { K.beam(P3(s, -1.1, TOP), P3(s, 1.1, zb), 0.14, stl2); K.beam(P3(s, 1.1, TOP), P3(s, -1.1, zb), 0.14, stl2); }
+        // walkway brackets from the south girder foot
+        for (let s = sa + 1.5; s < sb - 0.5; s += 3.8) K.beam(P3(s, 1.1, zb + 0.2), P3(s, WK, -0.62), 0.16, stl2);
+      } else { const n = 10, ds = l / n, TO = 2.4;
+        for (const sd of [-1, 1]) { const o = TO * sd;
+          for (let i = 0; i < n; i++) { const a0 = sa + i * ds, a1 = a0 + ds;
+            K.beam(P3(a0, o, TOP), P3(a1, o, TOP), 0.42, stl); K.beam(P3(a0, o, zb), P3(a1, o, zb), 0.5, stl);
+            K.beam(i % 2 ? P3(a0, o, zb) : P3(a0, o, TOP), i % 2 ? P3(a1, o, TOP) : P3(a1, o, zb), 0.3, stl);
+            // subdivided Warren: half-height struts to the diagonal midpoints
+            K.beam(P3(a0 + ds / 2, o, zb), P3(a0 + ds / 2, o, (TOP + zb) / 2), 0.16, stl2); }
+          for (let i = 0; i <= n; i++) K.beam(P3(sa + i * ds, o, zb), P3(sa + i * ds, o, TOP), i === 0 || i === n ? 0.42 : 0.24, stl);
+          colSeg(sa, sb, o, zb + 0.3, zb - 0.3); }
+        // cross frames + bottom laterals
+        for (let i = 0; i <= n; i++) { const s = sa + i * ds; K.beam(P3(s, -TO, zb), P3(s, TO, zb), 0.2, stl2); if (i % 2 === 0) { K.beam(P3(s, -TO, TOP), P3(s, TO, zb), 0.14, stl2); K.beam(P3(s, TO, TOP), P3(s, -TO, zb), 0.14, stl2); } }
+        for (let i = 0; i < n; i++) { const s = sa + i * ds; K.beam(P3(s, -TO, zb), P3(s + ds, TO, zb), 0.12, stl2); K.beam(P3(s, TO, zb), P3(s + ds, -TO, zb), 0.12, stl2); }
+        for (let i = 0; i <= n; i++) K.beam(P3(sa + i * ds, TO, (TOP + zb) / 2 + 0.6), P3(sa + i * ds, WK, -0.62), 0.16, stl2); } });
+    // piers on the 10 interior joints (cutwaters in the water), abutments at both ends
+    for (let k = 1; k < J.length - 1; k++) { const s = J[k], a = at(s), g0 = gz(a.x, a.y), base = Math.min(g0, 0) - 1.5, top = a.z + TOP - Math.max(dep(k - 1), dep(k)) - 0.15; if (top - base < 1) continue;
+      bx(s, 0, base - a.z, 3.8, 7.6, (top - base) * 0.45, conc, true); bx(s, 0, base + (top - base) * 0.45 - a.z, 3.2, 6.8, (top - base) * 0.55 - 0.5, conc, true); bx(s, 0, top - 0.5 - a.z, 3.8, 7.4, 0.5, conc);
+      const hi = a.z + TOP - Math.min(dep(k - 1), dep(k)); if (hi - top > 0.6) { const side = dep(k - 1) < dep(k) ? -1 : 1; bx(s + side * 0.8, 0, top - a.z, 1.6, 6.0, hi - top, conc); }
+      if (g0 < 0.6) for (const e2 of [-1, 1]) K.cyl(a.x - Math.sin(a.a) * e2 * 3.8, a.y + Math.cos(a.a) * e2 * 3.8, base, 1.6, 2.6 - base, conc, { seg: 8, c: true }); }
+    const sg = signTex(1024, 192, '#2a2622', [{ t: B.name, size: 84, color: '#e8e0d0', y: 92 }, { t: B.sub, size: 36, color: '#ff8a2a', y: 160 }], { border: '#8a8278', bw: 6, grime: 0.5 }), sgM = mat({ map: sg });
+    for (const [s, f] of [[s0 + ab, 1], [s1 - ab, -1]]) { const a = at(s), m = (s0 + s1) / 2, sm = s < m ? s0 : s1, g0 = Math.min(gz(a.x, a.y), gz(at(sm).x, at(sm).y)), base = g0 - 1.5, la = Math.abs(s - sm) + 0.5;
+      bx((s + sm) / 2, 0, base - a.z, la, 8.6, a.z - 0.5 - base, conc, true);
+      K.plane(a.x + Math.cos(a.a) * f * 0.05, a.y + Math.sin(a.a) * f * 0.05, a.z - 2.6, 6.2, 1.16, sgM, Math.atan2(f * Math.cos(a.a), -f * Math.sin(a.a))); }
+    // walkway planking (south) and both railings: visible rails = colliders = grind lines
+    for (let s = s0; s < s1 - 0.01; s += 6) { const l = Math.min(6, s1 - s); bx(s + l / 2, (3.55 + WK) / 2, -0.58, l, WK - 3.55 + 0.1, 0.08, plank); bx(s + l / 2, WK + 0.05, -0.75, l, 0.1, 0.25, stl2); }
+    for (const o of [NR, -NR, WK + 0.05]) { const zt = o === WK + 0.05 ? 0.62 : 0.66, zb0 = o === WK + 0.05 ? -0.5 : -0.5; if (o === NR) continue;
+      for (let s = s0; s <= s1; s += 2.4) bx(s, o, zb0, 0.1, 0.1, zt - zb0 + 0.04, stl2);
+      for (let s = s0; s < s1 - 0.01; s += 24) { const l = Math.min(24, s1 - s); K.beam(P3(s, o, zt), P3(s + l, o, zt), 0.09, steel); K.beam(P3(s, o, zt - 0.5), P3(s + l, o, zt - 0.5), 0.06, steel);
+        const a = at(s + l / 2), nx = -Math.sin(a.a), ny = Math.cos(a.a); col.addBox(a.x + nx * o, a.y + ny * o, l, 0.12, a.a, { zTop: a.z + zt, zBot: a.z + zb0 - 0.5, kind: 'wall' });
+        K.grind('rail_abs', [P3(s, o, zt + 0.05), P3(s + l, o, zt + 0.05)]); } }
+    // walkable: ballast crown, shoulders down to the slab, slab to the north rail, walkway planks to the south rail
+    for (let j0 = B.i0; j0 < B.i1; j0 += 20) { const j1 = Math.min(B.i1, j0 + 22); let minx = 1e9, maxx = -1e9, miny = 1e9, maxy = -1e9; for (let i = j0; i <= j1; i++) { minx = Math.min(minx, P.X[i]); maxx = Math.max(maxx, P.X[i]); miny = Math.min(miny, P.Y[i]); maxy = Math.max(maxy, P.Y[i]); }
+      col.addPlatform({ minx: minx - 6, maxx: maxx + 6, miny: miny - 6, maxy: maxy + 6, h: (x, y) => { let bd = 1e9, bi = j0; for (let i = j0; i <= j1; i++) { const d = (P.X[i] - x) ** 2 + (P.Y[i] - y) ** 2; if (d < bd) { bd = d; bi = i; } }
+        const i2 = Math.min(P.N - 1, bi + 1), i1 = i2 === bi ? bi - 1 : bi, dx = P.X[i2] - P.X[i1], dy = P.Y[i2] - P.Y[i1], L = Math.hypot(dx, dy) || 1, lat = (-(x - P.X[bi]) * dy + (y - P.Y[bi]) * dx) / L, d = Math.abs(lat), z = P.Z[bi];
+        if (lat < -3.6 || lat > WK + 0.1) return null; return d < 2 ? z : d < 3.4 ? z - 0.5 * (d - 2) / 1.4 : z - 0.5; } }); }
+    bridges.push({ name: B.name, s0, s1, truss: [J[2], J[10]], mid: at((s0 + s1) / 2), kind: B.kind });
+    console.log('rail: deck1908', Math.round(Lb), 'm, abut', ab.toFixed(1), 'scale', sc.toFixed(3)); };
+  for (const B of P.brs || []) { if (B.kind === 'deck1908') { deck1908(B); continue; } const s0 = B.i0 * STEP, s1 = B.i1 * STEP, sw0 = B.w0 >= 0 ? B.w0 * STEP - 24 : -1, sw1 = B.w1 >= 0 ? B.w1 * STEP + 24 : -1, inTruss = (s) => s >= sw0 && s <= sw1;
     const girder = mat({ map: T.steel, tint: 0x5a3a2a }), truss = mat({ map: T.steel, tint: 0x6a4a36 });
     for (let s = s0; s < s1; s += 6) { const a = at(s + 3); K.box(a.x, a.y, a.z - 2.3, 6.3, 5.0, 1.8, girder, { a: a.a });
       if (!inTruss(s + 3)) for (const sd of [-1, 1]) { const nx = -Math.sin(a.a) * sd, ny = Math.cos(a.a) * sd; K.box(a.x + nx * 3.55, a.y + ny * 3.55, a.z - 0.5, 6.0, 0.08, 1.1, steel, { a: a.a, c: true }); K.box(a.x + nx * 3.55, a.y + ny * 3.55, a.z + 0.6, 6.0, 0.14, 0.1, steel, { a: a.a }); } }
