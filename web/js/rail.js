@@ -134,9 +134,11 @@ export function buildRail({ scene, S, ground, T, col, DAY, player, MS, life }) {
   const xbTex = signTex(512, 512, null, [{ t: 'RAILWAY', size: 70, color: '#111', y: 210 }, { t: 'CROSSING', size: 70, color: '#111', y: 320 }], { grime: 0.2 });
   const xbM = mat({ map: xbTex, transparent: true, alphaTest: 0.1, side: THREE.DoubleSide });
   const track = (Q, XS) => { const A = (s) => at(s, Q), LQ = Q.closed ? Q.L : (Q.N - 1) * STEP, NS = Q.closed ? Q.N : Q.N - 1;
+    // M10d: open-deck spans (the 1908 Weir Bridge) get no ballast prism and no ballast ties; deck1908() lays bridge ties on stringers
+    const OPEN = new Uint8Array(Q.N); for (const b of Q.brs || []) if (b.kind === 'deck1908') for (let i = b.i0; i < b.i1; i++) OPEN[i] = 1;
     { const pos = [], uv = []; const prof = [[-3.4, -0.5], [-2.0, 0], [2.0, 0], [3.4, -0.5]];
       const vtx = (i, k) => { const a = A(i * STEP), nx = -Math.sin(a.a), ny = Math.cos(a.a), [o, dz] = prof[k]; return [a.x + nx * o, a.y + ny * o, a.z + dz]; };
-      for (let i = 0; i < NS; i++) for (let k = 0; k < 3; k++) { const A1 = vtx(i, k), B1 = vtx(i, k + 1), C1 = vtx(i + 1, k), D1 = vtx(i + 1, k + 1);
+      for (let i = 0; i < NS; i++) for (let k = 0; k < 3; k++) { if (OPEN[i]) continue; const A1 = vtx(i, k), B1 = vtx(i, k + 1), C1 = vtx(i + 1, k), D1 = vtx(i + 1, k + 1);
         for (const q of [A1, C1, D1, A1, D1, B1]) { const v = V(q[0], q[1], q[2]); pos.push(v.x, v.y, v.z); uv.push(q[0] / 3, q[1] / 3); } }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.computeVertexNormals(); K.geo(g, ballastM); }
     const railStrip = (off, m, mTop, h0 = 0.16, h1 = 0.32, w = 0.075, s0 = 0, s1 = LQ) => { const pos = [], pt = [];
@@ -150,7 +152,7 @@ export function buildRail({ scene, S, ground, T, col, DAY, player, MS, life }) {
     for (const o of [-GAUGE / 2, GAUGE / 2]) for (let s0 = 0; s0 < LQ; s0 += 160) { const pts = []; for (let s = s0; s <= Math.min(LQ, s0 + 160); s += 4) { const a = A(s); pts.push([a.x - Math.sin(a.a) * o, a.y + Math.cos(a.a) * o, a.z + 0.32]); } K.grind('rail_abs', pts); }
     { const geo = new THREE.BoxGeometry(0.24, 0.16, 2.6), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(1, 1, 1), n = Math.floor(LQ / 0.62), CH = 645;
       for (let c0 = 0; c0 < n; c0 += CH) { const c1 = Math.min(n, c0 + CH), im = new THREE.InstancedMesh(geo, tieM, c1 - c0);
-        for (let i = c0; i < c1; i++) { const a = A(i * 0.62), j = Math.sin(i * 12.9898) * 0.04; e.set(0, a.a + j, 0); q.setFromEuler(e); m4.compose(V(a.x, a.y, a.z + 0.08), q, sc); im.setMatrixAt(i - c0, m4); }
+        for (let i = c0; i < c1; i++) { const a = A(i * 0.62), j = Math.sin(i * 12.9898) * 0.04; e.set(0, a.a + j, 0); q.setFromEuler(e); m4.compose(V(a.x, a.y, a.z + 0.08), q, sc); if (OPEN[Math.floor(i * 0.62 / STEP) % Q.N]) m4.makeScale(0, 0, 0); im.setMatrixAt(i - c0, m4); }
         im.computeBoundingSphere(); im.frustumCulled = true; K.grp.add(im); } }
     // level crossings: timber pads + crossbucks
     for (const c of XS || []) { const a = A(c.s), z = a.z; K.box(c.x, c.y, z + 0.1, c.foot ? 3 : c.w + 2, 3.2, 0.24, wood, { a: a.a + Math.PI / 2, top: true });
@@ -202,21 +204,24 @@ export function buildRail({ scene, S, ground, T, col, DAY, player, MS, life }) {
   // the upstream (south / left-of-travel, sd +1) side. Spans east -> west: 50 ft PG (position guessed), 80 ft PG, 8 x 125 ft truss, 80 ft PG.
   const deck1908 = (B) => { const s0 = B.i0 * STEP, s1 = B.i1 * STEP, Lb = s1 - s0, SP = [[15.24, 'g'], [24.38, 'g'], ...Array(8).fill([38.1, 't']), [24.38, 'g']];
     const tot = SP.reduce((a, q) => a + q[0], 0), ab = Math.max(3, (Lb - tot) / 2), sc = Math.min(1, (Lb - 6) / tot);
-    const plank = mat(0x5e5246), stl = mat({ map: T.steel, tint: 0x55524e }), stl2 = mat({ map: T.steel, tint: 0x4a4744 }), WK = 5.0, NR = 3.55, TOP = -0.95, TD = 5.0;
+    const FK = 0.6, plank = mat({ tint: 0x5e5246, fogK: FK }), stl = mat({ map: T.steel, tint: 0x55524e, fogK: FK }), stl2 = mat({ map: T.steel, tint: 0x4a4744, fogK: FK }), conc = mat({ map: T.concrete, tint: 0xb8b4ac, fogK: FK }), steel = mat({ map: T.steel, tint: 0x7a8084, fogK: FK }), tieB = mat({ map: T.board, tint: 0x9a8468, fogK: FK }), WK = 5.0, NR = 3.55, TOP = -0.95, TD = 5.0;
     const P3 = (s, o, z) => { const a = at(s), nx = -Math.sin(a.a), ny = Math.cos(a.a); return [a.x + nx * o, a.y + ny * o, a.z + z]; };
     const bx = (s, o, z0, l, w, h, m, c) => { const a = at(s), nx = -Math.sin(a.a), ny = Math.cos(a.a); K.box(a.x + nx * o, a.y + ny * o, a.z + z0, l, w, h, m, { a: a.a, c: !!c }); };
     const colSeg = (sa, sb, o, zt, zb) => { const a = at((sa + sb) / 2), nx = -Math.sin(a.a), ny = Math.cos(a.a); col.addBox(a.x + nx * o, a.y + ny * o, sb - sa, 0.5, a.a, { zTop: a.z + zt, zBot: a.z + zb, kind: 'wall' }); };
     // joints along s (east abutment front .. west abutment front)
     const J = [s0 + ab]; for (const [l] of SP) J.push(J[J.length - 1] + l * sc); const dep = (k) => SP[k][1] === 't' ? TD : SP[k][0] > 20 ? 2.4 : 1.6;
-    // deck slab (ballast pan) out to the north guard rail; the walkway is separate planking on brackets
-    for (let s = s0; s < s1 - 0.01; s += 6) { const l = Math.min(6, s1 - s); bx(s + l / 2, 0, -0.95, l + 0.02, 7.1, 0.45, conc); }
+    // M10d open deck: two stringers under the rails, bridge ties every 0.6 m (rail base at +0.16), plank walks out to both railings
+    for (const o of [-1.1, 1.1]) { bx((s0 + s1) / 2, o, TOP, Lb, 0.3, -0.04 - TOP, stl2); bx((s0 + s1) / 2, o, -0.16, Lb, 0.5, 0.12, stl); }
+    for (let s = s0 + 0.3; s < s1; s += 0.6) bx(s, 0, -0.04, 0.24, 3.0, 0.2, tieB);
+    for (let s = s0; s < s1 - 0.01; s += 6) { const l = Math.min(6, s1 - s); bx(s + l / 2, -(1.5 + NR) / 2, 0.08, l, NR - 1.5 + 0.06, 0.08, plank); bx(s + l / 2, (1.5 + WK) / 2, 0.08, l, WK - 1.5 + 0.06, 0.08, plank); bx(s + l / 2, -NR - 0.05, -0.2, l, 0.1, 0.3, stl2); }
+    for (let s = s0 + 1.9; s < s1; s += 3.8) K.beam(P3(s, -NR, -0.12), P3(s, WK, -0.12), 0.16, stl2);   // needle beams under the walks
     // spans
     SP.forEach(([, kind], k) => { const sa = J[k], sb = J[k + 1], l = sb - sa, d = dep(k), zb = TOP - d;
       if (kind === 'g') { for (const o of [-1.1, 1.1]) { bx((sa + sb) / 2, o, zb, l, 0.22, d, stl); bx((sa + sb) / 2, o, TOP - 0.14, l, 0.9, 0.14, stl2); bx((sa + sb) / 2, o, zb, l, 0.9, 0.14, stl2); colSeg(sa, sb, o, TOP, zb);
           for (let s = sa + 1.8; s < sb - 0.5; s += 1.8) bx(s, o, zb, 0.12, 0.6, d, stl2); }
         for (let s = sa + 3; s < sb - 1; s += 6) { K.beam(P3(s, -1.1, TOP), P3(s, 1.1, zb), 0.14, stl2); K.beam(P3(s, 1.1, TOP), P3(s, -1.1, zb), 0.14, stl2); }
         // walkway brackets from the south girder foot
-        for (let s = sa + 1.5; s < sb - 0.5; s += 3.8) K.beam(P3(s, 1.1, zb + 0.2), P3(s, WK, -0.62), 0.16, stl2);
+        for (let s = sa + 1.5; s < sb - 0.5; s += 3.8) K.beam(P3(s, 1.1, zb + 0.2), P3(s, WK, -0.2), 0.16, stl2);
       } else { const n = 10, ds = l / n, TO = 2.4;
         for (const sd of [-1, 1]) { const o = TO * sd;
           for (let i = 0; i < n; i++) { const a0 = sa + i * ds, a1 = a0 + ds;
@@ -229,7 +234,7 @@ export function buildRail({ scene, S, ground, T, col, DAY, player, MS, life }) {
         // cross frames + bottom laterals
         for (let i = 0; i <= n; i++) { const s = sa + i * ds; K.beam(P3(s, -TO, zb), P3(s, TO, zb), 0.2, stl2); if (i % 2 === 0) { K.beam(P3(s, -TO, TOP), P3(s, TO, zb), 0.14, stl2); K.beam(P3(s, TO, TOP), P3(s, -TO, zb), 0.14, stl2); } }
         for (let i = 0; i < n; i++) { const s = sa + i * ds; K.beam(P3(s, -TO, zb), P3(s + ds, TO, zb), 0.12, stl2); K.beam(P3(s, TO, zb), P3(s + ds, -TO, zb), 0.12, stl2); }
-        for (let i = 0; i <= n; i++) K.beam(P3(sa + i * ds, TO, (TOP + zb) / 2 + 0.6), P3(sa + i * ds, WK, -0.62), 0.16, stl2); } });
+        for (let i = 0; i <= n; i++) K.beam(P3(sa + i * ds, TO, (TOP + zb) / 2 + 0.6), P3(sa + i * ds, WK, -0.2), 0.16, stl2); } });
     // piers on the 10 interior joints (cutwaters in the water), abutments at both ends
     for (let k = 1; k < J.length - 1; k++) { const s = J[k], a = at(s), g0 = gz(a.x, a.y), base = Math.min(g0, 0) - 1.5, top = a.z + TOP - Math.max(dep(k - 1), dep(k)) - 0.15; if (top - base < 1) continue;
       bx(s, 0, base - a.z, 3.8, 7.6, (top - base) * 0.45, conc, true); bx(s, 0, base + (top - base) * 0.45 - a.z, 3.2, 6.8, (top - base) * 0.55 - 0.5, conc, true); bx(s, 0, top - 0.5 - a.z, 3.8, 7.4, 0.5, conc);
@@ -237,20 +242,22 @@ export function buildRail({ scene, S, ground, T, col, DAY, player, MS, life }) {
       if (g0 < 0.6) for (const e2 of [-1, 1]) K.cyl(a.x - Math.sin(a.a) * e2 * 3.8, a.y + Math.cos(a.a) * e2 * 3.8, base, 1.6, 2.6 - base, conc, { seg: 8, c: true }); }
     const sg = signTex(1024, 192, '#2a2622', [{ t: B.name, size: 84, color: '#e8e0d0', y: 92 }, { t: B.sub, size: 36, color: '#ff8a2a', y: 160 }], { border: '#8a8278', bw: 6, grime: 0.5 }), sgM = mat({ map: sg });
     for (const [s, f] of [[s0 + ab, 1], [s1 - ab, -1]]) { const a = at(s), m = (s0 + s1) / 2, sm = s < m ? s0 : s1, g0 = Math.min(gz(a.x, a.y), gz(at(sm).x, at(sm).y)), base = g0 - 1.5, la = Math.abs(s - sm) + 0.5;
-      bx((s + sm) / 2, 0, base - a.z, la, 8.6, a.z - 0.5 - base, conc, true);
+      bx((s + sm) / 2, 0, base - a.z, la, 8.6, a.z - 0.2 - base, conc, true);
       K.plane(a.x + Math.cos(a.a) * f * 0.05, a.y + Math.sin(a.a) * f * 0.05, a.z - 2.6, 6.2, 1.16, sgM, Math.atan2(f * Math.cos(a.a), -f * Math.sin(a.a))); }
+    // M10d: enamel name plates on the outside of both railings near each end (the abutment faces are buried in the bank / hidden by pier 1)
+    for (const s of [s0 + ab + 8, s1 - ab - 8]) for (const sd of [-1, 1]) { const a = at(s), nx = -Math.sin(a.a), ny = Math.cos(a.a), o = sd < 0 ? NR + 0.09 : WK + 0.14; K.plane(a.x + nx * sd * o, a.y + ny * sd * o, a.z + 0.72, 6.0, 1.1, sgM, Math.atan2(nx * sd, -ny * sd)); }
     // walkway planking (south) and both railings: visible rails = colliders = grind lines
-    for (let s = s0; s < s1 - 0.01; s += 6) { const l = Math.min(6, s1 - s); bx(s + l / 2, (3.55 + WK) / 2, -0.58, l, WK - 3.55 + 0.1, 0.08, plank); bx(s + l / 2, WK + 0.05, -0.75, l, 0.1, 0.25, stl2); }
-    for (const o of [NR, -NR, WK + 0.05]) { const zt = o === WK + 0.05 ? 0.62 : 0.66, zb0 = o === WK + 0.05 ? -0.5 : -0.5; if (o === NR) continue;
+    for (let s = s0; s < s1 - 0.01; s += 6) { const l = Math.min(6, s1 - s); bx(s + l / 2, WK + 0.05, -0.2, l, 0.1, 0.3, stl2); }
+    for (const o of [NR, -NR, WK + 0.05]) { const zt = 1.25, zb0 = 0.1; if (o === NR) continue;
       for (let s = s0; s <= s1; s += 2.4) bx(s, o, zb0, 0.1, 0.1, zt - zb0 + 0.04, stl2);
-      for (let s = s0; s < s1 - 0.01; s += 24) { const l = Math.min(24, s1 - s); K.beam(P3(s, o, zt), P3(s + l, o, zt), 0.09, steel); K.beam(P3(s, o, zt - 0.5), P3(s + l, o, zt - 0.5), 0.06, steel);
+      for (let s = s0; s < s1 - 0.01; s += 24) { const l = Math.min(24, s1 - s); K.beam(P3(s, o, zt), P3(s + l, o, zt), 0.09, steel); K.beam(P3(s, o, zt - 0.55), P3(s + l, o, zt - 0.55), 0.06, steel);
         const a = at(s + l / 2), nx = -Math.sin(a.a), ny = Math.cos(a.a); col.addBox(a.x + nx * o, a.y + ny * o, l, 0.12, a.a, { zTop: a.z + zt, zBot: a.z + zb0 - 0.5, kind: 'wall' });
         K.grind('rail_abs', [P3(s, o, zt + 0.05), P3(s + l, o, zt + 0.05)]); } }
-    // walkable: ballast crown, shoulders down to the slab, slab to the north rail, walkway planks to the south rail
+    // walkable: tie tops and both plank walks (+0.16), rail to rail
     for (let j0 = B.i0; j0 < B.i1; j0 += 20) { const j1 = Math.min(B.i1, j0 + 22); let minx = 1e9, maxx = -1e9, miny = 1e9, maxy = -1e9; for (let i = j0; i <= j1; i++) { minx = Math.min(minx, P.X[i]); maxx = Math.max(maxx, P.X[i]); miny = Math.min(miny, P.Y[i]); maxy = Math.max(maxy, P.Y[i]); }
       col.addPlatform({ minx: minx - 6, maxx: maxx + 6, miny: miny - 6, maxy: maxy + 6, h: (x, y) => { let bd = 1e9, bi = j0; for (let i = j0; i <= j1; i++) { const d = (P.X[i] - x) ** 2 + (P.Y[i] - y) ** 2; if (d < bd) { bd = d; bi = i; } }
         const i2 = Math.min(P.N - 1, bi + 1), i1 = i2 === bi ? bi - 1 : bi, dx = P.X[i2] - P.X[i1], dy = P.Y[i2] - P.Y[i1], L = Math.hypot(dx, dy) || 1, lat = (-(x - P.X[bi]) * dy + (y - P.Y[bi]) * dx) / L, d = Math.abs(lat), z = P.Z[bi];
-        if (lat < -3.6 || lat > WK + 0.1) return null; return d < 2 ? z : d < 3.4 ? z - 0.5 * (d - 2) / 1.4 : z - 0.5; } }); }
+        if (lat < -3.6 || lat > WK + 0.1) return null; return z + 0.16; } }); }   // M10d: ties + plank walks share one top
     bridges.push({ name: B.name, s0, s1, truss: [J[2], J[10]], mid: at((s0 + s1) / 2), kind: B.kind });
     console.log('rail: deck1908', Math.round(Lb), 'm, abut', ab.toFixed(1), 'scale', sc.toFixed(3)); };
   for (const B of P.brs || []) { if (B.kind === 'deck1908') { deck1908(B); continue; } const s0 = B.i0 * STEP, s1 = B.i1 * STEP, sw0 = B.w0 >= 0 ? B.w0 * STEP - 24 : -1, sw1 = B.w1 >= 0 ? B.w1 * STEP + 24 : -1, inTruss = (s) => s >= sw0 && s <= sw1;
@@ -414,7 +421,7 @@ export function buildRail({ scene, S, ground, T, col, DAY, player, MS, life }) {
     for (const [u, d, gun] of [[-22, 7, true], [18, 7, false], [36, 12.8, false], [-48, 19, true], [8, 19, false]]) { const [x, y] = off(d); add(makeRigged('civ', { coat: 0xff7a1a, hatc: 0xf0d020, plain: true, gun }), x + ux * u, y + uy * u, { role: gun ? 'guard' : 'civ', yaw: pa.a + (u > 0 ? Math.PI : 0) }); }
     const T2 = window.__EXPO?.talkers; if (T2 && ida) T2.push({ g: ida, name: 'Foreman Ida Bilokury', lines: () => [
       ['ida', "Prairie National, South Yard. Rail crew. What's left of the Chappell Yard night shift, anyway."],
-      ['ida', "We hauled one locomotive and a string of cars out here the week the bridges closed. Now she runs the island loop: port, Exhibition, round again. Now she runs the whole ring: Exhibition, up through Varsity View, over the Weir Bridge, the west bank, the North River Bridge, round Silverspring, down the coast to the East Harbour and back along the south bluff. We spiked the 8th Street cut-off shut. Twenty-two minutes a lap, give or take a dead guy on the rails."],
+      ['ida', "We hauled one locomotive and a string of cars out here the week the bridges closed. Now she runs the island loop: port, Exhibition, round again. Now she runs the whole ring: Exhibition, up through Varsity View, over the Weir Bridge, the west bank, the North River Bridge, round Silverspring, down the coast to the East Harbour and back along the south bluff. We spiked the 8th Street cut-off shut. Twenty-five minutes a lap, give or take a dead guy on the rails."],
       ['player', "Can I ride?"],
       ['ida', "Wait on the platform. When she stops, climb on the flatcar behind Kenny's sandbags — T — and T again to hop off. Not at full speed, eh. The ballast doesn't forgive."],
       ['ida', `Stay off the tracks when she's moving. The plow doesn't check IDs. And keep your guns off my crew${(life.SV?.rep?.railcrew ?? 0) < 0 ? " — we haven't forgotten the last time" : ''}.`]] }); }

@@ -29,6 +29,9 @@ varying vec3 vUvw; varying vec3 vLight; varying float vFog; varying vec3 vWorld;
 #ifdef USE_CELL
 attribute float cell; varying float vCell;
 #endif
+#ifdef FOGK
+uniform float uFogK;
+#endif
 `;
 const VERT_MAIN = /* glsl */`
 void main(){
@@ -72,7 +75,11 @@ void main(){
   #endif
   vCamD = length(mvPosition.xyz);
   float d = length(mvPosition.xyz);
-  { float fx = max(d - uFog.x, 0.0) / max(uFog.y - uFog.x, 1.0) * 1.6; vFog = min(0.9, 1.0 - exp(-pow(fx, 1.35))); }   // M10b: exponential falloff, capped so far blocks keep a faint silhouette (was a hard smoothstep wall at uFog.y)
+  { float fx = max(d - uFog.x, 0.0) / max(uFog.y - uFog.x, 1.0) * 1.6;
+  #ifdef FOGK
+    fx *= uFogK;   // M10d: per-material fog reach (landmark structures only; opts.fogK)
+  #endif
+    vFog = min(0.9, 1.0 - exp(-pow(fx, 1.35))); }   // M10b: exponential falloff, capped so far blocks keep a faint silhouette (was a hard smoothstep wall at uFog.y)
   #ifdef USE_CELL
     vCell = cell;
   #endif
@@ -144,6 +151,7 @@ export function psxMaterial(opts = {}) {
   if (opts.persp) defines.PERSP = '';
   if (opts.frost) defines.FROST = '';
   if (opts.blend) defines.BLEND = '';
+  if (opts.fogK != null) defines.FOGK = '';
   const m = new THREE.ShaderMaterial({
     defines,
     uniforms: {
@@ -155,6 +163,7 @@ export function psxMaterial(opts = {}) {
       uUvScale: { value: new THREE.Vector2(1, 1) },
       uAtlas: { value: new THREE.Vector2(opts.atlas?.[0] ?? 4, opts.atlas?.[1] ?? 4) },
       uWave: { value: opts.wave ? 1 : 0 },
+      ...(opts.fogK != null ? { uFogK: { value: opts.fogK } } : {}),
     },
     vertexShader: VERT_HEAD + VERT_MAIN,
     fragmentShader: FRAG,
