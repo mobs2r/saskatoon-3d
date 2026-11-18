@@ -129,7 +129,7 @@ export function buildTunnel({ scene, ground, col, saved, T: TX, DAY, terrainMat 
   const M = (c, map) => psxMaterial(map ? { map, tint: c } : { tint: c });
   // M10 visual pass: real weathered cast-in-place concrete (form-panel joints, tie holes, drip streaks; 1 tile = 2 m) everywhere in the corridor
   const TC = new THREE.TextureLoader().load('tex/tunnel_concrete.png'); TC.wrapS = TC.wrapT = THREE.RepeatWrapping; TC.colorSpace = THREE.SRGBColorSpace; TC.anisotropy = 4; TX = Object.assign({}, TX, { concrete: TC });
-  const conc = M(0xd8d4cc, TX?.concrete), concD = M(0x9a968e, TX?.concrete), floorM = M(0xa8a49a, TX?.concrete), rail = M(0x8a9096, TX?.steel), pil = M(0x4e4036, TX?.concrete), inner = M(0xc8c4ba, TX?.concrete), innerF = M(0x9a958a, TX?.concrete), cap = M(0xe0dcd2, TX?.concrete), block = M(0xffffff, blockTex());
+  const conc = M(0xccd4ea, TX?.concrete),   /* M10d: cool-shifted so it reads grey under the warm pit light (was 0xd8d4cc) */ concD = M(0x9a968e, TX?.concrete), floorM = M(0xa8a49a, TX?.concrete), rail = M(0x8a9096, TX?.steel), pil = M(0x4e4036, TX?.concrete), inner = M(0xbcc4da, TX?.concrete), innerF = M(0x9a958a, TX?.concrete), cap = M(0xe0dcd2, TX?.concrete), block = M(0xffffff, blockTex());
   const panelM = [0, 1, 2].map(k => psxMaterial({ map: panelTex(k), frost: true })); let pk = 0;
   const panel = (sx, sy, sz, x, y, z, ry = 0) => { const b = new THREE.Mesh(new THREE.BoxGeometry(sx, sz, sy), panelM[(pk++ * 7 + 3) % 3]); b.position.copy(V(x, y, z)); b.rotation.y = ry; grp.add(b); return b; };
   const box = (sx, sy, sz, m, x, y, z, ry = 0) => { const b = new THREE.Mesh(uvBox(sx, sy, sz, 2), m); b.position.copy(V(x, y, z)); b.rotation.y = ry; grp.add(b); return b; };
@@ -189,7 +189,8 @@ export function buildTunnel({ scene, ground, col, saved, T: TX, DAY, terrainMat 
   // ---- 3. entrances: switchback ramp (2 legs + landings) + staircase per pit, retaining walls with caps, pipe railings ----
   // M10b materials from the City 2020 audit photos (Figs 7-163/7-167): smooth light-grey poured-concrete U-channel walls, galvanised
   // two-rail pipe handrails on posts with bolted base plates, a small dark fixture box on the end wall, drifted leaf litter at the wall feet
-  const wallC = M(0xc6c4be, TX?.concrete), plateM = M(0x9aa0a4, TX?.steel), leafM = M(0x6a5844, TX?.leaves || TX?.concrete);
+  const wallC = M(0xc2cbe0, TX?.concrete),   // M10d: cooler grey so the poured concrete still reads grey (not khaki) under the warm sodium/sun light
+   plateM = M(0x9aa0a4, TX?.steel), leafM = M(0x6a5844, TX?.leaves || TX?.concrete);
   const chainTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); g.strokeStyle = 'rgba(150,152,150,1)'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, 32); g.lineTo(32, 0); g.lineTo(64, 32); g.lineTo(32, 64); g.closePath(); g.stroke(); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; })();
   const chainM = new THREE.MeshBasicMaterial({ map: chainTex, transparent: true, alphaTest: 0.4, side: THREE.DoubleSide, color: 0xb0b2ae });
   const quad = (a, b, c, e, m, us = 1, vs = 1) => { const P = [a, b, c, e].map(p => V(...p)); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([...P[0].toArray(), ...P[1].toArray(), ...P[2].toArray(), ...P[0].toArray(), ...P[2].toArray(), ...P[3].toArray()], 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, us, 0, us, vs, 0, 0, us, vs, 0, vs], 2)); grp.add(new THREE.Mesh(g, m)); };
