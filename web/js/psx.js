@@ -287,7 +287,12 @@ export function terrainMaterial(T, meta) {
           if (cls == 11) base = mix(base, texture2D(tAsph, uv).rgb * 0.95, 0.55); }
         else if (cls == 8) base = mix(texture2D(tDirt, uv).rgb, texture2D(tLeaves, uv).rgb, 0.6);
         else if (cls == 13) base = texture2D(tDirt, uv).rgb * 0.9;
-        else if (cls == 14) base = mix(texture2D(tRock, uv * 2.7).rgb * 0.62, texture2D(tDirt, uv).rgb * 0.8, 0.35 * vnoise(wxy * 0.3));   // M10b: riprap at stone scale (read as flagstone paving at 1x), dirt in the gaps
+        else if (cls == 14) {   // river-bed class showing above the water/ice. M10b: riprap ONLY at the real weir (OSM way 23454688, 'The Weir' / Meewasin Riverworks Weir,
+          // (1159,2899)-(1456,2823)): full rock within 18 m of the crest line, gone by 40 m; everywhere else it is a low-water mud/silt bar, not stone
+          vec2 wa = vec2(1159.0, 2899.0), wb = vec2(1456.0, 2823.0), pa = wxy - wa, ba = wb - wa; float wd = length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0));
+          vec3 rr = mix(texture2D(tRock, uv * 2.7).rgb * 0.62, texture2D(tDirt, uv).rgb * 0.8, 0.35 * vnoise(wxy * 0.3));
+          vec3 mud = mix(texture2D(tDirt, uv).rgb * vec3(0.66, 0.62, 0.56), texture2D(tDirt, uv * 0.37 + 0.2).rgb * vec3(0.5, 0.48, 0.44), 0.45 * vnoise(wxy * 0.21));
+          base = mix(rr, mud, smoothstep(18.0, 40.0, wd)); }   // M10b: riprap at stone scale (read as flagstone paving at 1x), dirt in the gaps
         else if (cls == 10) base = texture2D(tDirt, uv).rgb * 1.3;
         if (uFarmOn > 0.5) { vec2 fg = (wxy - uFarmR.xy) / uFarmR.zw;
           if (fg.x > 0.0 && fg.y > 0.0 && fg.x < 1.0 && fg.y < 1.0 && cls != 3 && cls != 8 && cls != 9 && cls != 10 && cls != 11 && cls != 14) {
