@@ -17,7 +17,7 @@ import { buildPelican, PELICAN_CARS, PELICAN_LOT } from './pelican.js';
 import { initNpc, updateRigs } from './npc.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PSX, psxMaterial, terrainMaterial, tex, foliageTex } from './psx.js';
-import { V, Geo, Ground, Colliders, buildFences, buildYards, yardTextures, buildBuildings, buildRoads, roadAt, buildBridges, buildTrees, buildProps, buildRiver, buildSky } from './world.js';
+import { V, Geo, Ground, Colliders, buildFences, buildYards, yardTextures, buildBuildings, buildRoads, roadPress, roadAt, buildBridges, buildTrees, buildProps, buildRiver, buildSky } from './world.js';
 import { loadPlayer, makeBoard, Player } from './player.js';
 import { Input, Flick } from './input.js';
 import { buildCars } from './cars.js';
@@ -159,7 +159,7 @@ async function main() {
   const scene = new THREE.Scene();
   const SKY = buildSky(T); scene.add(SKY); const DEV = /[?&](dev|step)(&|=|$)/.test(location.search) || /^(localhost|127\.0\.0\.1)$/.test(location.hostname); window.__DEV = DEV; if (DEV) window.__QA = { renderer, SKY, PSX, rtCtor: THREE.WebGLRenderTarget };   // M8d: QA hooks only behind the dev flag (?dev / ?step / localhost) window.__scene = scene; window.__cam = camera; window.__camera = camera;
   scene.fog = new THREE.Fog(0xb4b8bc, 10, 125);   // built-in fog for the few unlit (MeshBasic) props/signs, synced to the PSX fog every frame
-  penthousePad(S, ground); try { despike(ground); riverWall(S, ground); } catch (e) { console.warn('despike', e); } try { underClear(S, ground); } catch (e) { console.warn('underclear', e); } const TUNH = carveTunnel(ground); const [fb0, fb1, fb2, fb3] = S.play.bounds; const terrain = EASTD ? ground.mesh(terrainMaterial(T, meta), EAST_FINE, true) : ground.mesh(terrainMaterial(T, meta), [fb0 - 120, fb1 - 120, Math.min(fb2 + 120, S.play.fineMaxX ?? 1e9), Math.max(fb3 + 120, 1040)]); scene.add(terrain);
+  penthousePad(S, ground); try { despike(ground); riverWall(S, ground); } catch (e) { console.warn('despike', e); } try { underClear(S, ground); } catch (e) { console.warn('underclear', e); } const TUNH = carveTunnel(ground); const [fb0, fb1, fb2, fb3] = S.play.bounds; try { ground.press = roadPress(EASTD ? S.roads.concat(EASTD.roads) : S.roads); } catch (e) { console.warn('roadPress', e); } const terrain = EASTD ? ground.mesh(terrainMaterial(T, meta), EAST_FINE, true) : ground.mesh(terrainMaterial(T, meta), [fb0 - 120, fb1 - 120, Math.min(fb2 + 120, S.play.fineMaxX ?? 1e9), Math.max(fb3 + 120, 1040)]); scene.add(terrain);
   TUNH.restore(); S.grind = S.grind.filter(([, pts]) => !pts.some(q => inTunnelZone(q[0], q[1], 0.3, false))); S.grind.push(...tunnelRails((x, y) => ground.at(x, y)), ...militaryRails(S));   // roads/props drape at grade; re-carved for physics after the world is built
   { // 11th St E tunnel: foot/cycle paths stop at the ramp walls (the ramp slab is the path) — split them around the corridor
     const out = []; for (const r of S.roads) { if (!['footway', 'path', 'cycleway', 'steps', 'pedestrian'].includes(r.k) || !r.pts.some(q => inTunnelZone(q[0], q[1], 0.5))) { out.push(r); continue; }
