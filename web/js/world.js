@@ -230,6 +230,20 @@ export function roadAt(x, y) {
     } }
   return best;
 }
+// M10b: footways/paths mapped straight across a car road (crossings) were laid as a raised concrete strip on the asphalt
+// (the 'grey slab' on Clarence Ave). Split non-car ways into runs that stay outside every car road's corridor.
+const CAR_K = (k) => !['footway', 'steps', 'pedestrian', 'path', 'cycleway', 'track', 'rail', 'bridleway', 'foot'].includes(k);
+function carCorridors(roads) { const G = new Map(), C = 24, key = (i, j) => i * 100003 + j;
+  for (const r of roads) { if (!CAR_K(r.k) || r.tu || r.br || !r.pts) continue; for (let i = 0; i < r.pts.length - 1; i++) { const a = r.pts[i], b = r.pts[i + 1], hw = r.w / 2;
+    for (let gi = Math.floor((Math.min(a[0], b[0]) - hw) / C); gi <= Math.floor((Math.max(a[0], b[0]) + hw) / C); gi++) for (let gj = Math.floor((Math.min(a[1], b[1]) - hw) / C); gj <= Math.floor((Math.max(a[1], b[1]) + hw) / C); gj++) { const k = key(gi, gj); if (!G.has(k)) G.set(k, []); G.get(k).push([a, b, hw]); } } }
+  return (x, y) => { const L = G.get(key(Math.floor(x / C), Math.floor(y / C))); if (!L) return false; for (const [a, b, hw] of L) { const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2)); if (Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t) < hw - 0.2) return true; } return false; }; }
+function splitOutside(pts, inCar) { const runs = []; let cur = [];
+  for (let i = 0; i < pts.length - 1; i++) { const a = pts[i], b = pts[i + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(L / 1.0));
+    for (let k = 0; k <= n; k++) { if (k === 0 && i > 0) continue; const t = k / n, q = a.map((v, j) => j < 2 ? v + (b[j] - v) * t : (b[j] !== undefined ? v + (b[j] - v) * t : v)); const out = !inCar(q[0], q[1]);
+      if (out) cur.push(q); else { if (cur.length > 1) runs.push(cur); cur = []; } } }
+  if (cur.length > 1) runs.push(cur);
+  // thin the dense 1 m resample back down (keep ends + every 4th) so strips stay cheap
+  return runs.map(r => r.filter((q, i) => i === 0 || i === r.length - 1 || i % 4 === 0)); }
 const recQuads = (g) => ({ quad(a, b, c, d, uv, cell) { const q = [a, b, c, d].map(p => [p.x, -p.z, p.y]); const qi = RQ.push(q) - 1;
   const xs = q.map(p => p[0]), ys = q.map(p => p[1]);
   for (let i = Math.floor(Math.min(...xs) / RCELL); i <= Math.floor(Math.max(...xs) / RCELL); i++) for (let j = Math.floor(Math.min(...ys) / RCELL); j <= Math.floor(Math.max(...ys) / RCELL); j++) { const k = rcell(i, j); if (!RG.has(k)) RG.set(k, []); RG.get(k).push(qi); }
@@ -238,10 +252,11 @@ const recQuads = (g) => ({ quad(a, b, c, d, uv, cell) { const q = [a, b, c, d].m
 const _RTM = new Map();
 export function buildRoadTile(roads, ground, T) {
   const asph = new Geo(), old = new Geo(), conc = new Geo(), grav = new Geo();
+  const inCar = carCorridors(roads);
   for (const r of roads) {
     if (r.k === 'rail' || r.tu || r.br) continue;
     const g = r.s === 'gravel' ? grav : ['footway', 'steps', 'pedestrian'].includes(r.k) ? conc : (['service', 'alley', 'path', 'cycleway', 'track'].includes(r.k) ? old : asph);
-    strip(recQuads(g), r.pts, r.w, ground, roadOffset(r.k), g === asph ? 4 : 3);
+    for (const pts of CAR_K(r.k) ? [r.pts] : splitOutside(r.pts, inCar)) strip(recQuads(g), pts, r.w, ground, roadOffset(r.k), g === asph ? 4 : 3);
   }
   const grp = new THREE.Group();
   const M = (k, map, tint) => { if (!_RTM.has(k)) _RTM.set(k, psxMaterial({ map, tint, persp: true })); return _RTM.get(k); };
@@ -252,11 +267,12 @@ export function buildRoadTile(roads, ground, T) {
 export function buildRoads(S, ground, T) {
   const asph = new Geo(), old = new Geo(), conc = new Geo(), curbs = new Geo(), grav = new Geo();
   RQ.length = 0; RG.clear();
+  const inCar = carCorridors(S.roads);
   for (const r of S.roads) {
     if (r.k === 'rail' || r.tu) continue;
     const off = roadOffset(r.k);
     const g = r.s === 'gravel' ? grav : ['footway', 'steps', 'pedestrian'].includes(r.k) ? conc : (['service', 'alley', 'path', 'cycleway', 'track'].includes(r.k) ? old : asph);
-    strip(recQuads(g), r.pts, r.w, ground, off, g === asph ? 4 : 3);
+    for (const pts of (CAR_K(r.k) || r.br) ? [r.pts] : splitOutside(r.pts, inCar)) strip(recQuads(g), pts, r.w, ground, off, g === asph ? 4 : 3);
   }
   // lane markings (painted, worn): yellow centre lines on two-way roads, white lane dashes, edge lines on freeways
   const mk = new Geo(false, true), YEL = new THREE.Color(0.78, 0.62, 0.18), WHT = new THREE.Color(0.82, 0.82, 0.78);
