@@ -187,7 +187,9 @@ export function buildTunnel({ scene, ground, col, saved, T: TX, DAY, terrainMat 
   }
 
   // ---- 3. entrances: switchback ramp (2 legs + landings) + staircase per pit, retaining walls with caps, pipe railings ----
-  const wallC = M(0x9c968c, TX?.concrete);
+  // M10b materials from the City 2020 audit photos (Figs 7-163/7-167): smooth light-grey poured-concrete U-channel walls, galvanised
+  // two-rail pipe handrails on posts with bolted base plates, a small dark fixture box on the end wall, drifted leaf litter at the wall feet
+  const wallC = M(0xc6c4be, TX?.concrete), plateM = M(0x9aa0a4, TX?.steel), leafM = M(0xb08a5a, TX?.leaves || TX?.concrete);
   const chainTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); g.strokeStyle = 'rgba(150,152,150,1)'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, 32); g.lineTo(32, 0); g.lineTo(64, 32); g.lineTo(32, 64); g.closePath(); g.stroke(); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; })();
   const chainM = new THREE.MeshBasicMaterial({ map: chainTex, transparent: true, alphaTest: 0.4, side: THREE.DoubleSide, color: 0xb0b2ae });
   const quad = (a, b, c, e, m, us = 1, vs = 1) => { const P = [a, b, c, e].map(p => V(...p)); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([...P[0].toArray(), ...P[1].toArray(), ...P[2].toArray(), ...P[0].toArray(), ...P[2].toArray(), ...P[3].toArray()], 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, us, 0, us, vs, 0, 0, us, vs, 0, vs], 2)); grp.add(new THREE.Mesh(g, m)); };
@@ -200,7 +202,7 @@ export function buildTunnel({ scene, ground, col, saved, T: TX, DAY, terrainMat 
     const pl = (u0, u1, y0, y1, h) => { const xa = Math.min(X(u0), X(u1)), xb = Math.max(X(u0), X(u1)); own(fnPl(xa, xb, y0, y1, (x) => h(d.U(x)))); };
     const segs = (u0, u1, y, top, kind = 'rail') => { const b = d.brk(u0, u1); for (let i = 0; i < b.length - 1; i++) col.addSeg([X(b[i]), y], [X(b[i + 1]), y], { zTop: Math.max(top(b[i]), top(b[i + 1])), kind, thin: true }); };
     const rails = (u0, u1, y, top, posts = true) => { const b = d.brk(u0, u1); for (let i = 0; i < b.length - 1; i++) { const a = [X(b[i]), y, top(b[i])], c = [X(b[i + 1]), y, top(b[i + 1])]; pipe(a, c); pipe([a[0], y, a[2] - 0.45], [c[0], y, c[2] - 0.45], 0.02); }
-      if (posts) for (let u = u0; u <= u1 + 1e-6; u += 1.5) pipe([X(u), y, top(u) - 0.95], [X(u), y, top(u)], 0.025); };
+      if (posts) for (let u = u0; u <= u1 + 1e-6; u += 1.5) { pipe([X(u), y, top(u) - 0.95], [X(u), y, top(u)], 0.025); box(0.16, 0.16, 0.02, plateM, X(u), y, top(u) - 0.94); } };
     // lane B (upper leg + top landing at the portal, exits south) — starts at the head-wall face
     run(0.5, d.tA, LB[0], LB[1], d.hB, floorM); pl(0.5, d.tA, LB[0], LB[1], d.hB);
     box(0.5, D1[1] - Y0, T.clear + 0.35, conc, X(0.25), (Y0 + D1[1]) / 2, (F - 0.35 + F + T.clear) / 2);   // pier under the head wall beside the landing (no void in the mouth corner)
@@ -218,6 +220,10 @@ export function buildTunnel({ scene, ground, col, saved, T: TX, DAY, terrainMat 
     // far-end retaining wall across the turn landing (lanes B + A); the stairs lane stays open to grade
     { const ze = Math.max(gAt(X(L), Y0), d.mid + 0.35) + 0.1; piece(d.tE, L, Y0, D2[1], ze, ze, d.mid - 0.4, wallC); piece(d.tE - 0.02, L + 0.02, Y0 - 0.02, D2[1] + 0.02, ze + 0.08, ze + 0.08, ze - 0.02, cap);
       col.addSeg([X(L - 0.2), Y0], [X(L - 0.2), D2[1]], { zTop: ze + 1.0, kind: 'rail', thin: true }); pipe([X(L - 0.2), Y0, ze + 1.0], [X(L - 0.2), D2[1], ze + 1.0]); pipe([X(L - 0.2), Y0, ze + 0.55], [X(L - 0.2), D2[1], ze + 0.55], 0.02); for (let y = Y0; y <= D2[1] + 1e-6; y += 1.5) pipe([X(L - 0.2), y, ze], [X(L - 0.2), y, ze + 1.0], 0.025); }
+    // end-wall fixture box (audit Fig 7-167) facing down the lower leg, and leaf litter drifted along the wall feet
+    { const ze = d.mid; box(0.06, 0.24, 0.3, M(0x2a2a2c), X(d.tE) - dir * 0.03, (LA[0] + LA[1]) / 2, ze + 1.55); }
+    { const lf = (ua, ub, y0, y1, h) => { const b = d.brk(ua, ub); for (let i = 0; i < b.length - 1; i++) piece(b[i], b[i + 1], y0, y1, h(b[i]) + 0.018, h(b[i + 1]) + 0.018, Math.min(h(b[i]), h(b[i + 1])) - 0.02, leafM); };
+      lf(0.6, d.tA, LB[0], LB[0] + 0.3, d.hB); lf(0, d.tA, LA[1] - 0.28, LA[1], d.hA); lf(d.tA, d.tE - 0.05, LA[1] - 0.6, LA[1], () => d.mid); lf(0, d.uS0, LS[1] - 0.3, LS[1], () => F); lf(d.uS1, L, LS[1] - 0.35, LS[1], () => G); }
     // side retaining walls (2 m caps hide the heightfield seam); south rail opens at the ramp top (u 0.5–3.8) onto the sidewalk
     for (const s of [-1, 1]) { const y0 = s < 0 ? Y0 - CAPW : Y1, y1 = s < 0 ? Y0 : Y1 + CAPW, yr = s < 0 ? Y0 - 0.15 : Y1 + 0.15, cz = (u) => capZ(gAt, X(u), s);
       const b = d.brk(0, L); for (let i = 0; i < b.length - 1; i++) { const u0 = b[i], u1 = b[i + 1], za = cz(u0), zb = cz(u1);
