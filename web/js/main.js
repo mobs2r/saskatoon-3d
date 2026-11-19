@@ -67,6 +67,7 @@ import { buildExpo } from './expo.js';
 import { buildListings } from './listings.js';
 import { prepRiverLanding, buildRiverLanding } from './riverlanding.js';
 import { prepRail, buildRail } from './rail.js';
+import { buildPitches } from './pitches.js';
 import { initShooter } from './shooter.js';
 import { installFactionJobs } from './factionjobs.js';
 import { buildFarms } from './farms.js';
@@ -525,6 +526,7 @@ async function main() {
   try { const EX = buildExpo({ scene, S, ground, T, col, DAY, INT, life: LIFE, MS, player, CLOWNS }); (window.__TICKS ||= []).push(dt => EX.update(dt)); } catch (e) { console.warn('expo', e); }
   try { window.__LST = buildListings({ INT, PH, player }); } catch (e) { console.warn('listings', e); }   // M9e: listing-based interiors (1202 Victoria, The Clothes Cafe, Penthouse commons)
   try { const RAIL = buildRail({ scene, S, ground, T, col, DAY, player, MS, life: LIFE }); window.__RAIL = RAIL; if (RAIL) (window.__TICKS ||= []).push(dt => RAIL.update(dt)); } catch (e) { console.warn('rail', e); }
+  if (EASTD) buildPitches({ scene, ground, T, col }).then(r => { window.__PITCHES = r; }).catch(e => console.warn('pitches', e));   // M10e east lawns (OSM sports grounds, east bank)
   if (EASTD) try { window.__FARMS = buildFarms({ scene, ground, T, col, treeCards, E: EASTD }); } catch (e) { console.warn('farms', e); }   // M8b north farmland
   try { const BUS = buildBus({ scene, S, ground, T, col, DAY, player, MS, life: LIFE }); window.__BUS = BUS; if (BUS) (window.__TICKS ||= []).push(dt => BUS.update(dt)); } catch (e) { console.warn('bus', e); }
   try { const JOBS = installFactionJobs({ MS, life: LIFE, ground }); window.__JOBS = JOBS; MS?.gate?.(); } catch (e) { console.warn('factionjobs', e); }   // t359u: six faction jobs
