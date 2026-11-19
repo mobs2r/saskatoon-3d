@@ -237,14 +237,15 @@ function carCorridors(roads) { const G = new Map(), C = 24, key = (i, j) => i * 
   for (const r of roads) { if (!CAR_K(r.k) || r.tu || r.br || !r.pts) continue; for (let i = 0; i < r.pts.length - 1; i++) { const a = r.pts[i], b = r.pts[i + 1], hw = r.w / 2;
     for (let gi = Math.floor((Math.min(a[0], b[0]) - hw) / C); gi <= Math.floor((Math.max(a[0], b[0]) + hw) / C); gi++) for (let gj = Math.floor((Math.min(a[1], b[1]) - hw) / C); gj <= Math.floor((Math.max(a[1], b[1]) + hw) / C); gj++) { const k = key(gi, gj); if (!G.has(k)) G.set(k, []); G.get(k).push([a, b, hw]); } } }
   return (x, y) => { const L = G.get(key(Math.floor(x / C), Math.floor(y / C))); if (!L) return false; for (const [a, b, hw] of L) { const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2)); if (Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t) < hw - 0.2) return true; } return false; }; }
-export function roadPress(roads, depth = 0.15, taper = 2.0) {   // M10b: render-only terrain press under car roads (stops lawn z-fighting through asphalt)
+export function roadPress(roads, depth = 0.15, taper = 2.0, DEEP = 0.3) {   // M10b: render-only terrain press under car roads (stops lawn z-fighting through asphalt)
   const G = new Map(), C = 24, key = (i, j) => i * 100003 + j;
   for (const r of roads) { if (!CAR_K(r.k) || r.tu || r.br || !r.pts) continue; const hw = (r.w || 8) / 2, m = hw + taper;
     for (let i = 0; i < r.pts.length - 1; i++) { const a = r.pts[i], b = r.pts[i + 1];
       for (let gi = Math.floor((Math.min(a[0], b[0]) - m) / C); gi <= Math.floor((Math.max(a[0], b[0]) + m) / C); gi++) for (let gj = Math.floor((Math.min(a[1], b[1]) - m) / C); gj <= Math.floor((Math.max(a[1], b[1]) + m) / C); gj++) { const k = key(gi, gj); if (!G.has(k)) G.set(k, []); G.get(k).push([a, b, hw]); } } }
   return (x, y) => { const L = G.get(key(Math.floor(x / C), Math.floor(y / C))); if (!L) return 0; let e = 1e9;
     for (const [a, b, hw] of L) { const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2)); e = Math.min(e, Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t) - hw); }
-    return e <= 0 ? depth : e < taper ? depth * (1 - e / taper) : 0; }; }
+    // M10d: deeper inside the carriageway (the 2 m terrain crowned up through the 2-vertex-wide strips at junctions: the sc_0 'yellow blobs'); edges unchanged
+    return e <= -1 ? depth + DEEP : e <= 0 ? depth + DEEP * (-e) : e < taper ? depth * (1 - e / taper) : 0; }; }
 function splitOutside(pts, inCar) { const runs = []; let cur = [];
   for (let i = 0; i < pts.length - 1; i++) { const a = pts[i], b = pts[i + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(L / 1.0));
     for (let k = 0; k <= n; k++) { if (k === 0 && i > 0) continue; const t = k / n, q = a.map((v, j) => j < 2 ? v + (b[j] - v) * t : (b[j] !== undefined ? v + (b[j] - v) * t : v)); const out = !inCar(q[0], q[1]);
