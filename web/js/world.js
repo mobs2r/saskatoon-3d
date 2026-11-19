@@ -131,7 +131,7 @@ export function buildBuildings(S, ground, T, colliders, playBox, skip = new Set(
     let gmin = 1e9, gmax = -1e9; for (const p of ring) { const g = ground.at(p[0], p[1]); gmin = Math.min(gmin, g); gmax = Math.max(gmax, g); }
     const r = hash(b.id); const base = gmin - 0.5; let top = gmin + b.e + (b.k === 'house' ? 0.5 : 0);
     let cell, vs = 3.0; const hz = hash(b.id * 13 + 5), jt = 0.94 + hash(b.id * 31 + 1) * 0.08;
-    const TO = S.tint?.[b.id];   // per-building colour override (alley2013.js: the '715' beige garage, the green garage, the old grey house)
+    const TO = S.tint?.[b.id] || (b.c != null ? [b.c, b.rc] : null);   // M10e: data-side colour (b.c wall, b.rc roof) for hand-checked buildings; per-building colour override (alley2013.js: the '715' beige garage, the green garage, the old grey house)
     const WC = TO ? new THREE.Color(TO[0]) : b.k === 'house' || b.k === 'garage' ? new THREE.Color(...HPAL[Math.floor(hz * HPAL.length)].map(v => Math.min(1, v * jt))) : WHITE;
     const RC = TO?.[1] != null ? new THREE.Color(TO[1]) : b.k === 'house' || b.k === 'garage' ? new THREE.Color(...RPAL[Math.floor(hash(b.id * 17 + 9) * RPAL.length)]) : WHITE;
     switch (b.k) {
@@ -143,6 +143,7 @@ export function buildBuildings(S, ground, T, colliders, playBox, skip = new Set(
       case 'school': case 'church': case 'landmark': cell = 8 + Math.floor(r * 2); vs = 4; break;
       default: cell = 7;
     }
+    if (b.cl != null) { cell = b.cl; if (b.vs) vs = b.vs; }   // M10e: data-side facade cell (towers/parts/school that read as blank boxes)
     const bay = b.k === 'office' ? 3.2 : 3.4;
     // pitched roofs: if the footprint is (nearly) a rectangle, square the walls to its min-area rectangle so the roof caps them exactly;
     // irregular footprints keep their walls and get a flat roof with a parapet instead of a floating gable.
@@ -158,6 +159,12 @@ export function buildBuildings(S, ground, T, colliders, playBox, skip = new Set(
       const contour = ring.map(p => new THREE.Vector2(p[0], p[1]));
       let tris; try { tris = THREE.ShapeUtils.triangulateShape(contour, []); } catch (e) { tris = []; }
       for (const t of tris) { const [a, c, d] = t.map(k => ring[k]); roofs.triangle(V(a[0], a[1], top), V(c[0], c[1], top), V(d[0], d[1], top), [a[0] / 6, a[1] / 6, c[0] / 6, c[1] / 6, d[0] / 6, d[1] / 6], rc, RC); }
+      // M10e: b.dome = [radius, rise, copper tint] — a drum-topping dome (Holy Trinity's single copper dome); 8-sided like the real one
+      if (b.dome) { const cx = ring.reduce((a, p) => a + p[0], 0) / ring.length, cy = ring.reduce((a, p) => a + p[1], 0) / ring.length, [dr, dh, dc] = b.dome, DC = new THREE.Color(dc ?? 0x5f8f7a), NS = 8, NR = 4;
+        const DP = (i, j) => { const ph = (j / NR) * Math.PI / 2, th = (i / NS) * Math.PI * 2, rr = dr * Math.cos(ph) * (j === NR ? 0 : 1); return V(cx + Math.cos(th) * rr, cy + Math.sin(th) * rr, top + dh * Math.sin(ph)); };
+        for (let j = 0; j < NR; j++) for (let i = 0; i < NS; i++) roofs.quad(DP(i, j), DP(i + 1, j), DP(i + 1, j + 1), DP(i, j + 1), [i / 2, j / 2, (i + 1) / 2, j / 2, (i + 1) / 2, (j + 1) / 2, i / 2, (j + 1) / 2], 3, DC);
+        const cz = top + dh, q = (u, z) => V(cx + u, cy, cz + z), GC = new THREE.Color(0xc8a040);   // gilt cross on a stem (roof material is double-sided)
+        roofs.quad(q(-0.12, 0), q(0.12, 0), q(0.12, 3.2), q(-0.12, 3.2), [0, 0, 1, 0, 1, 1, 0, 1], 3, GC); roofs.quad(q(-0.8, 2.1), q(0.8, 2.1), q(0.8, 2.35), q(-0.8, 2.35), [0, 0, 1, 0, 1, 1, 0, 1], 3, GC); }
     } else {
       const o = ob; if (o) {
         const ov = 0.4, L = o.hu + ov, Wd = o.hv + ov, rise = Math.tan(b.p * Math.PI / 180) * o.hv, R = top + rise;
