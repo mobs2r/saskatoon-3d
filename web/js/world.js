@@ -283,6 +283,13 @@ export function buildRoads(S, ground, T) {
     const g = r.s === 'gravel' ? grav : ['footway', 'steps', 'pedestrian'].includes(r.k) ? conc : (['service', 'alley', 'path', 'cycleway', 'track'].includes(r.k) ? old : asph);
     for (const pts of (CAR_K(r.k) || r.br) ? [r.pts] : splitOutside(r.pts, inCar)) strip(recQuads(g), pts, r.w, ground, off, g === asph ? 4 : 3);
   }
+  // M10e: junction fills — concave corner gaps where three strips meet without sharing an edge (terrain showed through: the sc_0 blob at
+  // Broadway / Sask Cres E). CCW polygons, draped fan, laid 0.03 above terrain (the press sinks the terrain ~0.13 here) so the neighbouring strips (0.10-0.12) always stay on top.
+  const JFILL = [[[169.4, 631.6], [172.3, 627.6], [174.6, 631.6]]];
+  for (const poly of JFILL) { const cx = poly.reduce((a, p) => a + p[0], 0) / poly.length, cy = poly.reduce((a, p) => a + p[1], 0) / poly.length;
+    const P = ([x, y]) => V(x, y, ground.at(x, y) + 0.03), C = P([cx, cy]);
+    for (let i = 0; i < poly.length; i++) { const a = poly[i], b = poly[(i + 1) % poly.length];
+      recQuads(asph).quad(C, P(a), P(b), P(b), [cx / 4, cy / 4, a[0] / 4, a[1] / 4, b[0] / 4, b[1] / 4, b[0] / 4, b[1] / 4], 0); } }
   // lane markings (painted, worn): yellow centre lines on two-way roads, white lane dashes, edge lines on freeways
   const mk = new Geo(false, true), YEL = new THREE.Color(0.78, 0.62, 0.18), WHT = new THREE.Color(0.82, 0.82, 0.78);
   const line = (pts, o, wd, col, dash, off) => {
