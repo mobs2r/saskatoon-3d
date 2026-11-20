@@ -149,9 +149,9 @@ async function main() {
         float l = dot(c, vec3(0.299, 0.587, 0.114));
         c = mix(vec3(l), c, 0.88);                         // slightly desaturated
         c *= mix(vec3(1.06, 1.02, 0.86), vec3(1.02, 1.0, 0.95), uNight);   // yellow/warm (eased at night so the aurora keeps its colour)
-        c = c * 0.9 + vec3(0.055, 0.05, 0.03) * (1.0 - 0.75 * uNight);   // lifted, warm blacks (deep at night)
+        c = c * mix(0.97, 0.9, uNight) + vec3(0.055, 0.05, 0.03) * (1.0 - 0.75 * uNight);   /* M11: less day dimming */   // lifted, warm blacks (deep at night)
         c = c / (1.0 + max(c - 0.85, 0.0) * 1.5);          // soft highlight shoulder
-        c *= 1.0 - smoothstep(0.12, 0.62, r2) * 0.32;      // vignette
+        c *= 1.0 - smoothstep(0.12, 0.62, r2) * mix(0.2, 0.32, uNight);   /* M11: lighter day vignette */      // vignette
         gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
       }` }));
   const postScene = new THREE.Scene(); postScene.add(post); const postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -206,6 +206,8 @@ async function main() {
   S.trees.push([-640.0, 452.0, ground.at(-640, 452), 'spruce', 1.75, 20], [-649.5, 439.5, ground.at(-649.5, 439.5), 'spruce', 1.35, 140], [-641.5, 438.5, ground.at(-641.5, 438.5), 'elm', 1.3, 75]);
   // satellite canopy infill (tools/sat_trees.py): cul-de-sac / tunnel back yards and the wooded slope at the Sask Cres underpass
   try { for (const [x, y, sp, sc, rot] of await fetch('data/sat_trees.json').then(r => r.json())) S.trees.push([x, y, ground.at(x, y), sp, sc, rot]); } catch (e) { console.warn('sat_trees', e); }
+  // M11 (user: no trees/debris on roads): the three east-bank scene.json trees whose trunks stand inside a carriageway (audit r4notes/TODO.md)
+  S.trees = S.trees.filter(t => ![[198.0, -969.8], [-600.1, 570.8], [-96.5, 506.2]].some(([x, y]) => Math.abs(t[0] - x) < 0.3 && Math.abs(t[1] - y) < 0.3));
   S.trees = S.trees.filter(t => !inTunnelZone(t[0], t[1], 1.2));   // 11th St E tunnel: nothing grows in the ramps or on the wall caps
   const trees = buildTrees(S, T, col, playBox, treeProtos, treeCards); scene.add(trees);
   scene.add(buildRiver(S, T));

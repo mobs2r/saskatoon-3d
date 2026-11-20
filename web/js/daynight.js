@@ -18,7 +18,11 @@ export function makeDay({ PSX, sky, post, Q, sunDir, save }) {
   const DUSK = { uSky: new THREE.Color(0.42, 0.36, 0.40), uFogCol: new THREE.Color(0.40, 0.32, 0.32) };
   for (const k of ['uSky', 'uGround', 'uFogCol', 'uSunCol']) D[k] = U[k].value.clone();
   const MOONCOL = new THREE.Color(0.10, 0.13, 0.17);
-  const start = Q.has('night') ? 23 : Q.has('time') ? parseFloat(Q.get('time')) : (save && save.clock != null ? save.clock : 15.0);
+  // M11 (user: 'the day/night cycle should start in day, the map is a bit too dark'): every session starts at 11:00 (crisp late-morning
+  // light, ~6 h before dark) instead of 15:00 / the saved clock (which often resumed at dusk or night). ?resumeclock restores the old behaviour.
+  const start = Q.has('night') ? 23 : Q.has('time') ? parseFloat(Q.get('time')) : (Q.has('resumeclock') && save && save.clock != null ? save.clock : 11.0);
+  // M11: brighter day — lift the overcast sky/ground fill and the sun a little (night colours untouched, they lerp to N)
+  D.uSky.multiplyScalar(1.14); D.uGround.multiplyScalar(1.22); D.uSunCol.multiplyScalar(1.22); D.uFogCol.lerp(new THREE.Color(0.80, 0.82, 0.84), 0.35);
   const api = { h: start, phase: save?.moonPhase ?? 0.6, rate: Q.has('timelock') ? 0 : 1 / 60, n: 0, dusk: 0, sunAlt: 0, moonAlt: 0,
     sun: new THREE.Vector3(), moon: new THREE.Vector3(), lights: [], _pl: [],
     set(h) { api.h = ((h % 24) + 24) % 24; api.apply(); },
@@ -35,7 +39,7 @@ export function makeDay({ PSX, sky, post, Q, sunDir, save }) {
       U.uSunCol.value.copy(D.uSunCol).multiplyScalar(sm(-3, 10, sa)).add(MOONCOL.clone().multiplyScalar(moonLit * n));
       if (sunDir) { if (sa > -3) sunDir.copy(api.sun); else sunDir.copy(api.moon); if (sunDir.y < 0.05) { sunDir.y = 0.05; sunDir.normalize(); } }
       if (sky) { const u = sky.userData.u; u.uNight.value = n; u.uDusk.value = dusk; u.uSunD.value.copy(api.sun); u.uMoonD.value.copy(api.moon); u.uPhase.value = api.phase; if (u.uFogC) u.uFogC.value.copy(U.uFogCol.value); }
-      if (!api.fogPinned) U.uFog.value.set(10 - 4 * n, 125 - 30 * n);   // night: the dark closes in a little more
+      if (!api.fogPinned) U.uFog.value.set(16 - 10 * n, 175 - 80 * n);   // M11: day reads further (16-175 m, was 10-125); night unchanged (6-95 m)
       if (post) post.material.uniforms.uNight.value = n;
     },
     update(dt, t, cam) {
