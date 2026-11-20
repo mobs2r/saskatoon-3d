@@ -68,6 +68,7 @@ import { buildListings } from './listings.js';
 import { prepRiverLanding, buildRiverLanding } from './riverlanding.js';
 import { prepRail, buildRail } from './rail.js';
 import { buildPitches } from './pitches.js';
+import { loadRoadFix, applyRoadJoins, applyRamps, withApronPress } from './roadfix.js';
 import { initShooter } from './shooter.js';
 import { installFactionJobs } from './factionjobs.js';
 import { buildFarms } from './farms.js';
@@ -105,6 +106,7 @@ async function main() {
   try { await Promise.race([Promise.all([document.fonts.load("20px Questrial"), document.fonts.load("bold 20px Questrial")]), new Promise(r => setTimeout(r, 4000))]); } catch (e) {}   // canvas sign textures draw in Questrial
   const [S, Hbuf, OW] = await Promise.all([fetch('data/scene.json').then(r => r.json()), fetch('data/height.bin').then(r => r.arrayBuffer()), fetch('data/oneway.json').then(r => r.json()).catch(() => ({}))]);
   for (const r of S.roads || []) if (OW[r.id]) r.ow = OW[r.id];   // M6b: OSM oneway carriageways (divided streets) for traffic
+  const RFX = await loadRoadFix(vurl); try { applyRoadJoins(S, RFX); } catch (e) { console.warn('roadjoins', e); }   // M11 C2: East-side road joins + junction aprons
   S.buildings = S.buildings.filter(b => !TOM_REPLACES.has(b.id) && !TUNNEL_REPLACES.has(b.id));   // OSM footprints rebuilt as Vlad Norton's stores
   const meta = S.meta; const ground = new Ground(meta, new Float32Array(Hbuf));
   const EAST_ON = /[?&]east=1/.test(location.search) || (FLAGS.east && !/[?&]east=0/.test(location.search));   // ?east=0/1 overrides the gate (QA)
@@ -160,7 +162,7 @@ async function main() {
   const scene = new THREE.Scene();
   const SKY = buildSky(T); scene.add(SKY); const DEV = /[?&](dev|step)(&|=|$)/.test(location.search) || /^(localhost|127\.0\.0\.1)$/.test(location.hostname); window.__DEV = DEV; if (DEV) window.__QA = { renderer, SKY, PSX, rtCtor: THREE.WebGLRenderTarget };   // M8d: QA hooks only behind the dev flag (?dev / ?step / localhost) window.__scene = scene; window.__cam = camera; window.__camera = camera;
   scene.fog = new THREE.Fog(0xb4b8bc, 10, 125);   // built-in fog for the few unlit (MeshBasic) props/signs, synced to the PSX fog every frame
-  penthousePad(S, ground); try { despike(ground); riverWall(S, ground); } catch (e) { console.warn('despike', e); } try { underClear(S, ground); } catch (e) { console.warn('underclear', e); } const TUNH = carveTunnel(ground); const [fb0, fb1, fb2, fb3] = S.play.bounds; try { ground.press = roadPress(EASTD ? S.roads.concat(EASTD.roads) : S.roads); } catch (e) { console.warn('roadPress', e); } const terrain = EASTD ? ground.mesh(terrainMaterial(T, meta), EAST_FINE, true) : ground.mesh(terrainMaterial(T, meta), [fb0 - 120, fb1 - 120, Math.min(fb2 + 120, S.play.fineMaxX ?? 1e9), Math.max(fb3 + 120, 1040)]); scene.add(terrain);
+  penthousePad(S, ground); try { despike(ground); riverWall(S, ground); } catch (e) { console.warn('despike', e); } try { underClear(S, ground); } catch (e) { console.warn('underclear', e); } try { applyRamps(S, ground, RFX, EASTD, EAST_FINE); } catch (e) { console.warn('ramps', e); } const TUNH = carveTunnel(ground); const [fb0, fb1, fb2, fb3] = S.play.bounds; try { ground.press = withApronPress(roadPress(EASTD ? S.roads.concat(EASTD.roads) : S.roads), RFX); } catch (e) { console.warn('roadPress', e); } const terrain = EASTD ? ground.mesh(terrainMaterial(T, meta), EAST_FINE, true) : ground.mesh(terrainMaterial(T, meta), [fb0 - 120, fb1 - 120, Math.min(fb2 + 120, S.play.fineMaxX ?? 1e9), Math.max(fb3 + 120, 1040)]); scene.add(terrain);
   TUNH.restore(); S.grind = S.grind.filter(([, pts]) => !pts.some(q => inTunnelZone(q[0], q[1], 0.3, false))); S.grind.push(...tunnelRails((x, y) => ground.at(x, y)), ...militaryRails(S));   // roads/props drape at grade; re-carved for physics after the world is built
   { // 11th St E tunnel: foot/cycle paths stop at the ramp walls (the ramp slab is the path) — split them around the corridor
     const out = []; for (const r of S.roads) { if (!['footway', 'path', 'cycleway', 'steps', 'pedestrian'].includes(r.k) || !r.pts.some(q => inTunnelZone(q[0], q[1], 0.5))) { out.push(r); continue; }

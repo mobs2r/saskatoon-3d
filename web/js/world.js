@@ -1,5 +1,6 @@
 // Builds the 2007 Buena Vista scene from data/scene.json. 1 unit = 1 m. Local x=east, y=north -> three (x, h, -y).
 import * as THREE from 'three';
+import { drawAprons } from './roadfix.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { psxMaterial, terrainMaterial, riverMaterial, tex, PSX } from './psx.js';
 
@@ -266,8 +267,8 @@ const recQuads = (g) => ({ quad(a, b, c, d, uv, cell) { const q = [a, b, c, d].m
   return g.quad(a, b, c, d, uv, cell); } });
 // M5b: streamed east-side road tiles (no RQ reset; recorded for roadAt so feet/board stand on them)
 const _RTM = new Map();
-export function buildRoadTile(roads, ground, T) {
-  const asph = new Geo(), old = new Geo(), conc = new Geo(), grav = new Geo();
+export function buildRoadTile(roads, ground, T, aprons) {
+  const asph = new Geo(), old = new Geo(), conc = new Geo(), grav = new Geo(), apr = new Geo();
   const inCar = carCorridors(roads);
   for (const r of roads) {
     if (r.k === 'rail' || r.tu || r.br) continue;
@@ -278,6 +279,8 @@ export function buildRoadTile(roads, ground, T) {
   const M = (k, map, tint) => { if (!_RTM.has(k)) _RTM.set(k, psxMaterial({ map, tint, persp: true })); return _RTM.get(k); };
   const add = (geo, k, map, tint) => { const g = geo.build(); if (!g) return; const m = new THREE.Mesh(g, M(k, map, tint)); m.frustumCulled = false; grp.add(m); };
   add(asph, 'a', T.asphalt); add(old, 'o', T.asphalt_old); add(grav, 'g', T.dirt, 0xb8ab96); add(conc, 'c', T.concrete);
+  if (aprons?.length) { try { drawAprons({ aprons }, ground, V, recQuads(apr)); } catch (e) { console.warn('tile aprons', e); }   // M11 C2: junction aprons, pushed back under the strips
+    const g = apr.build(); if (g) { if (!_RTM.has('ap')) { const m = psxMaterial({ map: T.asphalt, persp: true }); m.polygonOffset = true; m.polygonOffsetFactor = 1; m.polygonOffsetUnits = 2; _RTM.set('ap', m); } const m = new THREE.Mesh(g, _RTM.get('ap')); m.frustumCulled = false; grp.add(m); } }
   return grp;
 }
 export function buildRoads(S, ground, T) {
@@ -297,6 +300,8 @@ export function buildRoads(S, ground, T) {
     const P = ([x, y]) => V(x, y, ground.at(x, y) + 0.03), C = P([cx, cy]);
     for (let i = 0; i < poly.length; i++) { const a = poly[i], b = poly[(i + 1) % poly.length];
       recQuads(asph).quad(C, P(a), P(b), P(b), [cx / 4, cy / 4, a[0] / 4, a[1] / 4, b[0] / 4, b[1] / 4, b[0] / 4, b[1] / 4], 0); } }
+  // M11 C2: junction aprons (roadfix.js) — own mesh pushed back with a polygon offset so the strips always win where they overlap
+  const apr = new Geo(); try { S.__aprTris = drawAprons(S.__rfx, ground, V, recQuads(apr)); } catch (e) { console.warn('aprons', e); }
   // lane markings (painted, worn): yellow centre lines on two-way roads, white lane dashes, edge lines on freeways
   const mk = new Geo(false, true), YEL = new THREE.Color(0.78, 0.62, 0.18), WHT = new THREE.Color(0.82, 0.82, 0.78);
   const line = (pts, o, wd, col, dash, off) => {
@@ -348,6 +353,7 @@ export function buildRoads(S, ground, T) {
   const grp = new THREE.Group();
   const add = (geo, map, tint) => { const g = geo.build(); if (!g) return; const m = new THREE.Mesh(g, psxMaterial({ map, tint, persp: true })); m.frustumCulled = false; grp.add(m); };
   add(asph, T.asphalt); add(old, T.asphalt_old); add(grav, T.dirt, 0xb8ab96); add(conc, T.concrete); add(curbs, T.concrete, 0xdedad2); add(rails, T.steel, 0x9aa0a4);
+  { const ag = apr.build(); if (ag) { const am = new THREE.Mesh(ag, psxMaterial({ map: T.asphalt, persp: true })); am.material.polygonOffset = true; am.material.polygonOffsetFactor = 1; am.material.polygonOffsetUnits = 2; am.frustumCulled = false; grp.add(am); } }
   if (mkMesh) grp.add(mkMesh);
   return grp;
 }

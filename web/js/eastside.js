@@ -201,7 +201,7 @@ export function buildEastSide({ scene, S, ground, T, col, DAY, treeCards, camera
     const grp = new THREE.Group(), D = t.data, cl = t.col ? NOCOL : col;
     if (D.b.length) try { grp.add(buildBuildings({ buildings: D.b, tint: {} }, ground, T, cl, () => true).group); } catch (e) { console.warn('east bld', t.k, e); }
     if (D.t.length) try { grp.add(buildTrees({ trees: D.t.map(([x, y, sp, s, r]) => [x, y, ground.at(x, y), sp, s, r]) }, T, cl, () => true, null, treeCards)); } catch (e) { console.warn('east trees', t.k, e); }
-    if (!t.roads) { t.roads = buildRoadTile(D.r, ground, T); root.add(t.roads); }
+    if (!t.roads) { t.roads = buildRoadTile(D.r, ground, T, S.__rfx?.taprons?.[t.k]); root.add(t.roads); }   // M11 C2: + junction aprons
     // street lights (simple sodium poles)
     if (D.p.length) { const K = new Kit({ col: cl, ground, name: 'el' }); for (const [, x, y, a] of D.p) { const z = ground.at(x, y), ar = a * Math.PI / 180 + Math.PI / 2; K.cyl(x, y, z, 0.09, 7.5, poleM, { c: true }); K.box(x + Math.cos(ar) * 1.2, y + Math.sin(ar) * 1.2, z + 7.4, 2.4, 0.2, 0.15, poleM, { a: ar }); K.box(x + Math.cos(ar) * 2.2, y + Math.sin(ar) * 2.2, z + 7.25, 0.6, 0.3, 0.12, lampM, { a: ar }); } K.build(grp); }
     t.col = true; return grp;
