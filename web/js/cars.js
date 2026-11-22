@@ -43,10 +43,17 @@ export async function buildCars(ground, colliders, extra = []) {
     g.add(coreMesh(DIM[c.m]));
     g.traverse(o => o.frustumCulled = false); grp.add(g); return { c, g, dim: DIM[c.m] };
   });
-  for (const [m, list] of Object.entries(byModel)) {
-    const P = protos[m], [L, W] = DIM[m];
-    const mk = (geo, mat, n) => { const im = new THREE.InstancedMesh(geo, mat, n); im.frustumCulled = false; grp.add(im); return im; };
-    const ic = mk(coreGeo(DIM[m]), psxMaterial({ tint: 0x161618 }), list.length), ip = P.paint && mk(P.paint, psxMaterial({ vertexColors: true, side: THREE.DoubleSide }), list.length), id = P.detail && mk(P.detail, Object.assign(psxMaterial({ side: THREE.DoubleSide, vertexColors: true }), { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }), list.length);
+  // m22 perf: 10.7k parked cars were 3 instanced meshes per model drawn whole every frame (frustumCulled off). Now bucketed into 300 m
+  // cells per model, each with a real bounding sphere (frustum culled) and hidden past the fog distance by cull() (main loop).
+  const CELL = 300, cells = []; grp.userData.cells = cells;
+  const byCell = []; for (const [m, all] of Object.entries(byModel)) { const B = new Map(); for (const c of all) { const k = c.lights ? 'L' : Math.floor(c.x / CELL) + ',' + Math.floor(c.y / CELL); if (!B.has(k)) B.set(k, []); B.get(k).push(c); } for (const list of B.values()) byCell.push([m, list]); }
+  const MATS = {}; const mats = (m) => MATS[m] ||= [psxMaterial({ tint: 0x161618 }), psxMaterial({ vertexColors: true, side: THREE.DoubleSide }), Object.assign(psxMaterial({ side: THREE.DoubleSide, vertexColors: true }), { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 })];
+  const CORE = {};
+  for (const [m, list] of byCell) {
+    const P = protos[m], [L, W] = DIM[m], cellMs = [];
+    const mk = (geo, mat, n) => { const im = new THREE.InstancedMesh(geo, mat, n); im.frustumCulled = !list.some(c => c.lights); grp.add(im); cellMs.push(im); return im; };
+    const [mc, mp, md] = mats(m);
+    const ic = mk(CORE[m] ||= coreGeo(DIM[m]), mc, list.length), ip = P.paint && mk(P.paint, mp, list.length), id = P.detail && mk(P.detail, md, list.length);
     const lit = list.filter(c => c.lights);
     const ir = P.red && lit.length && mk(P.red, flashMat(true), lit.length), ib = P.blue && lit.length && mk(P.blue, flashMat(false), lit.length);
     let li = 0;
@@ -70,7 +77,10 @@ export async function buildCars(ground, colliders, extra = []) {
       // every intact car is drivable (user): vehicle.js swaps this instance for a free mesh when the player gets in
       if (!c.lights && m !== 'sps_cvpi' && !c.wreck) parked.push({ c, i, ip, id, ic, items, plat, dim: DIM[m], proto: P });
     });
+    for (const im of cellMs) { im.computeBoundingSphere(); im.boundingSphere.radius += 4; }
+    if (cellMs[0].frustumCulled) cells.push({ ms: cellMs, s: cellMs[0].boundingSphere });
   }
+  grp.userData.cull = (cam, far) => { const p = cam.position; for (const C of cells) { const v = p.distanceTo(C.s.center) - C.s.radius < far + 30; if (v !== C.ms[0].visible) for (const im of C.ms) im.visible = v; } };
   // Whelen-style double-flash: red half fires twice, then blue half twice (never both at once)
   grp.userData.update = (t) => { for (const s of sprites) { const f = (t * 1.6 + (s.userData.red ? 0 : 0.5)) % 1, on = (f < 0.1 || (f > 0.2 && f < 0.3)); s.material.opacity = s.userData.disc ? (on ? 0.35 : 0.0) : (on ? 1.0 : 0.0); } };
   return grp;

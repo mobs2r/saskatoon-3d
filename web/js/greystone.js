@@ -7,7 +7,7 @@ import { Kit, mat, basic, signTex, ctex } from './kit3.js';
 export const GREY_CARS = [   // nose-in at the store front (a = -90 faces south) + the shop's service van
   ...[[2268.5, 'silver', 'civic'], [2271.4, 'black', 'sunfire'], [2277.2, 'navy', 'caravan'], [2280.1, 'white', 'civic'], [2286.0, 'champagne', 'sunfire'], [2291.8, 'maroon', 'f150']]
     .map(([x, c, m]) => ({ m, x, y: -114.6, a: -90, c })),
-  { m: 'caravan', x: 2240.2, y: -124.0, a: 90, c: 'yellow' }];
+  { m: 'caravan', x: 2262.8, y: -97.0, a: 0, c: 'yellow' }];   // m22: moved into the ref frame (was 2240.2,-124 behind the shop)
 export function buildGreystone({ scene, ground, col, T }) {
   const K = new Kit({ col, ground, name: 'greystone' }), gz = (x, y) => ground.at(x, y), grp = new THREE.Group(); grp.name = 'greystone';
   // lot: terrain-following asphalt (3 rects so it never runs under the mall's north arm), 0.1 m over the ground
@@ -27,20 +27,28 @@ export function buildGreystone({ scene, ground, col, T }) {
   const fy = -117.75, fz = gz(2281, fy - 0.5);
   const brick = mat({ map: T.brick || T.concrete, tint: 0x9a5a44 });
   K.box(2281, fy + 0.2, fz, 30, 0.4, 0.7, brick);                          // knee wall
-  for (const x of [2266.3, 2281, 2295.7]) K.box(x, fy + 0.25, fz, 0.9, 0.5, 4.4, brick);
-  K.plane(2273.6, fy + 0.46, fz + 1.75, 13.8, 2.1, basic(0x23292c), Math.PI); K.plane(2288.4, fy + 0.46, fz + 1.75, 13.8, 2.1, basic(0x23292c), Math.PI);   // glass
-  const s7 = signTex(512, 64, '#f4f2ec', [{ t: '7-TWELVE', size: 40, color: '#c8401c', x: 256 }, { t: 'COFFEE · SLURPS · ATM', size: 20, color: '#2c6a3a', x: 440, bold: false }], { draw: (g, w, h) => { g.fillStyle = '#e8781e'; g.fillRect(0, 6, w, 7); g.fillStyle = '#2c8a44'; g.fillRect(0, 15, w, 7); g.fillStyle = '#c8241c'; g.fillRect(0, 51, w, 7); }, grime: 40 });
-  K.box(2281, fy + 0.35, fz + 3.0, 30.4, 0.7, 1.25, mat(0x6a5a48));
-  K.plane(2281, fy + 0.72, fz + 3.62, 28, 1.1, new THREE.MeshBasicMaterial({ map: s7, fog: true }), Math.PI);
+  for (const x of [2266.3, 2281, 2295.7]) K.box(x, fy + 0.25, fz, 0.9, 0.5, 5.9, brick);   // m22: to the raised 6.0 m roof
+  K.plane(2273.6, fy + 0.46, fz + 2.0, 13.8, 2.6, basic(0x23292c), Math.PI); K.plane(2288.4, fy + 0.46, fz + 2.0, 13.8, 2.6, basic(0x23292c), Math.PI);   // glass (m22: 2.6 m tall)
+  const s7 = signTex(1024, 64, '#f4f2ec', [{ t: '7-TWELVE', size: 40, color: '#c8401c', x: 440 }, { t: 'COFFEE · SLURPS · ATM', size: 20, color: '#2c6a3a', x: 840, bold: false }], { draw: (g, w, h) => { g.fillStyle = '#e8781e'; g.fillRect(0, 6, w, 7); g.fillStyle = '#2c8a44'; g.fillRect(0, 15, w, 7); g.fillStyle = '#c8241c'; g.fillRect(0, 51, w, 7); }, grime: 40 });
+  K.box(2281, fy + 0.45, fz + 3.4, 30.6, 0.9, 2.5, mat(0x5a4636));   // m22: tall dark-brown fascia band (ref), 3.4..5.9 m
+  K.box(2281, fy + 0.95, fz + 3.3, 30.6, 0.12, 0.12, mat(0x2a2420));   // drip edge
+  K.plane(2281, fy + 0.92, fz + 4.65, 28, 1.75, new THREE.MeshBasicMaterial({ map: s7, fog: true }), Math.PI);
   // A-OK TIRE & AUTO SERVICE: fascia on the east face (x 2234.5, y -154..-113) + 3 service bay doors
   const ex = 2234.55, ez = gz(ex + 0.5, -133);
   const sOk = signTex(1024, 64, '#f2f2f0', [{ t: 'A-OK  TIRE & AUTO SERVICE', size: 44, color: '#1c3a8a' }], { border: '#c82020', bw: 5, grime: 50 });
   K.box(ex + 0.3, -126, ez + 3.0, 0.6, 26, 1.0, mat(0x8a8e92));
   K.plane(ex + 0.62, -126, ez + 3.5, 24, 0.9, new THREE.MeshBasicMaterial({ map: sOk, fog: true }), Math.PI / 2);
-  const door = mat({ map: T.steel || T.concrete, tint: 0xc8ccd0 });
+  const door = mat({ map: T.steel || T.concrete, tint: 0xc8ccd0 }), red = mat(0xb81c1c);
+  { const ny = -111.45, nz = gz(2256, ny + 0.6);   // m22: the shop FRONT (ref): tall white fascia with the red/blue sign, 2 bay doors + office glass
+    K.box(2255.85, ny + 0.45, nz + 3.5, 14.4, 0.9, 2.4, mat(0xe4e2dc));
+    const sF = signTex(1024, 128, '#f4f4f0', [{ t: 'A-OK', size: 70, color: '#c82020', x: 150 }, { t: 'TIRE & AUTO SERVICE', size: 56, color: '#1c3a8a', x: 620 }], { border: '#c82020', bw: 6, grime: 60 });
+    K.plane(2255.85, ny + 0.92, nz + 4.7, 13.6, 1.7, new THREE.MeshBasicMaterial({ map: sF, fog: true }), Math.PI);
+    K.box(2255.85, ny + 0.95, nz + 3.4, 14.4, 0.12, 0.12, red);
+    for (const x of [2252.0, 2257.2]) K.plane(x, ny + 0.06, nz + 1.9, 4.0, 3.8, door, Math.PI);
+    K.plane(2261.2, ny + 0.06, nz + 1.5, 2.4, 2.2, basic(0x23292c), Math.PI); }
   for (const y of [-120.5, -131.0, -141.5]) K.plane(ex + 0.05, y, ez + 1.8, 4.2, 3.6, door, Math.PI / 2);
   // pylons: A-OK (red/white, BATTERIES strip) by the lot entrance; plaza pylon by Grosvenor
-  const red = mat(0xb81c1c), dark = mat(0x2a2a2c), steel = mat(0x8a8e90);
+  const dark = mat(0x2a2a2c), steel = mat(0x8a8e90);
   { const x = 2257.0, y = -106.5, z = gz(x, y);   // ref: ~20 deg right of the 180 heading, ~25 m out, beside the lot lamp
     K.box(x, y, z, 0.5, 0.5, 9.0, steel, { c: true });
     K.box(x, y - 0.1, z + 1.0, 0.7, 0.36, 3.6, red);
