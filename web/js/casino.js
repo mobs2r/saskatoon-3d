@@ -55,6 +55,16 @@ export function buildCasino({ scene, ground, T, col, INT, MS }) {
     for (const s of [-1, 1]) { K.box(dx + s * 4.6, dy + 1.2, z, 0.5, 0.5, 1.0, mat({ map: T.steel, tint: 0x4a4a48 }), { c: true }); }   // ash urns
     K.box(dx + 11.5, dy + 0.4, z, 0.5, 0.45, 1.1, mat(0x2a4a8a), { c: true }); K.box(dx + 12.3, dy + 0.4, z, 0.5, 0.45, 1.1, mat(0xb0281e), { c: true });   // newspaper boxes
     K.box(dx - 11.5, dy + 0.25, z + 1.0, 0.7, 0.35, 1.1, mat({ map: T.steel, tint: 0x8a8e90 })); }   // payphone
+  // ---------- m17: break up the 60 m front: corner tower bays, raised parapet segments, entry vestibule, more lot lamps ----------
+  { const sand = mat({ map: T.concrete, tint: 0xc8b898 }), sandD = mat({ map: T.concrete, tint: 0x9a8c72 }), steelD = mat({ map: T.steel, tint: 0x3a3e3e });
+    for (const bx of [C.x0 + 4, C.x1 - 4]) { K.box(bx, C.y1 + 0.4, z, 7, 0.8, 10.4, sand, { c: true }); K.box(bx, C.y1 + 0.45, z + 10.4, 7.6, 1.0, 0.45, em, { top: true });   // corner tower bays (taller than the parapet)
+      for (const k of [-1, 1]) K.box(bx + k * 2.2, C.y1 + 0.84, z + 1.2, 0.5, 0.1, 8.4, sandD);   // vertical reveals
+      K.box(bx, C.y1 + 0.84, z + 6.0, 3.2, 0.08, 2.6, glass); K.box(bx, C.y1 + 0.86, z + 5.9, 3.5, 0.1, 0.12, gold); }   // tall slot window + gold sill
+    for (const px of [C.x0 + 15, C.x1 - 15]) { K.box(px, C.y1 + 0.2, z + 8.0, 9, 0.4, 1.3, sand); K.box(px, C.y1 + 0.25, z + 9.3, 9.4, 0.6, 0.2, gold); }
+    // entry vestibule: steel-framed glass sides + roof under the canopy, open front (the door animation still plays at the inner doors)
+    for (const s of [-1, 1]) { K.box(dx + s * 3.2, dy + 1.5, z, 0.12, 3.0, 3.1, glass, { c: true }); K.box(dx + s * 3.2, dy + 1.5, z + 3.1, 0.2, 3.1, 0.2, steelD); K.box(dx + s * 3.2, dy + 3.0, z, 0.2, 0.2, 3.3, steelD); }
+    K.box(dx, dy + 1.5, z + 3.3, 6.6, 3.1, 0.18, steelD); K.box(dx, dy + 3.05, z + 3.0, 6.6, 0.15, 0.3, gold);
+    const pole2 = mat(0x3a3a3e); for (const [x, y] of [[cx - 30, C.y1 + 8], [cx + 30, C.y1 + 8], [cx - 30, C.y1 + 34], [cx + 30, C.y1 + 34]]) { K.cyl(x, y, z, 0.12, 8, pole2, { c: true }); K.box(x, y, z + 8, 1.4, 0.4, 0.2, pole2); K.box(x, y, z + 7.85, 0.7, 0.35, 0.12, mat(0xffd890)); (window.__LAMPQ ||= []).push([x, y, 0]); } }
   K.build(scene);
   // the sign: EMERALD CASINO, green neon, a couple of letters dead and one buzzing
   const letters = 'EMERALD CASINO'.split(''), signG = new THREE.Group(), lm = []; signG.position.set(dx + 13, z + 9.6, -(C.y1 + 0.5)); signG.rotation.y = Math.PI; scene.add(signG);

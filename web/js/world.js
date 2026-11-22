@@ -322,6 +322,8 @@ export function buildRoads(S, ground, T) {
   for (const r of S.roads) {
     if (!r.lanes || r.tu || r.br || r.pts.length < 2) continue;
     const off = roadOffset(r.k), pts = r.pts, n = r.lanes, hw = r.w / 2, oneway = r.k === 'motorway' && !r.div;
+    if (r.ow) { const m = r.ol || (/residential|unclassified/.test(r.k) ? 1 : Math.min(n, 2)), lw = r.w / Math.max(1, m); for (let i = 1; i < m; i++) line(pts, hw - i * lw, 0.15, WHT, [3, 12], off); continue; }
+    // m17: OSM one-way divided-pair halves (tools/m17_oneway.py) get white lane dashes only, no double-yellow centre line
     if (oneway) { const lw = r.w / n; for (let i = 1; i < n; i++) line(pts, hw - i * lw, 0.12, WHT, [3, 12], off); line(pts, hw - 0.4, 0.12, YEL, null, off); line(pts, -hw + 0.4, 0.15, WHT, null, off); }
     else {
       line(pts, 0.12, 0.1, YEL, null, off); line(pts, -0.12, 0.1, YEL, null, off);
