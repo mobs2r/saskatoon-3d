@@ -22,7 +22,7 @@ export function makeDay({ PSX, sky, post, Q, sunDir, save }) {
   // light, ~6 h before dark) instead of 15:00 / the saved clock (which often resumed at dusk or night). ?resumeclock restores the old behaviour.
   const start = Q.has('night') ? 23 : Q.has('time') ? parseFloat(Q.get('time')) : (Q.has('resumeclock') && save && save.clock != null ? save.clock : 11.0);
   // M11: brighter day — lift the overcast sky/ground fill and the sun a little (night colours untouched, they lerp to N)
-  D.uSky.multiplyScalar(1.14); D.uGround.multiplyScalar(1.22); D.uSunCol.multiplyScalar(1.22); D.uFogCol.set(0.70, 0.715, 0.725);   /* M12: Silent Hill haze — pale neutral grey fog (bright overcast day, not brown) */
+  D.uSky.multiplyScalar(1.14); D.uGround.multiplyScalar(1.22); D.uSunCol.multiplyScalar(1.22); D.uFogCol.set(0.66, 0.70, 0.765);   /* M12: Silent Hill haze — pale neutral grey fog (bright overcast day, not brown) */
   const api = { h: start, phase: save?.moonPhase ?? 0.6, rate: Q.has('timelock') ? 0 : 1 / 60, n: 0, dusk: 0, sunAlt: 0, moonAlt: 0,
     sun: new THREE.Vector3(), moon: new THREE.Vector3(), lights: [], _pl: [],
     set(h) { api.h = ((h % 24) + 24) % 24; api.apply(); },
@@ -39,7 +39,7 @@ export function makeDay({ PSX, sky, post, Q, sunDir, save }) {
       U.uSunCol.value.copy(D.uSunCol).multiplyScalar(sm(-3, 10, sa)).add(MOONCOL.clone().multiplyScalar(moonLit * n));
       if (sunDir) { if (sa > -3) sunDir.copy(api.sun); else sunDir.copy(api.moon); if (sunDir.y < 0.05) { sunDir.y = 0.05; sunDir.normalize(); } }
       if (sky) { const u = sky.userData.u; u.uNight.value = n; u.uDusk.value = dusk; u.uSunD.value.copy(api.sun); u.uMoonD.value.copy(api.moon); u.uPhase.value = api.phase; if (u.uFogC) u.uFogC.value.copy(U.uFogCol.value); }
-      if (!api.fogPinned) U.uFog.value.set(14 - 8 * n, 150 - 55 * n);   // M12: denser SH haze (14-150 m day, near streets clear; night 6-95 m)   // M11: day reads further (16-175 m, was 10-125); night unchanged (6-95 m)
+      if (!api.fogPinned) U.uFog.value.set(34 - 28 * n, 330 - 235 * n);   // m24 t416u: day fog starts 34 m, reads to ~330 m (mid-distance no longer washed pale); blue-grey aerial perspective. Night still 6-95 m   // M12: denser SH haze (14-150 m day, near streets clear; night 6-95 m)   // M11: day reads further (16-175 m, was 10-125); night unchanged (6-95 m)
       if (post) post.material.uniforms.uNight.value = n;
     },
     update(dt, t, cam) {

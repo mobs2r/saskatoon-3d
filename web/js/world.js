@@ -770,7 +770,7 @@ export function buildSky(T) {
            colour at the horizon so the fog wall and the sky are one haze. */
         vec2 cp = d.xz / (max(d.y, 0.0) + 0.12); float cl = fbm(cp * 0.9 + vec2(uTime * 0.004, 0.0)), cl2 = fbm(cp * 2.7 - vec2(0.0, uTime * 0.006));
         float sdu = max(dot(d, uSunD), 0.0);
-        vec3 c = mix(vec3(0.60, 0.62, 0.64), vec3(0.86, 0.87, 0.88), smoothstep(0.25, 0.75, cl)) * (0.92 + 0.12 * cl2);
+        vec3 c = mix(vec3(0.64, 0.68, 0.74), vec3(0.88, 0.89, 0.91), smoothstep(0.25, 0.75, cl)) * (0.94 + 0.12 * cl2);   // m24: brighter, faintly blue overcast (2009 refs sky L~190, b>r)
         c += vec3(0.10, 0.10, 0.09) * pow(sdu, 6.0);
         c = mix(uFogC, c, smoothstep(0.0, 0.32, max(d.y, 0.0)));
         float sd = max(dot(d, uSunD), 0.0);

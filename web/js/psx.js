@@ -282,7 +282,7 @@ export function terrainMaterial(T, meta) {
           base *= mix(vec3(1.02, 1.0, 0.9), vec3(0.8, 0.84, 0.72), n1);   // M12d: less yellow     // straw <-> olive
           base *= 0.86 + 0.22 * n2 + 0.1 * (n3 - 0.5);
           base *= vec3(1.02, 1.0, 0.9);                                          // dry tan, late-fall
-          base = mix(vec3(dot(base, vec3(0.3, 0.59, 0.11))), base, 0.62) * vec3(0.93, 1.0, 0.9);   // M12d: medians/lawns read dull olive-grey like the 2009 refs, not straw yellow
+          base = mix(vec3(dot(base, vec3(0.3, 0.59, 0.11))), base, 0.70) * vec3(1.0, 0.97, 0.93);   /* m24 t416u: late-autumn straw-green (2009 refs warm ground ~ rgb 136,128,106), was olive-grey */   // M12d: medians/lawns read dull olive-grey like the 2009 refs, not straw yellow
           // brown + yellow leaf litter: drifts against edges/low spots plus scattered single leaves
           float drift = smoothstep(0.66, 0.9, vnoise(wxy * 0.32 + 3.1)), scat = step(0.93, hash(floor(wxy * 5.0))) * 0.7;   // M12: much less litter on open lawns (Nov: raked/blown, brown not orange)
           vec3 lf = texture2D(tLeaves, uv * 1.7).rgb * mix(vec3(0.95, 0.80, 0.55), vec3(0.62, 0.48, 0.34), vnoise(wxy * 2.3));
