@@ -80,7 +80,7 @@ export class Vehicle {
     if (dt > 0 && (RA || this.air)) {
       if (this.air) {
         this.vz -= 9.8 * dt; this.z += this.vz * dt; this.airT += dt;
-        if (this.z <= z) { const hard = this.vz < -9; this.air = false; if (this.airT > 0.7) this.player.pop?.(hard ? 'HARD LANDING' : 'AIR ' + this.airT.toFixed(1) + 's', 1); if (hard) this.damage(Math.min(30, (-this.vz - 9) * 4)); this.vz = 0; this._zg = null; }
+        if (this.z <= z) { const hard = this.vz < -9; this.air = false; try { dispatchEvent(new CustomEvent('exhibit-carland', { detail: { airT: this.airT, x: this.x, y: this.y, hard } })); } catch (e) {}   /* M13 stunt side quest */ if (this.airT > 0.7) this.player.pop?.(hard ? 'HARD LANDING' : 'AIR ' + this.airT.toFixed(1) + 's', 1); if (hard) this.damage(Math.min(30, (-this.vz - 9) * 4)); this.vz = 0; this._zg = null; }
         else { z = this.z; this.airP = Math.max(-0.5, this.airP - 0.22 * dt); pitch = this.airP; roll *= 0.2; }
       } else {
         const rc = RA ? RA(this.x, this.y) : null, onR = rc != null && rc > this.ground.at(this.x, this.y) + 0.15;

@@ -9,6 +9,7 @@
 import { ITEMS, CALIBRES, item } from './items.js';
 import { GUNS, RARITY, isUnique, condValue, repairGain, condDmg } from './weapons.js';
 import { weaponOf } from './gtahud.js';
+import { ensureSkin, slotSkin, setSlotSkin, skinInfo, rollSkin } from './skins.js';
 
 let CELL = 46;
 const CATS = { ALL: () => true, WEAPONS: (it) => it.cat === 'weapon', APPAREL: (it) => /clothing|armour|pack/.test(it.cat), AID: (it) => /food|med|drug/.test(it.cat), MISC: (it) => !/weapon|clothing|armour|pack|food|med|drug/.test(it.cat), AMMO: () => false };
@@ -26,12 +27,14 @@ const REPAIR_RATE = { "Frost's Rifle": 9, "Swordsman's Sword": 6 };   // $ per %
 export function buildInventory({ player: P, MS, life, setPaused }) {
   const SV = MS.S; SV.wpn ??= []; SV.gpos ??= {}; SV.known ??= {}; SV.lc ??= {};
   for (const w of SV.wpn) w.id ??= 'w' + Math.random().toString(36).slice(2, 9);
+  P.skin = { ...(SV.lsk || {}), ...(P.skin || {}) };   // M14: slot finishes {slot: {n, s}}
+  window.__SAVESKIN = () => { SV.lsk = { ...(P.skin || {}) }; };
   const st = { cont: null, open: false, tab: 'INV', cat: 'ALL', sel: null, drag: null, examining: null, trade: null, msg: '' };
-  const save = () => { SV.loadout = { ...P.loadout }; SV.lc = { ...(P.cond || {}) }; window.__SAVE?.(SV) ?? MS.save(); };
+  const save = () => { SV.loadout = { ...P.loadout }; SV.lc = { ...(P.cond || {}) }; SV.lsk = { ...(P.skin || {}) }; window.__SAVE?.(SV) ?? MS.save(); };
   // ---------- model ----------
   const packGrid = () => { let g = [6, 5]; for (const n of ['Army Ruck', 'Hiking Pack']) if ((SV.inv[n] || 0) > 0) { g = [...ITEMS[n].grid]; break; } if ((SV.inv['Fanny Pack'] || 0) > 0) g[1] += 1; return g; };
   const capKg = () => 20 + Math.max(0, ...['Army Ruck', 'Hiking Pack'].map(n => (SV.inv[n] || 0) > 0 ? ITEMS[n].cap : 0));
-  const entries = () => { const E = []; for (const w of SV.wpn) E.push({ id: w.id, n: w.n, w, k: 1 }); for (const [n, k] of Object.entries(SV.inv)) if (k > 0) E.push({ id: 's:' + n, n, k }); return E; };
+  const entries = () => { const E = []; for (const w of SV.wpn) ensureSkin(w), E.push({ id: w.id, n: w.n, w, k: 1 }); for (const [n, k] of Object.entries(SV.inv)) if (k > 0) E.push({ id: 's:' + n, n, k }); return E; };
   const dims = (e, r) => { const it = item(e.n); return r ? [it.h, it.w] : [it.w, it.h]; };
   const totalKg = () => { let kg = 0; for (const e of entries()) kg += item(e.n).kg * e.k; for (const s of ['primary', 'secondary']) if (P.loadout[s]) kg += item(P.loadout[s]).kg; for (const [cal, a] of Object.entries(P.ammo || {})) if (a.res !== Infinity) kg += (CALIBRES[cal]?.kg || 0) * ((a.res || 0) + (a.clip || 0)); return kg; };
   // place every entry: keep saved spots that still fit, auto-pack the rest; anything without room is OVERFLOW (still owned)
@@ -49,12 +52,12 @@ export function buildInventory({ player: P, MS, life, setPaused }) {
   const pop = (t, c) => { st.msg = t; MS.pop(t, c); };
   function equip(e, slot) {
     const cur = P.loadout[slot]; P.cond ??= {};
-    if (cur) stash(cur, P.cond[slot] ?? 100);
-    if (e.w) { SV.wpn.splice(SV.wpn.indexOf(e.w), 1); delete SV.gpos[e.id]; P.cond[slot] = e.w.c; } else { SV.inv[e.n]--; P.cond[slot] = 100; }
+    if (cur) stash(cur, P.cond[slot] ?? 100, ITEMS[cur]?.cat === 'weapon' ? slotSkin(P, slot) : null);
+    if (e.w) { SV.wpn.splice(SV.wpn.indexOf(e.w), 1); delete SV.gpos[e.id]; P.cond[slot] = e.w.c; setSlotSkin(P, slot, e.n, ensureSkin(e.w)); } else { SV.inv[e.n]--; P.cond[slot] = 100; if (P.skin) delete P.skin[slot]; }
     P.loadout[slot] = e.n; P.activeSlot = slot; save(); pop(`${e.n} → ${slot.toUpperCase()}`);
   }
-  function stash(n, c) { if (ITEMS[n]?.cat === 'weapon') SV.wpn.push({ id: 'w' + Math.random().toString(36).slice(2, 9), n, c }); else SV.inv[n] = (SV.inv[n] || 0) + 1; }
-  function unequip(slot) { const cur = P.loadout[slot]; if (!cur) return; stash(cur, P.cond?.[slot] ?? 100); P.loadout[slot] = null; if (P.cond) delete P.cond[slot]; save(); pop(`${cur} → bag`); }
+  function stash(n, c, s) { if (ITEMS[n]?.cat === 'weapon') SV.wpn.push({ id: 'w' + Math.random().toString(36).slice(2, 9), n, c, ...(s ? { s } : {}) }); else SV.inv[n] = (SV.inv[n] || 0) + 1; }
+  function unequip(slot) { const cur = P.loadout[slot]; if (!cur) return; stash(cur, P.cond?.[slot] ?? 100, ITEMS[cur]?.cat === 'weapon' ? slotSkin(P, slot) : null); P.loadout[slot] = null; if (P.cond) delete P.cond[slot]; if (P.skin) delete P.skin[slot]; save(); pop(`${cur} → bag`); }
   // Fallout repair: the donor (same weapon type) is consumed
   function repair(keep, donor) {
     if (!keep || !donor || keep === donor || keep.n !== donor.n) return false;
@@ -119,6 +122,7 @@ export function buildInventory({ player: P, MS, life, setPaused }) {
     if (!known) { const ex = st.examining?.n === n; return `<h3>???</h3><p>${ex ? 'EXAMINING…' : 'Unknown item.'}</p>${ex ? '<div class="bar"><i style="width:100%;transition:width 1.4s linear"></i></div>' : `<span class="btn" data-a="exam">EXAMINE</span>`}`; }
     const c = e.w ? e.w.c : e.slot ? (P.cond?.[e.slot] ?? 100) : null, rar = rarOf(n), W = it.cat === 'weapon' ? weaponOf(n) : null;
     const rows = [['Weight', `${it.kg.toFixed(2)} kg${e.k > 1 ? ` (×${e.k})` : ''}`], ['Value', `$${c != null ? condValue(it.$, c) : it.$}`]];
+    if (it.cat === 'weapon' && (e.w || e.slot)) { const F = skinInfo(e.w ? ensureSkin(e.w) : slotSkin(P, e.slot)); rows.push(['Finish', `<span style="color:${F.tc}">${F.name}</span> <small style="color:${F.tc}">${F.tier.toUpperCase()}</small>`]); }
     if (c != null) rows.push(['Condition', `<span style="color:${condCol(c)}">${Math.round(c)}%${c <= 0 ? ' BROKEN' : ''}</span>`]);
     if (W && W.clip) { rows.push(['Calibre', CALIBRES[W.key]?.name || W.key], ['Magazine', W.clip], ['Damage', `${Math.round((g?.dmg || 2) * condDmg(c ?? 100) * 10) / 10}${g?.big ? ' · dismembers' : ''}`]); if (g?.auto) rows.push(['Fire', 'semi / full auto']); }
     else if (it.melee) rows.push(['Class', /Sword|Machete/.test(n) ? 'sharp melee' : 'blunt melee']);
@@ -144,11 +148,11 @@ export function buildInventory({ player: P, MS, life, setPaused }) {
     else {
       const filt = CATS[st.cat] || CATS.ALL, kg = totalKg(), cap = capKg();
       const slots = ['primary', 'secondary'].map(s => { const n = P.loadout[s], c = P.cond?.[s] ?? 100, isW = n && ITEMS[n]?.cat === 'weapon', ic = n ? ICON(n) : null, W = isW ? weaponOf(n) : null, a = W?.clip ? P.ammo?.[W.key] : null;
-        return `<div class="slot${P.activeSlot === s ? ' act' : ''}" data-slot="${s}" data-id="${n ? 'slot:' + s : ''}"><small>${s.toUpperCase()}${P.activeSlot === s ? ' ◂ ACTIVE' : ''}</small><div class="nm">${n || '— empty —'}</div>${isW ? `<small>${Math.round(c)}%${a ? ` · ${a.clip}/${a.res === Infinity ? '∞' : a.res}` : ''}</small><div class="cb" style="left:6px;right:6px;bottom:6px"><i style="width:${c}%;background:${condCol(c)}"></i></div>` : ''}${ic ? `<img src="icons/${ic}.svg">` : ''}</div>`; }).join('');
-      const tiles = L.out.map(t => { const it = item(t.n), known = SV.known[t.n] || it.cat !== 'weapon', c = t.w?.c, ic = ICON(t.n), dim = st.cat !== 'ALL' && !filt(it);
-        return `<div class="tile${t.r ? ' rot' : ''}${dim ? ' dim' : ''}${st.sel === t.id ? ' sel' : ''}" data-id="${t.id}" style="left:${t.x * CELL}px;top:${t.y * CELL}px;width:${t.gw * CELL}px;height:${t.gh * CELL}px;background:${known ? RARITY[rarOf(t.n)] : '#2a2a2e'}">${known ? `${SHORT(t.n)}${ic ? `<img src="icons/${ic}.svg">` : ''}${t.k > 1 ? `<span class="k">×${t.k}</span>` : ''}${c != null ? `<div class="cb"><i style="width:${c}%;background:${condCol(c)}"></i></div>` : ''}` : '<div class="unk">?</div>'}</div>`; }).join('');
+        return `<div class="slot${P.activeSlot === s ? ' act' : ''}" data-slot="${s}" data-id="${n ? 'slot:' + s : ''}"><small>${s.toUpperCase()}${P.activeSlot === s ? ' ◂ ACTIVE' : ''}</small><div class="nm">${n || '— empty —'}</div>${isW ? (() => { const F = skinInfo(slotSkin(P, s)); return `<small style="color:${F.tc};display:block">${F.name} finish</small>`; })() : ''}${isW ? `<small>${Math.round(c)}%${a ? ` · ${a.clip}/${a.res === Infinity ? '∞' : a.res}` : ''}</small><div class="cb" style="left:6px;right:6px;bottom:6px"><i style="width:${c}%;background:${condCol(c)}"></i></div>` : ''}${ic ? `<img src="icons/${ic}.svg">` : ''}</div>`; }).join('');
+      const tiles = L.out.map(t => { const it = item(t.n), known = SV.known[t.n] || it.cat !== 'weapon', c = t.w?.c, ic = ICON(t.n), dim = st.cat !== 'ALL' && !filt(it), F = t.w ? skinInfo(t.w.s) : null, fx = known && F && !/Common/.test(F.tier) ? `;box-shadow:inset 0 0 0 2px ${F.tc}` : '';
+        return `<div class="tile${t.r ? ' rot' : ''}${dim ? ' dim' : ''}${st.sel === t.id ? ' sel' : ''}" data-id="${t.id}" style="left:${t.x * CELL}px;top:${t.y * CELL}px;width:${t.gw * CELL}px;height:${t.gh * CELL}px;background:${known ? RARITY[rarOf(t.n)] : '#2a2a2e'}${fx}" title="${known && F ? F.name : ''}">${known ? `${SHORT(t.n)}${ic ? `<img src="icons/${ic}.svg">` : ''}${t.k > 1 ? `<span class="k">×${t.k}</span>` : ''}${c != null ? `<div class="cb"><i style="width:${c}%;background:${condCol(c)}"></i></div>` : ''}` : '<div class="unk">?</div>'}</div>`; }).join('');
       const ammo = Object.entries(P.ammo || {}).filter(([k, a]) => CALIBRES[k] && ((a.res || 0) + (a.clip || 0)) > 0).map(([k, a]) => `<tr><td>${CALIBRES[k].name}</td><td>${a.res === Infinity ? '∞' : (a.res || 0) + (a.clip || 0)}</td></tr>`).join('');
-      const C = st.cont, cpane = C ? `<div class="col"><b>${C.c.name.toUpperCase()}</b><div class="shop cont">${C.items.length ? C.items.map((o, i) => { const hid = i >= C.revealed; const lab = o.ammo ? `${CALIBRES[o.ammo]?.name || o.ammo} ×${o.k}` : o.cash ? `$${o.cash}` : `${o.n}${o.k > 1 ? ' ×' + o.k : ''}${o.c != null ? ` (${Math.round(o.c)}%)` : ''}`;
+      const C = st.cont, cpane = C ? `<div class="col"><b>${C.c.name.toUpperCase()}</b><div class="shop cont">${C.items.length ? C.items.map((o, i) => { const hid = i >= C.revealed; if (!hid && o.n && ITEMS[o.n]?.cat === 'weapon') o.s ||= rollSkin(); const lab = o.ammo ? `${CALIBRES[o.ammo]?.name || o.ammo} ×${o.k}` : o.cash ? `$${o.cash}` : `${o.n}${o.k > 1 ? ' ×' + o.k : ''}${o.c != null ? ` (${Math.round(o.c)}%)` : ''}${o.s && o.s !== 'factory' && o.s !== 'worn' ? ` · ${skinInfo(o.s).name}` : ''}`;
         return `<div data-take="${hid ? '' : i}" style="${hid ? 'opacity:.5' : `background:${o.n ? RARITY[rarOf(o.n)] : '#2a3a2a'}`}"><span>${hid ? (i === C.revealed ? 'searching…' : '???') : lab}</span><span>${hid ? '' : o.n ? item(o.n).kg.toFixed(1) + ' kg' : ''}</span></div>`; }).join('') : '<div><span>— empty —</span></div>'}</div><span class="btn${C.items.length && C.revealed >= C.items.length ? '' : ' off'}" data-a="takeall">TAKE ALL</span><span class="btn" data-a="closecont">DONE (E)</span></div>` : '';
       const right = cpane || (st.tab === 'TRADE' ? `<div class="col"><b>${SHOPS[st.trade].name}</b><div class="shop">${SHOPS[st.trade].items.map(x => { const [n, rq] = Array.isArray(x) ? x : [x, 0], lock = (SV.rep?.lanewatch || 0) < rq && st.trade === 'lanewatch'; return `<div class="${lock ? 'lock' : ''}" data-buy="${lock ? '' : n}"><span>${n}${lock ? ` (rep ${rq})` : ''}</span><span>$${price(n)}</span></div>`; }).join('')}${SHOPS[st.trade].ammo.map(k => `<div data-ammo="${k}"><span>${CALIBRES[k]?.name} ×${AMMO_BOX[k]}</span><span>$${Math.ceil(AMMO_BOX[k] * (CALIBRES[k]?.$ || 1))}</span></div>`).join('')}</div></div>` : '');
       body = `<div class="cats">${Object.keys(CATS).map(c => `<i data-cat="${c}" class="${st.cat === c ? 'on' : ''}">${c}</i>`).join('')}</div>
@@ -193,10 +197,10 @@ ${right ? '' : `<div class="col"><div class="insp">${inspHTML(findE(st.sel))}</d
   function take(i) { const C = st.cont; if (!C) return; const o = C.items[i]; if (!o || i >= C.revealed) return; C.items.splice(i, 1); C.revealed--;
     if (o.ammo) { P.ammo ??= {}; const a = P.ammo[o.ammo] ??= { clip: 0, res: 0 }; if (a.res !== Infinity) a.res += o.k; }
     else if (o.cash) SV.cash = (SV.cash || 0) + o.cash;
-    else if (ITEMS[o.n]?.cat === 'weapon') SV.wpn.push({ id: 'w' + Math.random().toString(36).slice(2, 9), n: o.n, c: o.c ?? 100 });
+    else if (ITEMS[o.n]?.cat === 'weapon') SV.wpn.push({ id: 'w' + Math.random().toString(36).slice(2, 9), n: o.n, c: o.c ?? 100, ...(o.s ? { s: o.s } : {}) });
     else SV.inv[o.n] = (SV.inv[o.n] || 0) + o.k;
     C.onChange?.(); save(); window.__sfxBuy?.(); }
-  function store(e) { const C = st.cont; if (!C || e.slot) return; if (e.w) { SV.wpn.splice(SV.wpn.indexOf(e.w), 1); delete SV.gpos[e.id]; C.items.push({ n: e.n, k: 1, c: e.w.c }); } else { SV.inv[e.n]--; const ex = C.items.find(o => o.n === e.n && o.c == null); if (ex) ex.k++; else C.items.push({ n: e.n, k: 1 }); } C.revealed++; C.onChange?.(); save(); }
+  function store(e) { const C = st.cont; if (!C || e.slot) return; if (e.w) { SV.wpn.splice(SV.wpn.indexOf(e.w), 1); delete SV.gpos[e.id]; C.items.push({ n: e.n, k: 1, c: e.w.c, s: ensureSkin(e.w) }); } else { SV.inv[e.n]--; const ex = C.items.find(o => o.n === e.n && o.c == null); if (ex) ex.k++; else C.items.push({ n: e.n, k: 1 }); } C.revealed++; C.onChange?.(); save(); }
   function revealStep() { const C = st.cont; if (!C || !st.open) return; if (C.revealed < C.items.length) { C.revealed++; C.c.seen = C.revealed; render(); C.tm = setTimeout(revealStep, window.__QA_FASTEXAM ? 30 : 450); } }
   function act(a) { if (a === 'takeall') { const C = st.cont; while (C && C.items.length && C.revealed > 0) take(0); render(); return; } if (a === 'closecont') { api.toggle(false); return; } if (a === 'store') { const e2 = findE(st.sel); if (e2) store(e2); st.sel = null; render(); return; }
     const e = findE(st.sel); if (!e && a !== 'exam') return;

@@ -42,6 +42,7 @@ import { buildCasino } from './casino.js';
 import { buildLamps } from './lamps.js';
 import { buildPoles } from './poles.js';
 import { buildSigns } from './signs.js';
+import { installSideQuests } from './sidequests.js';
 import { buildVlad } from './vlad.js';
 import { buildInventory } from './inventory.js';
 import { buildContainers } from './containers.js';
@@ -555,6 +556,7 @@ async function main() {
   if (EASTD) try { window.__FARMS = buildFarms({ scene, ground, T, col, treeCards, E: EASTD }); } catch (e) { console.warn('farms', e); }   // M8b north farmland
   try { const BUS = buildBus({ scene, S, ground, T, col, DAY, player, MS, life: LIFE }); window.__BUS = BUS; if (BUS) (window.__TICKS ||= []).push(dt => BUS.update(dt)); } catch (e) { console.warn('bus', e); }
   try { const JOBS = installFactionJobs({ MS, life: LIFE, ground }); window.__JOBS = JOBS; MS?.gate?.(); } catch (e) { console.warn('factionjobs', e); }   // t359u: six faction jobs
+  installSideQuests({ MS, life: LIFE }).then(d => { window.__SQ = d; MS?.gate?.(); }).catch(e => console.warn('sidequests', e));   // M13: eight East-side side quests
   // M6c: split the merged city-sized static meshes into culled 220 m chunks + fog-distance cull (was ~9 M tris every frame)
   let CHUNK = null; if (new URLSearchParams(location.search).get('chunk') !== '0') try { const inGrp = (o, nm) => { for (let q = o; q; q = q.parent) if (nm.includes(q.name)) return true; return false; };
     scene.updateMatrixWorld(true); CHUNK = chunkStatic(scene, { skip: [o => (inGrp(o, ['eastside']) && !inGrp(o, ['eastcoast'])) || inGrp(o, ['cars', 'traffic', 'npcs', 'player'])] }); if (window.__QA) window.__QA.CHUNK = CHUNK; } catch (e) { console.warn('chunker', e); }

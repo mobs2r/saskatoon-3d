@@ -4,6 +4,7 @@
 // (no clipping); the viewmodel draws on top of the world. Scroll back out to return to the TPS rig.
 import * as THREE from 'three';
 import { makeGun } from './playerfx.js';
+import { applySkin, heldSkin } from './skins.js';
 import { weaponOf } from './gtahud.js';
 
 export function buildFPView({ scene, camera, player: P, input }) {
@@ -20,7 +21,7 @@ export function buildFPView({ scene, camera, player: P, input }) {
   function update(dt, on, cam) {
     vm.visible = on; if (!on) { if (cur) cur.visible = false; return; }
     const name = P.weapon(), wi = name ? weaponOf(name) : null; let key = wi ? (wi.model || wi.key) : null; if (key === 'board' || key === 'melee') key = key === 'melee' ? 'hockey' : null;
-    if (key !== curKey) { if (cur) cur.visible = false; cur = key ? (guns[key] ||= (() => { const g = makeGun(key); top(g); vm.add(g); return g; })()) : null; curKey = key; if (cur) cur.visible = true; }
+    if (key !== curKey) { if (cur) cur.visible = false; cur = key ? (guns[key] ||= (() => { const g = makeGun(key); top(g); vm.add(g); return g; })()) : null; curKey = key; if (cur) cur.visible = true; } if (cur) applySkin(cur, heldSkin(P));   // M14 rolled finish
     const U = cur?.userData || {}, melee = U.key === 'melee', long = !!U.long;
     const ads = input?.rmb && !melee && !P.driving ? 1 : 0; st.ads += (ads - st.ads) * Math.min(1, dt * 14);
     const sp = Math.hypot(P.hv?.x || 0, P.hv?.y || 0), sprint = P.sprint && sp > 4 && !ads;

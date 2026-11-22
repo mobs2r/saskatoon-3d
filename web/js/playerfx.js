@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import { weaponInfo, weaponOf } from './gtahud.js';
 import { SK } from './player.js';
 import { swordMesh } from './swordmesh.js';
+import { applySkin, heldSkin } from './skins.js';
 
 const M = {}; const mat = (c) => M[c] ??= new THREE.MeshBasicMaterial({ color: c });
 function part(g, geo, c, x, y, z, rx = 0, ry = 0, rz = 0) { const m = new THREE.Mesh(geo, mat(c)); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); g.add(m); return m; }
@@ -131,7 +132,7 @@ export function buildPlayerFx({ player: P, input, scene, cam, camState }) {
     if (!key && aiming && now - shotT < 0.9) key = '22';   // the bottomless fallback .22
     const want0 = key && !driving && P.obj.visible !== false && (!skate || aiming || U0long(key)) ? key : null, want = want0 === 'melee' ? 'hockey' : want0;
     if ((cur?.userData.v || null) !== want) { if (cur) cur.visible = false; cur = want ? (guns[want] ||= (() => { const g = makeGun(want); scene.add(g); return g; })()) : null; if (cur) cur.visible = true; }
-    if (!cur) return;
+    if (!cur) return; applySkin(cur, heldSkin(P));   // M14 rolled finish
     let gripOn = false; const U = cur.userData, melee = U.key === 'melee', ka = ease('aim', aiming && !melee ? 1 : 0, 14, dt); recoil = Math.max(0, recoil - dt * 7);
     const reloading = (P.reloadUntil || 0) > performance.now(), bolting = U.key === 'frost' && (P.boltUntil || 0) > performance.now() && now - shotT > 0.35;
     if (camState && (!window.__POST || window.__AIMCAM)) { const cp = (camState.pitch || 0) * 0.6; camDir.set(Math.cos(camState.yaw) * Math.cos(cp), -Math.sin(cp), -Math.sin(camState.yaw) * Math.cos(cp)); } else cam.getWorldDirection(camDir); const sw = window.__CRIP?.sway || [0, 0]; aimDir.copy(camDir); aimDir.y += sw[1] * 0.8 + recoil * (U.long ? 0.18 : 0.3) - (reloading ? 0.6 : 0); { const yaw = Math.atan2(aimDir.x, aimDir.z) + sw[0] * 0.8; const h = Math.hypot(aimDir.x, aimDir.z); aimDir.x = Math.sin(yaw) * h; aimDir.z = Math.cos(yaw) * h; } aimDir.normalize();
