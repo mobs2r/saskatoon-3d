@@ -220,7 +220,7 @@ export function buildEastSide({ scene, S, ground, T, col, DAY, treeCards, camera
     t.col = true; return grp;
   }
   const poleM = mat({ map: T.steel, tint: 0x8a8e90 }), lampM = mat(0xffc070);
-  const medGrass = mat({ map: T.grass_dormant, tint: 0xb8b8a0 }), medKerb = mat({ map: T.concrete, tint: 0xc8c4bc }); medGrass.side = medKerb.side = THREE.DoubleSide;
+  const medGrass = mat({ map: T.grass_dormant, tint: 0x86955f }), medKerb = mat({ map: T.concrete, tint: 0xc8c4bc }); medGrass.side = medKerb.side = THREE.DoubleSide;
   let inflight = 0;
   function fetchTile(t) { t.st = 1; inflight++; fetch(E.vurl(`data/east/tiles/t_${t.k}.json`)).then(r => r.json()).then(d => { filterTile(d); t.data = d; t.st = 2; }).catch(e => { console.warn('tile', t.k, e); t.st = -1; }).finally(() => inflight--); }
   // --- coast skin (2 m) chunks near the player ---
