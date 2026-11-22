@@ -279,9 +279,10 @@ export function terrainMaterial(T, meta) {
           vec3 g2 = texture2D(tGrass, uv * 0.31 + 0.17).rgb;
           float n1 = vnoise(wxy * 0.18), n2 = vnoise(wxy * 0.9), n3 = vnoise(wxy * 3.7);
           base = mix(base, g2, 0.45);
-          base *= mix(vec3(1.08, 1.02, 0.86), vec3(0.78, 0.84, 0.66), n1);     // straw <-> olive
+          base *= mix(vec3(1.02, 1.0, 0.9), vec3(0.8, 0.84, 0.72), n1);   // M12d: less yellow     // straw <-> olive
           base *= 0.86 + 0.22 * n2 + 0.1 * (n3 - 0.5);
-          base *= vec3(1.06, 1.0, 0.84);                                          // dry tan, late-fall
+          base *= vec3(1.02, 1.0, 0.9);                                          // dry tan, late-fall
+          base = mix(vec3(dot(base, vec3(0.3, 0.59, 0.11))), base, 0.62) * vec3(0.93, 1.0, 0.9);   // M12d: medians/lawns read dull olive-grey like the 2009 refs, not straw yellow
           // brown + yellow leaf litter: drifts against edges/low spots plus scattered single leaves
           float drift = smoothstep(0.66, 0.9, vnoise(wxy * 0.32 + 3.1)), scat = step(0.93, hash(floor(wxy * 5.0))) * 0.7;   // M12: much less litter on open lawns (Nov: raked/blown, brown not orange)
           vec3 lf = texture2D(tLeaves, uv * 1.7).rgb * mix(vec3(0.95, 0.80, 0.55), vec3(0.62, 0.48, 0.34), vnoise(wxy * 2.3));
@@ -313,7 +314,7 @@ export function terrainMaterial(T, meta) {
           vec3 rk = texture2D(tConc, vec2(wxy.x - wxy.y, vWorld.y) / 7.0).rgb * vec3(0.62, 0.6, 0.57) * (0.8 + 0.08 * sin(vWorld.y * 1.3 + 3.0 * vnoise(sp * 0.03)) + 0.3 * vnoise(sp * 0.6));
           base = mix(base, mix(soil, rk, smoothstep(0.66, 0.42, vUpN)), smoothstep(0.82, 0.6, vUpN)); }
         float lv = m.g * (0.7 + 0.6 * vnoise(wxy * 0.6));
-        base = mix(base, texture2D(tLeaves, uv).rgb * vec3(0.82, 0.70, 0.55), clamp(lv * 0.7, 0.0, 0.5));   // M12: leaf cover (under trees) browner and thinner
+        base = mix(base, texture2D(tLeaves, uv).rgb * vec3(0.82, 0.70, 0.55), clamp(lv * 0.55, 0.0, 0.35));   // M12: leaf cover (under trees) browner and thinner
         // sparse dusting: only strongest patches, broken up at fine scale
         float sn = smoothstep(0.55, 0.95, m.b) * smoothstep(0.55, 0.75, vnoise(wxy * 1.3)) * uSnowAmt;
         base = mix(base, texture2D(tSnow, uv).rgb, sn);

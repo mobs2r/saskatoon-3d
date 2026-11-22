@@ -149,7 +149,7 @@ export function buildBwNorth({ S, ground, col, scene }) {
   const RED = C(0xb42a22), BLK = C(0x161616), STEEL = C(0x7a7e82);
   const lamp = (x, y, a, dbl, banner) => { const z = gz(x, y); box(x, y, z, 0.32, 0.32, 0.7, a, BLK); box(x, y, z, 0.14, 0.14, 4.6, a, BLK);
     if (dbl) { box(x, y, z + 4.2, 1.3, 0.09, 0.09, a, BLK); for (const s of [-0.62, 0.62]) basic.push([x + Math.cos(a) * s, y + Math.sin(a) * s, z + 4.55, 0.28]); } else basic.push([x, y, z + 4.95, 0.3]);
-    lights.push(V(x, y, z + 4.5)); col.addCircle(x, y, 0.18, { kind: 'pole' }); if (banner) banners.push([x, y, z + 3.0, a]); };
+    lights.push(V(x, y, z + 4.5)); (window.__LAMPQ ||= []).push([x, y, 0]); col.addCircle(x, y, 0.18, { kind: 'pole' }); if (banner) banners.push([x, y, z + 3.0, a]); };
   const banners = [];
   const bench = (x, y, a) => { const z = gz(x, y); for (const s of [-0.7, 0.7]) box(x + Math.cos(a) * s, y + Math.sin(a) * s, z, 0.08, 0.5, 0.42, a, BLK); box(x, y, z + 0.42, 1.8, 0.48, 0.06, a, RED); box(x - Math.sin(a) * -0.24, y + Math.cos(a) * -0.24, z + 0.5, 1.8, 0.05, 0.4, a, RED); col.addBox(x, y, 1.8, 0.5, a, { zTop: z + 0.5, kind: 'bench' }); };
   const guard = (x, y) => { const z = gz(x, y); for (let k = 0; k < 6; k++) { const a = k / 6 * 6.283; box(x + Math.cos(a) * 0.42, y + Math.sin(a) * 0.42, z, 0.04, 0.04, 1.4, a, BLK); } cyl(x, y, z + 1.3, 0.44, 0.08, RED, 10); cyl(x, y, z + 0.5, 0.44, 0.05, RED, 10); col.addCircle(x, y, 0.45, { zTop: z + 1.4, kind: 'pole' }); };

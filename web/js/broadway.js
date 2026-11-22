@@ -333,7 +333,7 @@ export function buildBroadway({ S, ground, T = {}, col }) {
       put(iron, x, y, z + 0.45, 0.36, 0.36, 0.9); put(iron, x, y, z + 2.6, 0.13, 0.13, 3.6); put(iron, x, y, z + 1.0, 0.24, 0.24, 0.12); put(iron, x, y, z + 4.35, 0.22, 0.22, 0.1);
       put(iron, x, y, z + 4.95, 0.34, 0.34, 0.08); put(iron, x, y, z + 5.06, 0.16, 0.16, 0.18); put(headD, x, y, z + 4.65, 0.36, 0.36, 0.52); put(headN, x, y, z + 4.65, 0.36, 0.36, 0.52, 0, new THREE.Color(1, 0.86, 0.58));
       put(iron, x - s * 0.3, y, z + 3.9, 0.6, 0.04, 0.04); banners.push([x - s * 0.62, y, z + 3.25, s]);
-      col?.addCircle(x, y, 0.2, { kind: 'pole' }); lights.push({ pos: V(x, y, z + 4.4), col: new THREE.Color(0.75, 0.6, 0.4), r: 7.5 }); }
+      col?.addCircle(x, y, 0.2, { kind: 'pole' }); lights.push({ pos: V(x, y, z + 4.4), col: new THREE.Color(0.75, 0.6, 0.4), r: 7.5 }); (window.__LAMPQ ||= []).push([x, y, 0]); }
     // coin parking meters at the stall ticks
     for (let y = ya + 7.5; y <= yb - 7.5; y += 6.4) { if (isDrive(y, s)) continue; const x = X(y, H + 0.42), z = Z(x, y);
       put(steel, x, y, z + 0.55, 0.07, 0.07, 1.1); put(steel, x, y, z + 1.22, 0.2, 0.15, 0.3); put(boxes, x, y, z + 1.3, 0.16, 0.16, 0.1, 0, new THREE.Color(0.55, 0.6, 0.62)); col?.addCircle(x, y, 0.1, { kind: 'pole', zTop: z + 1.4 }); }

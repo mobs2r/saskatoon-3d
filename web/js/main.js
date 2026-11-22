@@ -38,6 +38,10 @@ import { preTenth, buildTenth, TENTH_CARS } from './tenth.js';
 import { preRuins, ruinCars, buildRuins } from './ruins.js';
 import { buildLitter } from './litter.js';
 import { buildCarnage } from './carnage.js';
+import { buildCasino } from './casino.js';
+import { buildLamps } from './lamps.js';
+import { buildPoles } from './poles.js';
+import { buildSigns } from './signs.js';
 import { buildVlad } from './vlad.js';
 import { buildInventory } from './inventory.js';
 import { buildContainers } from './containers.js';
@@ -65,7 +69,6 @@ import { buildCripple } from './cripple.js';
 import { buildPlayerFx } from './playerfx.js';
 import { prepSouth, buildSouth } from './south.js';
 import { buildExpo } from './expo.js';
-import { buildCasino } from './casino.js';
 import { buildListings } from './listings.js';
 import { prepRiverLanding, buildRiverLanding } from './riverlanding.js';
 import { prepRail, buildRail } from './rail.js';
@@ -248,7 +251,8 @@ async function main() {
   try { scene.add(buildChurches({ S, ground, col })); scene.add(buildBwSite({ S, ground, col })); } catch (e) { console.warn('bw2009 churches/site', e); }
   try { scene.add(buildUnderpass(ground, T, col, Geo)); } catch (e) { console.warn('underpass', e); }
   // 2007 parked cars (original models) — the old CC0 car set is removed
-  let CARS = null; try { CARS = await buildCars(ground, col, [...(PH?.cars || []), ...PELICAN_CARS, ...(BWY?.cars || []), ...(() => { try { return ruinCars(BWY?.cars, S); } catch (e) { console.warn('ruinCars', e); return []; } })(), ...militaryCars(S), ...TENTH_CARS, { m: 'silverado', x: -189.2, y: 683.6, z: 13.52, a: 114, c: 'maroon', wreck: true } /* Ron's pickup at the Traffic Bridge break (LW2) */]); scene.add(CARS); } catch (e) { console.warn('cars', e); }
+  const PARKED = await fetch('data/east/parked.json').then(r => r.json()).catch(() => []);   // M12d: 2009-ref curb parking density (tools/m12_parked.py)
+  let CARS = null; try { CARS = await buildCars(ground, col, [...PARKED, ...(PH?.cars || []), ...PELICAN_CARS, ...(BWY?.cars || []), ...(() => { try { return ruinCars(BWY?.cars, S); } catch (e) { console.warn('ruinCars', e); return []; } })(), ...militaryCars(S), ...TENTH_CARS, { m: 'silverado', x: -189.2, y: 683.6, z: 13.52, a: 114, c: 'maroon', wreck: true } /* Ron's pickup at the Traffic Bridge break (LW2) */]); scene.add(CARS); } catch (e) { console.warn('cars', e); }
   const PROPS = buildProps(S, ground, T, col, null); scene.add(PROPS);
 
   // light drifting flurries (PS2-style soft round flakes, camera-relative box, wind drift) — hidden indoors and in the tunnel
@@ -527,8 +531,9 @@ async function main() {
   let TITLE = null;
   let BVD = null; try { BVD = buildBuenaVista({ scene, S, ground, col, life: LIFE, makePerson }); window.__BV = BVD; (window.__TICKS ||= []).push(dt => BVD.update?.(dt)); } catch (e) { console.warn('buenavista', e); }
   try { const TEN = buildTenth({ scene, S, ground, col }); window.__TENTH = TEN; } catch (e) { console.warn('tenth', e); }
-  { const D2 = window.__DAY || DAY; let nL = 0; if (D2?.addLight) for (const pr of S.props) { if (pr[0] !== 'light') continue; const h = Math.abs(Math.sin(pr[1] * 12.9898 + pr[2] * 78.233) * 43758.5453) % 1; if (h > 0.34) continue;   // M12 RE/SH nights: a third of the street lamps still burn on scavenged generators — harsh sodium pools, some flickering
-      const fl = h < 0.06, ph = h * 900; D2.addLight({ pos: V(pr[1], pr[2], (pr[3] ?? ground.at(pr[1], pr[2])) + 5.0), col: new THREE.Color(2.3, 1.45, 0.62), r: 13, pri: 1.1, k: () => { const n = D2.n || 0; if (n < 0.35) return 0; if (!fl) return 1.0; const t = performance.now() / 1000 + ph; return (Math.sin(t * 13) + Math.sin(t * 3.1)) > -0.6 ? 1.0 : 0.05; } }); nL++; } console.log('lamp pools', nL); }
+  buildSigns({ scene, T }).then(r => { window.__SIGNS = r; }).catch(e => console.warn('signs', e));   // M12d generic storefront signs + awnings
+  buildPoles({ scene, ground, T, col }).then(r => { window.__POLES = r; }).catch(e => console.warn('poles', e));   // M12d back-lane power poles + lines
+  buildLamps({ scene, ground, player, DAY: window.__DAY || DAY }).then(r => { window.__LAMPS = r; }).catch(e => console.warn('lamps', e));   // M12d sodium pools (per-pixel ground patches + point lights), old box + east tiles
   buildCarnage({ scene, ground, T, col, player }).then(r => { window.__CARNAGE = r; }).catch(e => console.warn('carnage', e));   // M12b ramps/bodies/blood/debris/loot
   (window.__TICKS ||= []).push(function litterOnce() { const j = window.__TICKS.indexOf(litterOnce); if (j >= 0) window.__TICKS.splice(j, 1); try { window.__LITTER = buildLitter({ scene, S, ground, player }); } catch (e) { console.warn('litter', e); } });   /* first frame: deck/curb surfaces exist by then */
   try { const RU = buildRuins({ scene, S, ground, col, cx: S._bwcx }); window.__RUINS = RU; (window.__TICKS ||= []).push(dt => RU.update(dt)); } catch (e) { console.warn('ruins', e); }

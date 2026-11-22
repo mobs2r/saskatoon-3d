@@ -303,7 +303,7 @@ export function buildRoads(S, ground, T) {
   // M11 C2: junction aprons (roadfix.js) — own mesh pushed back with a polygon offset so the strips always win where they overlap
   const apr = new Geo(); try { S.__aprTris = drawAprons(S.__rfx, ground, V, recQuads(apr)); } catch (e) { console.warn('aprons', e); }
   // lane markings (painted, worn): yellow centre lines on two-way roads, white lane dashes, edge lines on freeways
-  const mk = new Geo(false, true), YEL = new THREE.Color(0.78, 0.62, 0.18), WHT = new THREE.Color(0.82, 0.82, 0.78);
+  const mk = new Geo(false, true), YEL = new THREE.Color(1.0, 0.8, 0.22), WHT = new THREE.Color(1.3, 1.3, 1.24);   // M12d: brighter paint so dashes read on the lighter M12 asphalt
   const line = (pts, o, wd, col, dash, off) => {
     let s0 = 0;
     for (let i = 0; i < pts.length - 1; i++) {
@@ -326,7 +326,7 @@ export function buildRoads(S, ground, T) {
     else {
       line(pts, 0.12, 0.1, YEL, null, off); line(pts, -0.12, 0.1, YEL, null, off);
       const per = Math.floor(n / 2), lw = (hw - (r.div ? 0.6 : 0)) / Math.max(1, per);
-      for (let i = 1; i < per; i++) for (const sg of [-1, 1]) line(pts, sg * i * lw, 0.12, WHT, [3, 12], off);
+      for (let i = 1; i < per; i++) for (const sg of [-1, 1]) line(pts, sg * i * lw, 0.15, WHT, [3, 12], off);
       if (r.k === 'motorway' || r.div) for (const sg of [-1, 1]) line(pts, sg * (hw - 0.4), 0.15, WHT, null, off);
     }
   }
