@@ -186,7 +186,7 @@ export function buildBroadway({ S, ground, T = {}, col }) {
 
   // ---------- storefront facades ----------
   const theatreB = S.buildings.find(b => b.f.length >= 3 && pip(255, 369, b.f));
-  const used = new Set(), nightG = new Geo(false, true), upperNight = new Geo(false, true);
+  const used = new Set(), nightG = new Geo(false, true), upperNight = new Geo(false, true); const fills = [];
   for (const b of S.buildings) {
     if (b.f.length < 3 || ['church', 'school'].includes(b.k)) continue;
     let ring = b.f; let A = 0; for (let i = 0; i < ring.length; i++) { const p = ring[i], q = ring[(i + 1) % ring.length]; A += p[0] * q[1] - q[0] * p[1]; } if (A < 0) ring = ring.slice().reverse();
@@ -206,8 +206,9 @@ export function buildBroadway({ S, ground, T = {}, col }) {
     const isTheatre = theatreB && b.id === theatreB.id;
     let name = HERO[b.id]?.shops?.[0]?.n || (b.n ? (NAME[b.n] ?? b.n) : null);
     if (!name) { const o = OLD.find(([x, y]) => pip(x, y, b.f)) || OLD.find(([x, y]) => !used.has(x + ',' + y) && Math.hypot(x - best.mx, y - best.my) < 7); if (o) { name = o[2]; used.add(o[0] + ',' + o[1]); } }
-    if (!name) name = FILL[Math.floor(hs(b.id) * FILL.length)];
+    if (!name) { let k = Math.floor(hs(b.id) * FILL.length); while (fills.some(([x, y, n]) => n === FILL[k] && Math.hypot(x - best.mx, y - best.my) < 40)) k = (k + 1) % FILL.length; name = FILL[k]; fills.push([best.mx, best.my, name]); }   // m23: no identical filler signs side by side
     if (isTheatre) name = null;
+    (window.__BWSIGNS ||= []).push({ id: b.id, osm: b.n || '', name, hero: !!HERO[b.id], shops: (HERO[b.id]?.shops || []).map(s => s.n), x: Math.round(best.mx), y: Math.round(best.my) });   // m23 store audit log
     facade(b, best, base, top, name, isTheatre);
   }
   function facade(b, E, base, top, name, isTheatre) {
