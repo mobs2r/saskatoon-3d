@@ -13,6 +13,7 @@ import { V, Geo, obb } from './world.js';
 import { psxMaterial, PSX } from './psx.js';
 import { HERO } from './bw2009.js';
 import { buildBwExtras } from './bw2009x.js';
+import { stripe063, logoPlane } from './brand063.js';
 
 export const BW = { half: 10.8, sw: 4.4, y0: -31.5, y1: 535 };
 // cross streets (OSM, intersection zones along Broadway): 8th (dual), 9th, Main (jogs), 10th, 11th, 12th
@@ -212,6 +213,7 @@ export function buildBroadway({ S, ground, T = {}, col }) {
   function facade(b, E, base, top, name, isTheatre) {
     const { a, L, ux, uy, nx, ny } = E, Hh = top - base, ppm = 40, w = Math.min(2048, Math.max(64, Math.round(L * ppm))), h = Math.min(1024, Math.max(64, Math.round(Hh * ppm))), sx = w / L, sy = h / Hh;
     const HS = HERO[b.id], r = rng(hs(b.id + 7)), st = HS ? [HS.wall, HS.trim, HS.mat] : STYLE[Math.floor(hs(b.id + 3) * STYLE.length)], house = b.k === 'house' && !HS, glass = [], upper = [];
+    const doors063 = [];   // m23: 0.63 door decal spots [u, z0] collected while painting
     const units = HS?.shops?.length || Math.max(1, Math.round(L / 7.5)), uw = L / units, sfz = 0.3 + WALK;   // storefront base above texture bottom
     const U0 = [], U1 = []; { let fixed = 0, nf = 0; for (let u = 0; u < units; u++) { const w0 = HS?.shops?.[u]?.w; if (w0) fixed += w0; else nf++; } const rest = nf ? Math.max(1, (L - fixed) / nf) : 0; let acc = 0; for (let u = 0; u < units; u++) { const w0 = HS?.shops?.[u]?.w || rest; U0.push(acc); acc += w0 * (L / Math.max(L, fixed + rest * nf)); U1.push(acc); } }
     const tex = ctex(w, h, (g) => {
@@ -262,6 +264,7 @@ export function buildBroadway({ S, ground, T = {}, col }) {
         if (r() < 0.45) { g.fillStyle = '#ff3a3a'; g.font = `bold ${Math.round(0.22 * sy)}px Questrial`; g.textAlign = 'center'; g.fillText('OPEN', X(gx1 - 0.55), Y(z0 + 1.95)); }
         const mull = Math.max(1, Math.round((gx1 - gx0) / 1.6)); for (let k = 1; k < mull; k++) { const mxx = gx0 + (gx1 - gx0) * k / mull; R(mxx - 0.04, z0 + 0.6, mxx + 0.04, z0 + 2.45, frame); }
         // recessed door + transom
+        if (HS?.shops?.[u]?.logo === '063') doors063.push([dX + dw / 2, z0]);   // m23: 0.63 door decal (placed as a logo plane after the facade)
         R(dX - 0.06, z0, dX + dw + 0.06, z0 + 2.3, '#141618'); pane(dX + 0.1, dX + dw - 0.1, z0 + 0.25, z0 + 2.15); glass.push([dX + 0.1, z0 + 0.25, dX + dw - 0.1, z0 + 2.15]);
         R(dX + (doorL ? dw - 0.2 : 0.12), z0 + 1.0, dX + (doorL ? dw - 0.14 : 0.18), z0 + 1.3, '#b8b8b0');
         for (let k = 0; k < Math.max(2, Math.round((x1 - x0) / 0.9)); k++) { const t0 = x0 + 0.1 + k * 0.9, t1 = Math.min(x1 - 0.1, t0 + 0.8); if (t1 > t0 + 0.2) { pane(t0, t1, z0 + 2.55, z0 + 2.92); glass.push([t0, z0 + 2.55, t1, z0 + 2.92]); } }
@@ -277,6 +280,7 @@ export function buildBroadway({ S, ground, T = {}, col }) {
     const fg = new Geo(), nc = Math.max(1, Math.ceil(L / 1.5)), nr = Math.max(1, Math.ceil(Hh / 1.2));   // subdivided so vertex-lit lamps fall off across the face
     for (let i = 0; i < nc; i++) for (let j = 0; j < nr; j++) { const u0 = L * i / nc, u1 = L * (i + 1) / nc, z0 = Hh * j / nr, z1 = Hh * (j + 1) / nr; fg.quad(Pq(u0, z0), Pq(u1, z0), Pq(u1, z1), Pq(u0, z1), [u0 / L, z0 / Hh, u1 / L, z0 / Hh, u1 / L, z1 / Hh, u0 / L, z1 / Hh]); }
     mesh(fg, psxMaterial({ map: tex }));
+    for (const [du, dz] of doors063) { const d = logoPlane(0.46); d.position.copy(V(a[0] + ux * du + nx * (o + 0.03), a[1] + uy * du + ny * (o + 0.03), base + dz + 1.45)); d.rotation.y = Math.atan2(nx, -ny); grp.add(d); }
     const lit = hs(b.id + 11) < 0.78 && decayLevel(b.id) !== 'burnt';
     for (const [x0, z0, x1, z1] of glass) if (lit) { const P = (u, z) => V(a[0] + ux * u + nx * (o + 0.02), a[1] + uy * u + ny * (o + 0.02), base + z); nightG.quad(P(x0, z0), P(x1, z0), P(x1, z1), P(x0, z1), [0, 0, 1, 0, 1, 1, 0, 1], 0, new THREE.Color(x1 - x0, z1 - z0, hs(b.id + x0))); }
     for (const [x0, z0, x1, z1] of upper) if (decayLevel(b.id) !== 'burnt' && hs(b.id + x0 * 13 + z0) < 0.3) { const P = (u, z) => V(a[0] + ux * u + nx * (o + 0.02), a[1] + uy * u + ny * (o + 0.02), base + z); upperNight.quad(P(x0, z0), P(x1, z0), P(x1, z1), P(x0, z1), [0, 0, 1, 0, 1, 1, 0, 1], 0, new THREE.Color(x1 - x0, z1 - z0, hs(b.id + x0 * 3))); }
@@ -303,6 +307,9 @@ export function buildBroadway({ S, ground, T = {}, col }) {
       const uwu = U1[u] - U0[u], sw = SH?.band ? uwu - 0.1 : uwu - 0.9, um = (U0[u] + U1[u]) / 2, cxm = a[0] + ux * um, cym = a[1] + uy * um, zs = base + 0.3 + WALK + 3.42;
       const sm = new THREE.Mesh(new THREE.BoxGeometry(0.14, SH?.band ? 0.72 : 0.62, sw), [new THREE.MeshBasicMaterial({ map: textTex(nm, bg, fgc, font, 1024, 112) }), ...Array(5).fill(new THREE.MeshBasicMaterial({ color: new THREE.Color(bg).multiplyScalar(0.6) }))]);
       sm.position.copy(V(cxm + nx * 0.14, cym + ny * 0.14, zs)); sm.rotation.y = ang; grp.add(sm);
+      if (SH?.logo === '063') {   // m23: 0.63 fascia = 2007 stripe band + the logo badge standing proud of it (user logo tex/logo_063.png)
+        sm.material[0] = new THREE.MeshBasicMaterial({ map: stripe063(1024, 128, 'PIZZA · COFFEE · BIG GULCH') });
+        const lg = logoPlane(1.3), lu = um - sw * 0.32; lg.position.copy(V(a[0] + ux * lu + nx * 0.23, a[1] + uy * lu + ny * 0.23, zs + 0.12)); lg.rotation.y = ang + Math.PI / 2; grp.add(lg); }
       if (SH?.neon) { const ne = new THREE.Mesh(new THREE.PlaneGeometry(sw * 0.8, 0.5), new THREE.MeshBasicMaterial({ map: textTex(nm, '#000000', fgc, font, 1024, 112), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false })); ne.position.copy(V(cxm + nx * 0.22, cym + ny * 0.22, zs)); ne.rotation.y = ang + Math.PI / 2; grp.add(ne); nightOn.push(ne); }
       if (SH ? !!SH.aw : hs(nm + 'aw') < 0.42) {
         const c1 = SH?.aw || bg, c2 = '#e8e2d2', at = ctex(64, 64, (g) => { for (let k = 0; k < 8; k++) { g.fillStyle = k % 2 ? c1 : c2; g.fillRect(k * 8, 0, 8, 64); } g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(0, 56, 64, 8); });

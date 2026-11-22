@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { V, obb } from './world.js';
 import { psxMaterial } from './psx.js';
+import { bucketPylon, stripe063, logoPlane } from './brand063.js';
 
 export function buildBwExtras({ grp, HS, E, base, top, Hh, WALK, ctex, textTex, lights, nightOn }) {
   const { a, L, ux, uy, nx, ny } = E, ang = Math.atan2(ny, nx), sfz = 0.3 + WALK;
@@ -25,11 +26,10 @@ export function buildBwExtras({ grp, HS, E, base, top, Hh, WALK, ctex, textTex, 
     if (x.t === 'bucket' || x.t === 'pole') { const gz0 = base + 0.3, W0 = (h) => V(x.wx, x.wy, gz0 + h), pm = psxMaterial({ tint: 0xc8ccd0 });
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 7.5, 10), pm); pole.position.copy(W0(3.75)); grp.add(pole);
       if (x.t === 'bucket') {   // the 0.63 spinning "big gulp" bucket on its pole (bw01)
-        const bk = new THREE.Group(); bk.position.copy(W0(8.6)); grp.add(bk);
-        const cup = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 0.85, 2.0, 16, 1, true), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, map: ctex(256, 96, (g, w, h) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h); for (let k = 0; k < 4; k++) { g.fillStyle = k % 2 ? '#e8321e' : '#f08020'; g.fillRect(0, 8 + k * 6, w, 6); } g.fillStyle = '#1a6a2a'; g.font = 'bold 40px Questrial'; g.textAlign = 'center'; g.fillText('0.63 · BIG GULCH', w / 2, 76); }) }));
-        bk.add(cup); const lid = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 0.18, 16), new THREE.MeshBasicMaterial({ color: 0xe8321e })); lid.position.y = 1.05; bk.add(lid);
-        const straw = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 1.6, 6), new THREE.MeshBasicMaterial({ color: 0xe8321e })); straw.position.set(0.3, 1.8, 0); straw.rotation.z = -0.25; bk.add(straw);
-        (window.__TICKS ||= []).push(dt => { bk.rotation.y += dt * 0.9; }); lights.push({ pos: W0(8.6), col: new THREE.Color(1, 0.8, 0.5), r: 7 }); }
+        // m23: the bucket is now the 0.63 logo badge (tex/logo_063.png on all 4 tapered faces, brand063.js); the red straw is kept
+        const BP = bucketPylon(W0(0), { h: 7.5, pole: false }), bk = BP.bk; grp.add(BP.grp);
+        const straw = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 1.6, 6), new THREE.MeshBasicMaterial({ color: 0xe8321e })); straw.position.set(0.35, 1.9, 0); straw.rotation.z = -0.25; bk.add(straw);
+         lights.push({ pos: W0(8.7), col: new THREE.Color(1, 0.8, 0.5), r: 7 }); }
       else { const sg = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.8, 0.4), new THREE.MeshBasicMaterial({ map: ctex(256, 136, (g, w, h) => { g.fillStyle = x.bg; g.fillRect(0, 0, w, h); g.strokeStyle = x.fg; g.lineWidth = 6; g.strokeRect(6, 6, w - 12, h - 12); g.fillStyle = x.fg; g.textAlign = 'center'; g.font = 'italic bold 56px Questrial'; g.fillText(x.text, w / 2, 70); g.font = '18px Questrial'; g.fillText(x.sub || '', w / 2, 110); }) }));
         sg.position.copy(W0(7.6)); sg.rotation.y = Math.PI / 2; grp.add(sg); }
       continue; }

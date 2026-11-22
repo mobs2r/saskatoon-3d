@@ -1,9 +1,10 @@
 // m21 GREYSTONE 8th St E strip (ref 8th-street-east_52.11470_-106.62684_180_200904): the lot south of 8th between Sommerfeld and
 // Grosvenor. Ref shows: asphalt lot with nose-in stalls in front of a convenience store, a tire & auto shop on the right with a tall
 // red/white pylon + yellow service van, a lot lamp, and a plaza pylon by Grosvenor. Both businesses still operate -> parody names
-// (7-TWELVE, A-OK TIRE). Additive only: dresses the existing OSM footprints 552416221 (north face y -117.7) and 552416220 (east face x 2234.5).
+// (0.63 - the user's 7-Eleven parody brand - and A-OK TIRE). Additive only: dresses the existing OSM footprints 552416221 (north face y -117.7) and 552416220 (east face x 2234.5).
 import * as THREE from 'three';
 import { Kit, mat, basic, signTex, ctex } from './kit3.js';
+import { logo063, stripe063, bucketPylon } from './brand063.js';
 export const GREY_CARS = [   // nose-in at the store front (a = -90 faces south) + the shop's service van
   ...[[2268.5, 'silver', 'civic'], [2271.4, 'black', 'sunfire'], [2277.2, 'navy', 'caravan'], [2280.1, 'white', 'civic'], [2286.0, 'champagne', 'sunfire'], [2291.8, 'maroon', 'f150']]
     .map(([x, c, m]) => ({ m, x, y: -114.6, a: -90, c })),
@@ -23,16 +24,21 @@ export function buildGreystone({ scene, ground, col, T }) {
   // concrete wheel stops
   const conc = mat({ map: T.concrete, tint: 0xb8b4ac });
   for (let x = 2268.45; x < 2296; x += 2.9) K.box(x, -116.7, gz(x, -116.7) + 0.1, 1.8, 0.25, 0.14, conc);
-  // 7-TWELVE: storefront glass, brick pilasters, striped fascia sign (north face y -117.7, x 2266..2296)
+  // 0.63: storefront glass, brick pilasters, striped fascia sign (north face y -117.7, x 2266..2296)
   const fy = -117.75, fz = gz(2281, fy - 0.5);
   const brick = mat({ map: T.brick || T.concrete, tint: 0x9a5a44 });
   K.box(2281, fy + 0.2, fz, 30, 0.4, 0.7, brick);                          // knee wall
   for (const x of [2266.3, 2281, 2295.7]) K.box(x, fy + 0.25, fz, 0.9, 0.5, 5.9, brick);   // m22: to the raised 6.0 m roof
   K.plane(2273.6, fy + 0.46, fz + 2.0, 13.8, 2.6, basic(0x23292c), Math.PI); K.plane(2288.4, fy + 0.46, fz + 2.0, 13.8, 2.6, basic(0x23292c), Math.PI);   // glass (m22: 2.6 m tall)
-  const s7 = signTex(1024, 64, '#f4f2ec', [{ t: '7-TWELVE', size: 40, color: '#c8401c', x: 440 }, { t: 'COFFEE · SLURPS · ATM', size: 20, color: '#2c6a3a', x: 840, bold: false }], { draw: (g, w, h) => { g.fillStyle = '#e8781e'; g.fillRect(0, 6, w, 7); g.fillStyle = '#2c8a44'; g.fillRect(0, 15, w, 7); g.fillStyle = '#c8241c'; g.fillRect(0, 51, w, 7); }, grime: 40 });
+  const s063 = stripe063(2048, 128, 'COFFEE · PIZZA · BIG GULCH · ATM');   // m23: 0.63 (user's 7-Eleven parody brand) stripe band (replaced the old placeholder text sign)
   K.box(2281, fy + 0.45, fz + 3.4, 30.6, 0.9, 2.5, mat(0x5a4636));   // m22: tall dark-brown fascia band (ref), 3.4..5.9 m
   K.box(2281, fy + 0.95, fz + 3.3, 30.6, 0.12, 0.12, mat(0x2a2420));   // drip edge
-  K.plane(2281, fy + 0.92, fz + 4.65, 28, 1.75, new THREE.MeshBasicMaterial({ map: s7, fog: true }), Math.PI);
+  K.plane(2281, fy + 0.92, fz + 4.65, 28, 1.75, new THREE.MeshBasicMaterial({ map: s063, fog: true }), Math.PI);
+  const lgM = new THREE.MeshBasicMaterial({ map: logo063(), fog: true });
+  K.plane(2290.5, fy + 0.98, fz + 4.7, 2.4, 2.4, lgM, Math.PI);   // logo badge proud of the band (viewer's left end, as on the Broadway 0.63)
+  { const dm = basic(0x141618); K.plane(2276.5, fy + 0.5, fz + 1.75, 2.0, 2.3, dm, Math.PI);   // double glass door with the 0.63 decals
+    for (const x of [2276.0, 2277.0]) K.plane(x, fy + 0.53, fz + 1.75, 0.5, 0.5, lgM, Math.PI); }
+  { const bx = 2277.5, by = -96.5; grp.add(bucketPylon(new THREE.Vector3(bx, gz(bx, by), -by), { h: 7.5 }).grp); }   // spinning 0.63 bucket pylon at the lot front (ref: pylon ~35 deg left of the 180 view)
   // A-OK TIRE & AUTO SERVICE: fascia on the east face (x 2234.5, y -154..-113) + 3 service bay doors
   const ex = 2234.55, ez = gz(ex + 0.5, -133);
   const sOk = signTex(1024, 64, '#f2f2f0', [{ t: 'A-OK  TIRE & AUTO SERVICE', size: 44, color: '#1c3a8a' }], { border: '#c82020', bw: 5, grime: 50 });
