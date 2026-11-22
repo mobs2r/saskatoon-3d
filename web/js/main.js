@@ -40,6 +40,7 @@ import { buildLitter } from './litter.js';
 import { buildCarnage } from './carnage.js';
 import { buildCasino } from './casino.js';
 import { buildGreystone, GREY_CARS } from './greystone.js';
+import { LOT063_CARS } from './bw2009.js';
 import { buildLamps } from './lamps.js';
 import { buildPoles } from './poles.js';
 import { buildSigns } from './signs.js';
@@ -255,7 +256,7 @@ async function main() {
   try { scene.add(buildUnderpass(ground, T, col, Geo)); } catch (e) { console.warn('underpass', e); }
   // 2007 parked cars (original models) — the old CC0 car set is removed
   const PARKED = await fetch('data/east/parked.json').then(r => r.json()).catch(() => []);   // M12d: 2009-ref curb parking density (tools/m12_parked.py)
-  let CARS = null; try { CARS = await buildCars(ground, col, [...PARKED, ...GREY_CARS, ...(PH?.cars || []), ...PELICAN_CARS, ...(BWY?.cars || []), ...(() => { try { return ruinCars(BWY?.cars, S); } catch (e) { console.warn('ruinCars', e); return []; } })(), ...militaryCars(S), ...TENTH_CARS, { m: 'silverado', x: -189.2, y: 683.6, z: 13.52, a: 114, c: 'maroon', wreck: true } /* Ron's pickup at the Traffic Bridge break (LW2) */]); scene.add(CARS); } catch (e) { console.warn('cars', e); }
+  let CARS = null; try { CARS = await buildCars(ground, col, [...PARKED, ...GREY_CARS, ...LOT063_CARS, ...(PH?.cars || []), ...PELICAN_CARS, ...(BWY?.cars || []), ...(() => { try { return ruinCars(BWY?.cars, S); } catch (e) { console.warn('ruinCars', e); return []; } })(), ...militaryCars(S), ...TENTH_CARS, { m: 'silverado', x: -189.2, y: 683.6, z: 13.52, a: 114, c: 'maroon', wreck: true } /* Ron's pickup at the Traffic Bridge break (LW2) */]); scene.add(CARS); } catch (e) { console.warn('cars', e); }
   const PROPS = buildProps(S, ground, T, col, null); scene.add(PROPS);
 
   // light drifting flurries (PS2-style soft round flakes, camera-relative box, wind drift) — hidden indoors and in the tunnel

@@ -11,7 +11,7 @@ import { maybeRussian } from './cyr.js';
 import { drawDecay, decayLevel } from './decay.js';
 import { V, Geo, obb } from './world.js';
 import { psxMaterial, PSX } from './psx.js';
-import { HERO } from './bw2009.js';
+import { HERO, ERA2009 } from './bw2009.js';
 import { buildBwExtras } from './bw2009x.js';
 import { stripe063, logoPlane } from './brand063.js';
 
@@ -190,9 +190,9 @@ export function buildBroadway({ S, ground, T = {}, col }) {
   for (const b of S.buildings) {
     if (b.f.length < 3 || ['church', 'school'].includes(b.k)) continue;
     let ring = b.f; let A = 0; for (let i = 0; i < ring.length; i++) { const p = ring[i], q = ring[(i + 1) % ring.length]; A += p[0] * q[1] - q[0] * p[1]; } if (A < 0) ring = ring.slice().reverse();
-    const cyb = ring.reduce((s, p) => s + p[1], 0) / ring.length; if (cyb < BW.y0 - 5 || cyb > BW.y1 + 5) continue;
+    const cyb = ring.reduce((s, p) => s + p[1], 0) / ring.length; if ((cyb < BW.y0 - 5 || cyb > BW.y1 + 5) && !HERO[b.id]?.face) continue;   // m24: face heroes may sit past the strip ends (614 Broadway)
     const FORCE = HERO[b.id]?.force ? 40 : 0;
-    if (Math.min(...ring.map(p => Math.abs(p[0] - cx(p[1])))) > H + W + 22 + FORCE) continue;
+    if (!HERO[b.id]?.face && Math.min(...ring.map(p => Math.abs(p[0] - cx(p[1])))) > H + W + 22 + FORCE) continue;
     if (!(b.r === 'flat' || b.r === undefined)) { const ob = obb(ring); const ra = ob ? Math.abs(A) / 2 / (4 * ob.hu * ob.hv) : 0; if (ob && ra > 0.72) { const P2 = (u, v) => [ob.cx + ob.ux * u - ob.uy * v, ob.cy + ob.uy * u + ob.ux * v]; ring = [P2(-ob.hu, -ob.hv), P2(ob.hu, -ob.hv), P2(ob.hu, ob.hv), P2(-ob.hu, ob.hv)]; } }
     let gmin = 1e9; for (const p of ring) gmin = Math.min(gmin, gz(p[0], p[1]));
     const top = gmin + b.e + (b.k === 'house' ? 0.5 : 0), base = gmin - 0.3;
@@ -200,12 +200,12 @@ export function buildBroadway({ S, ground, T = {}, col }) {
     let best = null;
     for (let i = 0; i < ring.length; i++) { const a = ring[i], c = ring[(i + 1) % ring.length], L = Math.hypot(c[0] - a[0], c[1] - a[1]); if (L < 3.5) continue;
       const ux = (c[0] - a[0]) / L, uy = (c[1] - a[1]) / L, nx = uy, ny = -ux, mx = (a[0] + c[0]) / 2, my = (a[1] + c[1]) / 2, o = mx - cx(my);
-      if (HERO[b.id]?.face === 's') { if (ny > -0.88) continue; const sc = -L; if (!best || sc < best.sc) best = { sc, a, c, L, ux, uy, nx, ny, mx, my }; continue; }   // m24: hero storefront on the south face (835 Broadway 0.63 faces its corner lot)
+      { const F = HERO[b.id]?.face, fv = F === 's' ? [0, -1] : F; if (fv) { const d = nx * fv[0] + ny * fv[1]; if (d < 0.6) continue; const sc = -L * d; if (!best || sc < best.sc) best = { sc, a, c, L, ux, uy, nx, ny, mx, my }; continue; } }   // m24: hero storefront on the south face (835 Broadway 0.63 faces its corner lot)
       if (Math.abs(uy) < 0.88 || o * nx > 0 || Math.abs(o) < H + 0.5) continue; if (!b.n && !FORCE && Math.abs(o) > H + W + 6) continue; if (Math.abs(o) > H + W + 20 + FORCE) continue;
       const sc = Math.abs(o) - L * 0.3; if (!best || sc < best.sc) best = { sc, a, c, L, ux, uy, nx, ny, mx, my }; }
     if (!best) continue;
     const isTheatre = theatreB && b.id === theatreB.id;
-    let name = HERO[b.id]?.shops?.[0]?.n || (b.n ? (NAME[b.n] ?? b.n) : null);
+    let name = HERO[b.id]?.shops?.[0]?.n || (b.id in ERA2009 ? (ERA2009[b.id] || null) : (b.n ? (NAME[b.n] ?? b.n) : null));   // m24: ERA2009 = 2009 sign by OSM id
     if (!name) { const o = OLD.find(([x, y]) => pip(x, y, b.f)) || OLD.find(([x, y]) => !used.has(x + ',' + y) && Math.hypot(x - best.mx, y - best.my) < 7); if (o) { name = o[2]; used.add(o[0] + ',' + o[1]); } }
     if (!name) { let k = Math.floor(hs(b.id) * FILL.length); while (fills.some(([x, y, n]) => n === FILL[k] && Math.hypot(x - best.mx, y - best.my) < 40)) k = (k + 1) % FILL.length; name = FILL[k]; fills.push([best.mx, best.my, name]); }   // m23: no identical filler signs side by side
     if (isTheatre) name = null;
@@ -282,7 +282,7 @@ export function buildBroadway({ S, ground, T = {}, col }) {
     const fg = new Geo(), nc = Math.max(1, Math.ceil(L / 1.5)), nr = Math.max(1, Math.ceil(Hh / 1.2));   // subdivided so vertex-lit lamps fall off across the face
     for (let i = 0; i < nc; i++) for (let j = 0; j < nr; j++) { const u0 = L * i / nc, u1 = L * (i + 1) / nc, z0 = Hh * j / nr, z1 = Hh * (j + 1) / nr; fg.quad(Pq(u0, z0), Pq(u1, z0), Pq(u1, z1), Pq(u0, z1), [u0 / L, z0 / Hh, u1 / L, z0 / Hh, u1 / L, z1 / Hh, u0 / L, z1 / Hh]); }
     mesh(fg, psxMaterial({ map: tex }));
-    for (const [du, dz] of doors063) { const d = logoPlane(0.46); d.position.copy(V(a[0] + ux * du + nx * (o + 0.03), a[1] + uy * du + ny * (o + 0.03), base + dz + 1.45)); d.rotation.y = Math.atan2(nx, -ny); grp.add(d); }
+    for (const [du, dz] of doors063) { const d = logoPlane(0.78); d.position.copy(V(a[0] + ux * du + nx * (o + 0.05), a[1] + uy * du + ny * (o + 0.05), base + dz + 1.35)); d.rotation.y = Math.atan2(nx, -ny); grp.add(d); }   // m24: bigger, readable door decal
     const lit = hs(b.id + 11) < 0.78 && decayLevel(b.id) !== 'burnt';
     for (const [x0, z0, x1, z1] of glass) if (lit) { const P = (u, z) => V(a[0] + ux * u + nx * (o + 0.02), a[1] + uy * u + ny * (o + 0.02), base + z); nightG.quad(P(x0, z0), P(x1, z0), P(x1, z1), P(x0, z1), [0, 0, 1, 0, 1, 1, 0, 1], 0, new THREE.Color(x1 - x0, z1 - z0, hs(b.id + x0))); }
     for (const [x0, z0, x1, z1] of upper) if (decayLevel(b.id) !== 'burnt' && hs(b.id + x0 * 13 + z0) < 0.3) { const P = (u, z) => V(a[0] + ux * u + nx * (o + 0.02), a[1] + uy * u + ny * (o + 0.02), base + z); upperNight.quad(P(x0, z0), P(x1, z0), P(x1, z1), P(x0, z1), [0, 0, 1, 0, 1, 1, 0, 1], 0, new THREE.Color(x1 - x0, z1 - z0, hs(b.id + x0 * 3))); }
