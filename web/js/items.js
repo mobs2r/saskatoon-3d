@@ -1,4 +1,5 @@
 import { GUNS } from './weapons.js';
+import { DRINKS } from './drinks_data.js';
 // Item database (2007-appropriate): grid size (w x h cells), weight (kg), value ($), category, effects. Shared by the backpack
 // inventory, the ammo belt, stores and enemy loot. Clothing carries a wardrobe slot + look; faction gear is DROP-ONLY.
 export const ITEMS = {
@@ -74,3 +75,5 @@ export const MELEE = [
   [/crowbar/i, { cls: 'blunt', dmg: 2, boss: 1, pop: 0.08 }],
 ];
 export const meleeOf = (name) => { for (const [re, m] of MELEE) if (re.test(name || '')) return m; return { cls: 'blunt', dmg: 1, boss: 1 }; };   // anything else: a shove / gun-butt
+// m24: Jones Soda (main) + Vitaminwater, verified 2009 Canadian flavours (data/drinks.json). Drinking one leaves its cap: +caps (Fallout currency).
+for (const d of DRINKS) ITEMS[d.n] = { w: 1, h: 1, kg: d.kg, $: d.$, cat: 'food', heal: d.heal, caps: d.caps, drink: d.brand, desc: d.desc };

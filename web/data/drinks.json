@@ -1,0 +1,30 @@
+{
+  "_source": "r4notes/drinks_2009_canada.md (verified 2009 Canadian lineups; never add a flavour that is not there). Edit here, then: python3 tools/m24_drinks.py",
+  "brands": {
+    "Jones Soda": { "main": true, "caps": 1, "heal": 12, "kg": 0.6, "price": 3, "desc": "Jones Pure Cane Soda, 12 oz glass. Crown cap: keep it, it's money now." },
+    "Vitaminwater": { "caps": 1, "heal": 15, "kg": 0.65, "price": 4, "desc": "glacéau vitaminwater, 591 mL. The cap's worth one, same as any." }
+  },
+  "drinks": [
+    { "brand": "Jones Soda", "flavour": "Fufu Berry", "w": 1.6 },
+    { "brand": "Jones Soda", "flavour": "Blue Bubble Gum", "w": 1.5 },
+    { "brand": "Jones Soda", "flavour": "Orange & Cream", "w": 1.5 },
+    { "brand": "Jones Soda", "flavour": "Green Apple", "w": 1.5 },
+    { "brand": "Jones Soda", "flavour": "Cream Soda", "w": 1.5 },
+    { "brand": "Jones Soda", "flavour": "Root Beer", "w": 1.5 },
+    { "brand": "Jones Soda", "flavour": "Strawberry Lime", "w": 1.5 },
+    { "brand": "Jones Soda", "flavour": "Berry Lemonade", "w": 1.5 },
+    { "brand": "Jones Soda", "flavour": "Cane Sugar Cola", "w": 1.5 },
+    { "brand": "Jones Soda", "flavour": "Sugar-Free Cola", "w": 1.2 },
+    { "brand": "Jones Soda", "flavour": "Orange Cola", "w": 0.5, "note": "early-2009 run, rarer" },
+    { "brand": "Vitaminwater", "flavour": "Formula 50", "fruit": "grape", "w": 3.0, "note": "most common Vitaminwater" },
+    { "brand": "Vitaminwater", "flavour": "Mega-C", "fruit": "dragonfruit", "w": 0.8 },
+    { "brand": "Vitaminwater", "flavour": "Focus", "fruit": "kiwi-strawberry", "w": 0.8 },
+    { "brand": "Vitaminwater", "flavour": "Essential", "fruit": "orange", "w": 0.8 },
+    { "brand": "Vitaminwater", "flavour": "Energy", "fruit": "tropical citrus", "w": 0.8 },
+    { "brand": "Vitaminwater", "flavour": "Multi-V", "fruit": "lemonade", "w": 0.8 },
+    { "brand": "Vitaminwater", "flavour": "Restore", "fruit": "fruit punch", "w": 0.8 },
+    { "brand": "Vitaminwater", "flavour": "Defense", "fruit": "raspberry-apple", "w": 0.8 },
+    { "brand": "Vitaminwater", "flavour": "XXX", "fruit": "açaí-blueberry-pomegranate", "w": 0.8 },
+    { "brand": "Vitaminwater", "flavour": "Rescue", "fruit": "green tea", "w": 0.25, "note": "leaving shelves early 2009, rare" }
+  ]
+}

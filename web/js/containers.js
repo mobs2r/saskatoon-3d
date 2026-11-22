@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { V } from './world.js';
 import { pickLoot, lootCond } from './weapons.js';
+import { DRINKS } from './drinks_data.js';
 
 export const KINDS = {
   dumpster: { name: 'Dumpster', r: 1.5, h: 1.2, items: [['Scrap', 6], ['Canned Beans', 2], ['Bandages', 1], ['Crowbar', 0.5], ['Baseball Bat', 0.4], ['Machete', 0.3], ['Hoodie', 0.6], ['Toque', 0.6]], ammo: [['22', 1], ['shotgun', 0.6]], n: [1, 4] },
@@ -21,6 +22,13 @@ export const KINDS = {
   bin: { name: 'Trash bin', r: 0.6, h: 0.95, items: [['Scrap', 4], ['Canned Beans', 0.8], ['Pizza Slice (0.63)', 0.6], ['Toque', 0.3], ['Painkillers', 0.3]], ammo: [['22', 0.4]], n: [0, 2] },   // M12b
   body: { name: 'Body', r: 1.2, h: 0.6, items: [['Bandages', 1], ['Scrap', 1], ['Canned Beans', 0.5]], ammo: [['pistol', 1]], n: [0, 2] },
 };
+// m24: Jones Soda (main) / Vitaminwater bottles (data/drinks.json weights: Formula 50 the commonest VW), scaled per container kind
+const DR = (k) => DRINKS.map(d => [d.n, d.w * k]);
+for (const [kind, k] of [['fridge', 0.3], ['bin', 0.05], ['body', 0.06], ['dumpster', 0.06], ['crate', 0.06], ['desk', 0.04], ['trunk', 0.05]]) KINDS[kind].items.push(...DR(k));
+const BR = (b) => DRINKS.filter(d => d.brand === b).map(d => [d.n, d.w]);   // a branded machine / cooler only stocks its own brand
+KINDS.cooler = { name: 'Drink cooler', r: 0.8, h: 0.6, items: BR('Jones Soda'), ammo: [], n: [2, 6] };
+KINDS.vending = { name: 'Vending machine', r: 0.9, h: 1.9, items: BR('Jones Soda'), ammo: [], n: [2, 8], cash: 30 };
+KINDS.vending_vw = { ...KINDS.vending, items: BR('Vitaminwater') };
 const AMMO_N = { '22': [8, 30], shotgun: [3, 10], pistol: [6, 20], revolver: [3, 10], ar: [8, 30], rifle: [3, 10], '762': [8, 30], smg: [10, 30], '303': [5, 10] };
 const FAC_AMMO = { marquee: 'pistol', lanewatch: 'ar', raider: '762', civ: '22', farm: '22' };
 // tiny seeded RNG (container contents are stable for a given id)

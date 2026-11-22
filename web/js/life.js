@@ -76,11 +76,11 @@ function fireTex() {
 
 // ---------- camp content ----------
 const VENDORS = [
-  { sign: 'HOT SOUP', item: 'Soup', price: 20, heal: 35, color: 0x8a2a1a, who: 'marge', lines: [["marge", "Soup's on. Barley and whatever Gord dragged in. Twenty bucks a bowl — warms you right through."]] },
-  { sign: 'BANDAGES', item: 'Bandage', price: 60, heal: 60, color: 0xe8e8e0, who: 'nurse', lines: [["nurse", "Clean dressings, sixty bucks. Don't ask where they came from. Let me see that arm — no? Okay, tough guy."]] },
+  { sign: 'HOT SOUP', item: 'Soup', price: 20, heal: 35, color: 0x8a2a1a, who: 'marge', lines: [["marge", "Soup's on. Barley and whatever Gord dragged in. Twenty caps a bowl — warms you right through."]] },
+  { sign: 'BANDAGES', item: 'Bandage', price: 60, heal: 60, color: 0xe8e8e0, who: 'nurse', lines: [["nurse", "Clean dressings, Sixty caps. Don't ask where they came from. Let me see that arm — no? Okay, tough guy."]] },
   { sign: 'BOARD SHOP', item: 'Griptape', price: 40, heal: 0, color: 0x2a2a2a, who: 'gary', lines: [["gary", "Bearings, bushings, griptape. A board doesn't need gas, bud. Best ride in the apocalypse."]] },
   { sign: 'RADIO FIX', item: 'Batteries', price: 40, heal: 0, color: 0x2a4a6a, who: 'ike', lines: [["ike", "CKUK's been playing the same tape loop for four days. Somebody's in that station. I'd bet my last D-cell on it."]] },
-  { sign: 'BEANS $15', item: 'Beans', price: 15, heal: 20, color: 0x6a5a2a, who: 'marge', lines: [["marge", "Beans! Pork and beans, beans and pork. Prices are what they are, hon."]] },
+  { sign: 'BEANS 15 CAPS', item: 'Beans', price: 15, heal: 20, color: 0x6a5a2a, who: 'marge', lines: [["marge", "Beans! Pork and beans, beans and pork. Prices are what they are, hon."]] },
   { sign: 'FIREWOOD', item: 'Firewood', price: 15, heal: 0, color: 0x5a3a1a, who: 'walt', lines: [["walt", "Split it myself. Fences don't need to be fences anymore, if you follow me."]] },
   { sign: 'GUNS & AMMO', item: 'Guns', price: 0, heal: 0, shop: 'civ', color: 0x3a3a3a, who: 'walt', lines: [["walt", "Bridge City Arms, what's left of it. Farm guns, deer rifles, a few things off the back of a truck. Bring me your doubles and I'll buy 'em."]] },
   { sign: 'QUARTERMASTER', item: 'Kit', price: 0, heal: 0, shop: 'lanewatch', color: 0x4a5a3a, who: 'ron', lines: [["ron", "Quartermaster. Pistols and pumps for anyone camp-friendly. The army's rifles are for people the Lane Watch trusts — earn it."]] },
@@ -300,7 +300,7 @@ export class Life {
       if (Math.hypot(d.x - P.p.x, d.y - P.p.y) < 1.4 && !P.driving) { this.scene.remove(d.g); this.drops.splice(this.drops.indexOf(d), 1); this.MS.give(d.n, d.c);
         const W = window.__weaponOf?.(d.n); if (W?.clip) { P.ammo ??= {}; const a = P.ammo[W.key] ??= { clip: 0, res: 0 }; const k = 2 + Math.floor(Math.random() * W.clip); if (a.res !== Infinity) a.res += k; } sfx('buy'); } } }
   // zombie loot: cash every kill, sometimes rounds for your gun, rarely a vest
-  loot(u) { const S = this.SV, c = 8 + Math.floor(Math.random() * 28); S.cash += c; let t = `+$${c}`;
+  loot(u) { const S = this.SV, c = 8 + Math.floor(Math.random() * 28); S.cash += c; let t = `+${c} caps`;
     const W = window.__weaponInfo?.(this.player); if (W?.clip && W.key !== '22' && Math.random() < 0.35) { const n = 2 + Math.floor(Math.random() * W.clip * 0.4); W.ammo.res += n; t += ` · +${n} rounds`; }
     if (Math.random() < 0.05) { this.armor = Math.min(100, this.armor + 25); S.armor = this.armor; t += ' · vest scrap +25 armor'; }
     Save.save(S); this.MS.pop(t, '#7dff7a'); }
@@ -321,7 +321,7 @@ export class Life {
   revive() { if (!this.downed) return; const P = this.player; P.downed = false; this.downed = null; this.hp = 30; this.godT = this.t + 2; this.standCd = this.t + 60; window.__CRIP?.standUI(0, false); this.MS.pop('SECOND WIND', '#7dff7a'); }
   die(why, title) {
     this.dead = true; this.hp = 0; if (this.downed) { this.downed = null; this.player.downed = false; window.__CRIP?.standUI(0, false); } const lost = Math.floor(this.SV.cash * 0.25); this.SV.cash -= lost; Save.save(this.SV);
-    this.wasted.innerHTML = `<h1>${title || 'OVERRUN'}</h1><p>${why || ''}</p><p class="k">You come to on Darlene's couch at the Penthouse.${lost ? ` Lost $${lost}.` : ''}</p>`; this.wasted.style.display = 'block';
+    this.wasted.innerHTML = `<h1>${title || 'OVERRUN'}</h1><p>${why || ''}</p><p class="k">You come to on Darlene's couch at the Penthouse.${lost ? ` Lost ${lost} caps.` : ''}</p>`; this.wasted.style.display = 'block';
     if (this.MS.active) this.MS.fail('You went down. ' + (why || ''));
     this.onDeath?.();
     setTimeout(() => { this.wasted.style.display = 'none'; this.dead = false; this.hp = 100; this.godT = this.t + 3; this.respawn?.();
@@ -376,20 +376,20 @@ export class Life {
   medicTalk(n) { const q = this.medicQuote();
     if (q.price <= 0) { this.MS.dlg.play([['guild', "You're in one piece. Keep it that way — and keep your arms up when they lunge.", 'Medic Ruth']]); return; }
     const what = q.cr.length ? `${q.cr.length} crippled limb${q.cr.length > 1 ? 's' : ''}` : 'cuts and bruises';
-    this.MS.dlg.play([['guild', `Sit. Let me see... ${what}. I can splint and stitch that for $${q.price}. Supplies don't grow on trees out here.`, 'Medic Ruth']], () => { this.offer = { medic: true, item: 'Patch-up', price: q.price }; n.userData.vendor = this.offer; this.offerT = this.t; }); }
+    this.MS.dlg.play([['guild', `Sit. Let me see... ${what}. I can splint and stitch that for ${q.price} caps. Supplies don't grow on trees out here.`, 'Medic Ruth']], () => { this.offer = { medic: true, item: 'Patch-up', price: q.price }; n.userData.vendor = this.offer; this.offerT = this.t; }); }
   buy(v) {
     const S = this.SV;
-    if (v.medic) { const q = this.medicQuote(); if (S.cash < q.price) { this.MS.pop(`Need $${q.price} (have $${S.cash})`, '#ff9040'); return; } S.cash -= q.price; Save.save(S); this.hp = 100; window.__CRIP?.healAll(); sfx('buy'); this.MS.pop(`Patched up (−$${q.price}) · limbs mended · full HP`, '#80e080'); this.offer = null; return; } if (S.cash < v.price) { this.MS.pop(`Need $${v.price} (have $${S.cash})`, '#ff9040'); return; }
+    if (v.medic) { const q = this.medicQuote(); if (S.cash < q.price) { this.MS.pop(`Need ${q.price} caps (have ${S.cash} caps)`, '#ff9040'); return; } S.cash -= q.price; Save.save(S); this.hp = 100; window.__CRIP?.healAll(); sfx('buy'); this.MS.pop(`Patched up (−${q.price} caps) · limbs mended · full HP`, '#80e080'); this.offer = null; return; } if (S.cash < v.price) { this.MS.pop(`Need ${v.price} caps (have ${S.cash} caps)`, '#ff9040'); return; }
     S.cash -= v.price; sfx('buy');
-    if (v.armor) { this.armor = Math.min(100, this.armor + v.armor); S.armor = this.armor; Save.save(S); this.MS.pop(`Vest on: +${v.armor} armor (−$${v.price})`, '#80c0ff'); return; }
-    S.inv[v.item] = (S.inv[v.item] || 0) + 1; Save.save(S); this.MS.pop(`Bought ${v.item} (−$${v.price})`);
+    if (v.armor) { this.armor = Math.min(100, this.armor + v.armor); S.armor = this.armor; Save.save(S); this.MS.pop(`Vest on: +${v.armor} armor (−${v.price} caps)`, '#80c0ff'); return; }
+    S.inv[v.item] = (S.inv[v.item] || 0) + 1; Save.save(S); this.MS.pop(`Bought ${v.item} (−${v.price} caps)`);
   }
   buyTom(m) {
-    const S = this.SV; if (S.cash < m.price) { this.MS.pop(`Need $${m.price} (have $${S.cash})`, '#ff9040'); return; }
+    const S = this.SV; if (S.cash < m.price) { this.MS.pop(`Need ${m.price} caps (have ${S.cash} caps)`, '#ff9040'); return; }
     S.cash -= m.price; sfx('buy');
     if (m.coffee) { this.hp = Math.min(100, this.hp + m.heal); this.player.coffeeT = 45; this.MS.pop(`${m.item} +${m.heal} HP · push boost 45s`, '#ffd040'); }
-    else if (m.instant) { this.hp = Math.min(100, this.hp + m.heal); this.MS.pop(`${m.item} (−$${m.price}) +${m.heal} HP`, '#ffd040'); }
-    else { S.inv[m.item] = (S.inv[m.item] || 0) + 1; this.MS.pop(`Bought ${m.item} (−$${m.price}) · H to eat`); }
+    else if (m.instant) { this.hp = Math.min(100, this.hp + m.heal); this.MS.pop(`${m.item} (−${m.price} caps) +${m.heal} HP`, '#ffd040'); }
+    else { S.inv[m.item] = (S.inv[m.item] || 0) + 1; this.MS.pop(`Bought ${m.item} (−${m.price} caps) · H to eat`); }
     Save.save(S);
   }
   useHeal() {
@@ -483,7 +483,7 @@ export class Life {
     if (this.offer && (t - this.offerT > 12 || !talkable || talkable.userData.vendor !== this.offer)) this.offer = null;
     const S = this.SV;
     this.prompt.style.display = (talkable || this.offer) && !blocking && !P.driving ? 'block' : 'none';
-    this.prompt.innerHTML = this.offer?.menu ? `${this.offer.menuName || "VLAD NORTON'S"} — ${this.offer.menu.map((m, i) => `${i + 1} ${m.item} ($${m.price})`).join(' · ')}` : this.offer?.shop ? 'B — trade (buy guns, ammo · sell your spares)' : this.offer ? `B — buy ${this.offer.item} ($${this.offer.price})` : talkable ? talkable.userData.prompt || `T — talk${talkable.userData.name ? ' to ' + talkable.userData.name : ''}${talkable.userData.role === 'vendor' ? ' / trade' : ''}` : '';
+    this.prompt.innerHTML = this.offer?.menu ? `${this.offer.menuName || "VLAD NORTON'S"} — ${this.offer.menu.map((m, i) => `${i + 1} ${m.item} (${m.price} caps)`).join(' · ')}` : this.offer?.shop ? 'B — trade (buy guns, ammo · sell your spares)' : this.offer ? `B — buy ${this.offer.item} (${this.offer.price} caps)` : talkable ? talkable.userData.prompt || `T — talk${talkable.userData.name ? ' to ' + talkable.userData.name : ''}${talkable.userData.role === 'vendor' ? ' / trade' : ''}` : '';
     const heals = VENDORS.filter(v => v.heal > 0).reduce((a, v) => a + (S.inv[v.item] || 0), 0);
     this.ui.innerHTML = heals ? `<div class="lz">H heal (${heals})</div>` : '';   // health/armor/money live in the GTA HUD (gtahud.js)
   }

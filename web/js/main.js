@@ -40,6 +40,7 @@ import { buildLitter } from './litter.js';
 import { buildCarnage } from './carnage.js';
 import { buildCasino } from './casino.js';
 import { buildGreystone, GREY_CARS } from './greystone.js';
+import { buildDrinkSpots } from './drinkspots.js';
 import { LOT063_CARS } from './bw2009.js';
 import { buildLamps } from './lamps.js';
 import { buildPoles } from './poles.js';
@@ -553,6 +554,7 @@ async function main() {
   let MQ = null; try { MQ = buildMarquee({ scene, ground, col, life: LIFE, missions: MS, player, INT, VIC }); window.__MQ = MQ; (window.__TICKS ||= []).push(dt => MQ.update(dt)); } catch (e) { console.warn('marquee', e); }
   try { const EX = buildExpo({ scene, S, ground, T, col, DAY, INT, life: LIFE, MS, player, CLOWNS }); (window.__TICKS ||= []).push(dt => EX.update(dt)); } catch (e) { console.warn('expo', e); }
   try { buildGreystone({ scene, ground, col, T }); } catch (e) { console.warn('greystone', e); }   // m21 Greystone 8th St E strip (0.63 / A-OK TIRE)
+  try { buildDrinkSpots({ scene, ground, col }); } catch (e) { console.warn('drinkspots', e); }   // m24 Jones / Vitaminwater machines + coolers (caps currency)
   try { const CA = buildCasino({ scene, ground, T, col, INT, MS }); window.__CASINO = CA; (window.__TICKS ||= []).push(dt => CA.update(dt)); } catch (e) { console.warn('casino', e); }   // M12c Emerald Casino (real name, closed)
   try { window.__LST = buildListings({ INT, PH, player }); } catch (e) { console.warn('listings', e); }   // M9e: listing-based interiors (1202 Victoria, The Clothes Cafe, Penthouse commons)
   try { const RAIL = buildRail({ scene, S, ground, T, col, DAY, player, MS, life: LIFE }); window.__RAIL = RAIL; if (RAIL) (window.__TICKS ||= []).push(dt => RAIL.update(dt)); } catch (e) { console.warn('rail', e); }

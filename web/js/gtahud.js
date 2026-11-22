@@ -1,5 +1,5 @@
 // GTA-inspired HUD (early-2000s vibe, original layout/art): top-right clock, weapon icon (both slots, active highlighted) with
-// clip-reserve ammo, health + armor bars and a green $00000000 money counter in a clean display font (Questrial, SIL OFL).
+// clip-reserve ammo, health + armor bars and a bottle-cap counter (m24: caps are the currency) in a clean display font (Questrial, SIL OFL).
 // Bottom-left radar (rotating minimap with waypoint blip), area-name pop-ups on entering a neighbourhood, and the M pause map.
 // Weapon icons: game-icons.net (CC BY 3.0: Lorc, Delapouite, John Colburn, Skoll, Sbed), recoloured white with an outline + drop shadow.
 import { zoneAt, CAMP } from './life.js';
@@ -79,7 +79,7 @@ const CSS = `
 #gta .bar{width:150px;height:13px;border:2px solid #000;background:#000;position:relative}
 #gta .bar i{position:absolute;inset:0;right:auto}#gta .bar.hp{background:#4a1010}#gta .bar.hp i{background:linear-gradient(#e8383a,#a81c1e)}
 #gta .bar.ar{background:#2a3036}#gta .bar.ar i{background:linear-gradient(#e8eef4,#9aa6b0)}
-#gta .money{font-size:32px;line-height:1;color:#3ec43e;-webkit-text-stroke:1.5px #062006;text-shadow:2px 2px 0 #000}
+#gta .money{font-size:32px;line-height:1;color:#e8c858;-webkit-text-stroke:1.5px #2a1e06;text-shadow:2px 2px 0 #000;display:flex;align-items:center;justify-content:flex-end;gap:6px}#gta .money .cap{width:30px;height:30px;filter:drop-shadow(2px 2px 0 #000)}
 #gta .sub{font:bold 12px Questrial,sans-serif;color:#e8e0c8;text-shadow:1px 1px 0 #000}
 #garea{position:fixed;right:30px;bottom:96px;z-index:21;font:48px Questrial,sans-serif;color:#e8e6de;-webkit-text-stroke:2px #000;text-shadow:3px 3px 0 #000;letter-spacing:2px;opacity:0;transition:opacity .6s;pointer-events:none}
 #speedo #spd{font-family:Questrial,sans-serif!important;letter-spacing:2px;-webkit-text-stroke:1.5px #000}#speedo small{font-family:Questrial,sans-serif;font-size:16px!important;-webkit-text-stroke:.6px #000}
@@ -97,7 +97,7 @@ body.clean #gta,body.clean #garea,body.clean #radar{display:none!important}
 export function makeGtaHud({ S, player, life, missions, PH, DAY, ui, camera }) {
   const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
   const el = document.createElement('div'); el.id = 'gta';
-  el.innerHTML = `<div class="wep"><img class="a"><img class="b"><div class="ammo"></div></div><div class="col"><div class="clock">00:00</div><div class="bar hp"><i></i></div><div class="bar ar"><i></i></div><div class="money">$00000000</div><div class="sub"></div></div>`;
+  el.innerHTML = `<div class="wep"><img class="a"><img class="b"><div class="ammo"></div></div><div class="col"><div class="clock">00:00</div><div class="bar hp"><i></i></div><div class="bar ar"><i></i></div><div class="money"><svg class="cap" viewBox="0 0 40 40"><path d="M39.0,20.0 L36.3,22.5 L38.2,25.6 L34.9,27.2 L35.7,30.7 L32.1,31.2 L31.8,34.9 L28.3,34.3 L26.9,37.7 L23.7,36.1 L21.4,38.9 L18.8,36.5 L15.8,38.5 L14.0,35.4 L10.5,36.5 L9.7,32.9 L6.1,32.9 L6.4,29.3 L2.9,28.2 L4.2,24.9 L1.2,22.8 L3.5,20.0 L1.2,17.2 L4.2,15.1 L2.9,11.8 L6.4,10.7 L6.1,7.1 L9.7,7.1 L10.5,3.5 L14.0,4.6 L15.8,1.5 L18.8,3.5 L21.4,1.1 L23.7,3.9 L26.9,2.3 L28.2,5.7 L31.8,5.1 L32.1,8.8 L35.7,9.3 L34.9,12.8 L38.2,14.4 L36.3,17.5Z" fill="#c9a43a" stroke="#2a1e06" stroke-width="2"/><circle cx="20" cy="20" r="12" fill="#e8c858" stroke="#8a6a1a" stroke-width="1.5"/><circle cx="16" cy="16" r="3" fill="#fff6c8" opacity=".7"/></svg><b>000000</b></div><div class="sub"></div></div>`;
   document.body.appendChild(el);
   const area = document.createElement('div'); area.id = 'garea'; document.body.appendChild(area);
   const $ = (q) => el.querySelector(q), imgA = $('.wep img.a'), imgB = $('.wep img.b');
@@ -213,7 +213,7 @@ export function makeGtaHud({ S, player, life, missions, PH, DAY, ui, camera }) {
     if ((imgB.dataset.i || '') !== (ib || '')) { imgB.dataset.i = ib || ''; imgB.style.display = ib ? 'block' : 'none'; if (ib) imgB.src = `icons/${ib}.svg`; }
     const actW = weaponOf(act); const INF = '<span style="font-family:Questrial,Arial;font-weight:bold">∞</span>'; $('.ammo').innerHTML = actW && actW.clip ? `${W.ammo.clip}-${W.ammo.res === Infinity ? INF : W.ammo.res}` : (!act || /skate/i.test(act || '') ? (oth ? '' : `${W.ammo.clip}-${INF}`) : '') + (act && !/skate/i.test(act) ? (() => { const c = P.cond?.[P.activeSlot] ?? 100; return c < 100 ? `<div style="position:absolute;left:18px;right:18px;top:-4px;height:4px;background:#200"><i style="display:block;height:100%;width:${c}%;background:${c > 60 ? '#7ad86a' : c > 30 ? '#e8c040' : '#e86030'}"></i></div>` : ''; })() : '');
     $('.bar.hp i').style.width = Math.max(0, life ? life.hp : 100) + '%'; $('.bar.ar i').style.width = Math.max(0, life ? life.armor : 0) + '%'; $('.bar.ar').style.visibility = life && life.armor > 0 ? 'visible' : 'hidden';
-    $('.money').textContent = '$' + String(Math.max(0, Math.floor(SV.cash || 0))).padStart(8, '0');
+    $('.money b').textContent = String(Math.max(0, Math.floor(SV.cash || 0))).padStart(6, '0');   // m24: bottle caps are the money (Fallout)
     $('.sub').textContent = DAY && DAY.n > 0.5 ? 'NIGHT — the dead are faster' : '';
     const cp = camera && camera.position, far = cp && Math.hypot(cp.x - P.p.x, -cp.z - P.p.y) > 30;   // free/cine/shot cameras name where the camera is
     const a = far ? areaOf(cp.x, -cp.z, cp.y) : areaOf(P.p.x, P.p.y, P.z); if (a && a !== lastArea) { lastArea = a; area.textContent = a; area.style.opacity = 1; areaT = 3.2; } if (areaT > 0 && (areaT -= dt) <= 0) area.style.opacity = 0;

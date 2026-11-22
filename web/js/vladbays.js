@@ -65,15 +65,15 @@ export function buildVladBays({ scene, col, ground, GAS, VEH, life, player }) {
     { k: '4', n: `Winter tires ${'★'.repeat(t.tire)}${'☆'.repeat(2 - t.tire)}`, p: 250 * (t.tire + 1), can: t.tire < 2, go: () => { t.tire++; return t.tire === 1 ? 'Studded winter tires' : 'Studs + chains'; } },
     { k: '5', n: `Body + engine repair (${Math.round(v.hp)}%)`, p: Math.ceil((100 - v.hp) * 3), can: v.hp < 100, go: () => { v.hp = 100; v.dead = false; return 'Good as new'; } }]; };
   const render = (v, msg) => { if (!panel) { panel = document.createElement('div'); panel.style.cssText = 'position:fixed;left:50%;top:18%;transform:translateX(-50%);min-width:360px;background:rgba(18,12,10,0.92);border:2px solid #a01c1c;color:#f2e6c8;font:16px Questrial,sans-serif;padding:14px 18px;z-index:40;line-height:1.7'; document.body.appendChild(panel); }
-    const list = items(v).map(it => `<div style="opacity:${it.can ? 1 : 0.4}"><b>${it.k}</b> · ${it.n} <span style="float:right">${it.can ? '$' + it.p : '—'}</span></div>`).join('');
-    panel.innerHTML = `<div style="font-size:20px;color:#ff6a4a;letter-spacing:2px">VLAD'S AUTO</div><div style="font-size:12px;opacity:.7">"I fix, I paint, I don't ask questions." — Vlad Norton</div>${list}<div style="margin-top:6px;font-size:13px">Cash $${S().cash} · Esc / T to leave</div>${msg ? `<div style="color:#9f9">${msg}</div>` : ''}`; panel.style.display = 'block'; };
+    const list = items(v).map(it => `<div style="opacity:${it.can ? 1 : 0.4}"><b>${it.k}</b> · ${it.n} <span style="float:right">${it.can ? it.p + ' caps' : '—'}</span></div>`).join('');
+    panel.innerHTML = `<div style="font-size:20px;color:#ff6a4a;letter-spacing:2px">VLAD'S AUTO</div><div style="font-size:12px;opacity:.7">"I fix, I paint, I don't ask questions." — Vlad Norton</div>${list}<div style="margin-top:6px;font-size:13px">Cash ${S().cash} caps · Esc / T to leave</div>${msg ? `<div style="color:#9f9">${msg}</div>` : ''}`; panel.style.display = 'block'; };
   const close = () => { open = false; if (panel) panel.style.display = 'none'; };
   const cur = () => (VEH?.active?.driving && inBay(VEH.active.x, VEH.active.y) && Math.abs(VEH.active.v) < 1.5 ? VEH.active : null);
   addEventListener('keydown', (e) => { if (e.repeat) return; const v = cur(); if (!v) { if (open) close(); return; }
     if (e.code === 'KeyT') { e.stopImmediatePropagation(); if (open) close(); else { open = true; render(v); } return; }
     if (!open) return; if (e.code === 'Escape') { e.stopImmediatePropagation(); close(); return; }
     const it = items(v).find(i => 'Digit' + i.k === e.code); if (!it) return; e.stopImmediatePropagation();
-    if (!it.can) return render(v, 'Maxed out.'); if (S().cash < it.p) return render(v, `<span style="color:#f96">Need $${it.p}</span>`);
+    if (!it.can) return render(v, 'Maxed out.'); if (S().cash < it.p) return render(v, `<span style="color:#f96">Need ${it.p} caps</span>`);
     S().cash -= it.p; const m = it.go(); try { Save.save(S()); } catch (er) {} window.__RADIO?.sfx?.('spray'); render(v, m); }, true);
   return { grp, lights, BAYS, inBay, paint, COLS,
     update(dt) { const v = cur(); if (!v) { if (open) close(); hintT = 0; return; } if (!open && hintT <= 0) { player?.pop?.("T — Vlad's Auto (paint · tune · armour · repair)", 2.5); hintT = 6; } hintT -= dt; } };

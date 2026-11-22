@@ -7,7 +7,7 @@ import { VOICES } from './dialogue.js';
 import { ITEMS } from './items.js';
 const ALIVE = (M) => M.zombies.filter(z => !z.userData.dead);
 const near = (M, x, y, r) => Math.hypot(M.player.p.x - x, M.player.p.y - y) < r;
-const cash = (M, n, why) => { M.S.cash = (M.S.cash || 0) + n; M.pop(`$${n} — ${why}`, '#7ad86a'); };
+const cash = (M, n, why) => { M.S.cash = (M.S.cash || 0) + n; M.pop(`${n} caps — ${why}`, '#7ad86a'); };
 const cpRun = (title, pts, hudT, cond, condMsg) => ({ title, setup(M) { for (const [x, y, r] of pts) M.checkpoint(x, y, r || 4); },
   hud(M) { return `${hudT || title} — ${pts.length - M.cps.filter(c => c.visible).length}/${pts.length}${cond && !cond(M) ? ` · ${condMsg}` : ''}`; },
   update(M) { const c = M.cps.find(c => c.visible); if (!c) return true; if (near(M, c.userData.x, c.userData.y, c.userData.r) && (!cond || cond(M))) { c.visible = false; M.active.score += 150; M.pop('CHECKPOINT +150'); } return !M.cps.some(c => c.visible); } });
