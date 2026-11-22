@@ -267,6 +267,7 @@ const recQuads = (g) => ({ quad(a, b, c, d, uv, cell) { const q = [a, b, c, d].m
   return g.quad(a, b, c, d, uv, cell); } });
 // M5b: streamed east-side road tiles (no RQ reset; recorded for roadAt so feet/board stand on them)
 const _RTM = new Map();
+const WALK_TINT = new THREE.Color(1.36, 1.34, 1.3);   // m21: concrete.png averages 110 vs the m21 asphalt 137; refs show walks lighter than the road
 export function buildRoadTile(roads, ground, T, aprons) {
   const asph = new Geo(), old = new Geo(), conc = new Geo(), grav = new Geo(), apr = new Geo();
   const inCar = carCorridors(roads);
@@ -278,7 +279,7 @@ export function buildRoadTile(roads, ground, T, aprons) {
   const grp = new THREE.Group();
   const M = (k, map, tint) => { if (!_RTM.has(k)) _RTM.set(k, psxMaterial({ map, tint, persp: true })); return _RTM.get(k); };
   const add = (geo, k, map, tint) => { const g = geo.build(); if (!g) return; const m = new THREE.Mesh(g, M(k, map, tint)); m.frustumCulled = false; grp.add(m); };
-  add(asph, 'a', T.asphalt); add(old, 'o', T.asphalt_old); add(grav, 'g', T.dirt, 0xb8ab96); add(conc, 'c', T.concrete);
+  add(asph, 'a', T.asphalt); add(old, 'o', T.asphalt_old); add(grav, 'g', T.dirt, 0xb8ab96); add(conc, 'c', T.concrete, WALK_TINT);   // m21: walks paler than the (repainted, paler) asphalt, as in the 2009 refs
   if (aprons?.length) { try { drawAprons({ aprons }, ground, V, recQuads(apr)); } catch (e) { console.warn('tile aprons', e); }   // M11 C2: junction aprons, pushed back under the strips
     const g = apr.build(); if (g) { if (!_RTM.has('ap')) { const m = psxMaterial({ map: T.asphalt, persp: true }); m.polygonOffset = true; m.polygonOffsetFactor = 1; m.polygonOffsetUnits = 2; _RTM.set('ap', m); } const m = new THREE.Mesh(g, _RTM.get('ap')); m.frustumCulled = false; grp.add(m); } }
   return grp;
@@ -354,7 +355,7 @@ export function buildRoads(S, ground, T) {
   }
   const grp = new THREE.Group();
   const add = (geo, map, tint) => { const g = geo.build(); if (!g) return; const m = new THREE.Mesh(g, psxMaterial({ map, tint, persp: true })); m.frustumCulled = false; grp.add(m); };
-  add(asph, T.asphalt); add(old, T.asphalt_old); add(grav, T.dirt, 0xb8ab96); add(conc, T.concrete); add(curbs, T.concrete, 0xdedad2); add(rails, T.steel, 0x9aa0a4);
+  add(asph, T.asphalt); add(old, T.asphalt_old); add(grav, T.dirt, 0xb8ab96); add(conc, T.concrete, WALK_TINT); add(curbs, T.concrete, 0xdedad2); add(rails, T.steel, 0x9aa0a4);
   { const ag = apr.build(); if (ag) { const am = new THREE.Mesh(ag, psxMaterial({ map: T.asphalt, persp: true })); am.material.polygonOffset = true; am.material.polygonOffsetFactor = 1; am.material.polygonOffsetUnits = 2; am.frustumCulled = false; grp.add(am); } }
   if (mkMesh) grp.add(mkMesh);
   return grp;

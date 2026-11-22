@@ -39,6 +39,7 @@ import { preRuins, ruinCars, buildRuins } from './ruins.js';
 import { buildLitter } from './litter.js';
 import { buildCarnage } from './carnage.js';
 import { buildCasino } from './casino.js';
+import { buildGreystone, GREY_CARS } from './greystone.js';
 import { buildLamps } from './lamps.js';
 import { buildPoles } from './poles.js';
 import { buildSigns } from './signs.js';
@@ -254,7 +255,7 @@ async function main() {
   try { scene.add(buildUnderpass(ground, T, col, Geo)); } catch (e) { console.warn('underpass', e); }
   // 2007 parked cars (original models) — the old CC0 car set is removed
   const PARKED = await fetch('data/east/parked.json').then(r => r.json()).catch(() => []);   // M12d: 2009-ref curb parking density (tools/m12_parked.py)
-  let CARS = null; try { CARS = await buildCars(ground, col, [...PARKED, ...(PH?.cars || []), ...PELICAN_CARS, ...(BWY?.cars || []), ...(() => { try { return ruinCars(BWY?.cars, S); } catch (e) { console.warn('ruinCars', e); return []; } })(), ...militaryCars(S), ...TENTH_CARS, { m: 'silverado', x: -189.2, y: 683.6, z: 13.52, a: 114, c: 'maroon', wreck: true } /* Ron's pickup at the Traffic Bridge break (LW2) */]); scene.add(CARS); } catch (e) { console.warn('cars', e); }
+  let CARS = null; try { CARS = await buildCars(ground, col, [...PARKED, ...GREY_CARS, ...(PH?.cars || []), ...PELICAN_CARS, ...(BWY?.cars || []), ...(() => { try { return ruinCars(BWY?.cars, S); } catch (e) { console.warn('ruinCars', e); return []; } })(), ...militaryCars(S), ...TENTH_CARS, { m: 'silverado', x: -189.2, y: 683.6, z: 13.52, a: 114, c: 'maroon', wreck: true } /* Ron's pickup at the Traffic Bridge break (LW2) */]); scene.add(CARS); } catch (e) { console.warn('cars', e); }
   const PROPS = buildProps(S, ground, T, col, null); scene.add(PROPS);
 
   // light drifting flurries (PS2-style soft round flakes, camera-relative box, wind drift) — hidden indoors and in the tunnel
@@ -550,6 +551,7 @@ async function main() {
   try { const VL = buildVlad({ INT, life: LIFE, GAS: GAS_SITES[0] }); window.__VLAD = VL; if (VL) (window.__TICKS ||= []).push(dt => VL.update(dt)); } catch (e) { console.warn('vlad', e); }
   let MQ = null; try { MQ = buildMarquee({ scene, ground, col, life: LIFE, missions: MS, player, INT, VIC }); window.__MQ = MQ; (window.__TICKS ||= []).push(dt => MQ.update(dt)); } catch (e) { console.warn('marquee', e); }
   try { const EX = buildExpo({ scene, S, ground, T, col, DAY, INT, life: LIFE, MS, player, CLOWNS }); (window.__TICKS ||= []).push(dt => EX.update(dt)); } catch (e) { console.warn('expo', e); }
+  try { buildGreystone({ scene, ground, col, T }); } catch (e) { console.warn('greystone', e); }   // m21 Greystone 8th St E strip (7-TWELVE / A-OK TIRE)
   try { const CA = buildCasino({ scene, ground, T, col, INT, MS }); window.__CASINO = CA; (window.__TICKS ||= []).push(dt => CA.update(dt)); } catch (e) { console.warn('casino', e); }   // M12c Emerald Casino (real name, closed)
   try { window.__LST = buildListings({ INT, PH, player }); } catch (e) { console.warn('listings', e); }   // M9e: listing-based interiors (1202 Victoria, The Clothes Cafe, Penthouse commons)
   try { const RAIL = buildRail({ scene, S, ground, T, col, DAY, player, MS, life: LIFE }); window.__RAIL = RAIL; if (RAIL) (window.__TICKS ||= []).push(dt => RAIL.update(dt)); } catch (e) { console.warn('rail', e); }

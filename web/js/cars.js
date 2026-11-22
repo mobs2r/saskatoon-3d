@@ -4,7 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { psxMaterial, PSX } from './psx.js';
 import { V, boxPlatform } from './world.js';
-const PAINT = { silver: 0xa4a8ac, white: 0xe8e8e2, maroon: 0x6a1418, darkgreen: 0x1e3c2a, navy: 0x1a2440, black: 0x1a1a1c, champagne: 0xb8a888, red: 0x9a1c18, burnt: 0x2e2724, rust: 0x5a3a26 };
+const PAINT = { silver: 0xa4a8ac, white: 0xe8e8e2, maroon: 0x6a1418, darkgreen: 0x1e3c2a, navy: 0x1a2440, black: 0x1a1a1c, champagne: 0xb8a888, red: 0x9a1c18, yellow: 0xd8b418, burnt: 0x2e2724, rust: 0x5a3a26 };
 // merged solid core (lower body + cab) so parked cars aren't hollow
 function coreGeo([L, W, H]) { return mergeGeometries([new THREE.BoxGeometry(L * 0.9, H * 0.36, W * 0.86).translate(0, H * 0.33, 0), new THREE.BoxGeometry(L * 0.42, H * 0.3, W * 0.78).translate(-L * 0.04, H * 0.66, 0)]); }
 function coreMesh(d) { return new THREE.Mesh(coreGeo(d), psxMaterial({ tint: 0x161618 })); }
