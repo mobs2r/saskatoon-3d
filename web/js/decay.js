@@ -4,8 +4,8 @@
 // rust drips under the sign band). The rest are just dirty.
 const hs = (n) => { let x = Math.sin(n * 57.3 + 91.1) * 43758.5453; return x - Math.floor(x); };
 export function decayLevel(id) { const k = hs(id * 0.0137 + 3); return k < 0.08 ? 'burnt' : k < 0.25 ? 'boarded' : k < 0.55 ? 'weathered' : 'clean'; }
-export function drawDecay(g, { X, Y, R, L, Hh, upper, glass, id, sfz = 0.3 }) {
-  const lvl = decayLevel(id); let s = id % 9973; const r = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
+export function drawDecay(g, { X, Y, R, L, Hh, upper, glass, id, sfz = 0.3, lvl: force }) {
+  const lvl = force || decayLevel(id); let s = id % 9973; const r = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };   // m24: lvl = hero override (a trading vendor like the 0.63 stays open: 'weathered')
   const W = X(L), H = Y(0);
   // everyone: a little run-off grime under the parapet
   for (let i = 0; i < 6 + L; i++) { const x = r() * L, len = 0.4 + r() * (lvl === 'clean' ? 0.8 : 2.4); const gr = g.createLinearGradient(0, Y(Hh), 0, Y(Hh - len)); gr.addColorStop(0, 'rgba(30,26,22,0.35)'); gr.addColorStop(1, 'rgba(30,26,22,0)'); g.fillStyle = gr; g.fillRect(X(x), Y(Hh), X(0.12 + r() * 0.3), Y(Hh - len) - Y(Hh)); }

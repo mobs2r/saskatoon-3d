@@ -200,6 +200,7 @@ export function buildBroadway({ S, ground, T = {}, col }) {
     let best = null;
     for (let i = 0; i < ring.length; i++) { const a = ring[i], c = ring[(i + 1) % ring.length], L = Math.hypot(c[0] - a[0], c[1] - a[1]); if (L < 3.5) continue;
       const ux = (c[0] - a[0]) / L, uy = (c[1] - a[1]) / L, nx = uy, ny = -ux, mx = (a[0] + c[0]) / 2, my = (a[1] + c[1]) / 2, o = mx - cx(my);
+      if (HERO[b.id]?.face === 's') { if (ny > -0.88) continue; const sc = -L; if (!best || sc < best.sc) best = { sc, a, c, L, ux, uy, nx, ny, mx, my }; continue; }   // m24: hero storefront on the south face (835 Broadway 0.63 faces its corner lot)
       if (Math.abs(uy) < 0.88 || o * nx > 0 || Math.abs(o) < H + 0.5) continue; if (!b.n && !FORCE && Math.abs(o) > H + W + 6) continue; if (Math.abs(o) > H + W + 20 + FORCE) continue;
       const sc = Math.abs(o) - L * 0.3; if (!best || sc < best.sc) best = { sc, a, c, L, ux, uy, nx, ny, mx, my }; }
     if (!best) continue;
@@ -274,7 +275,7 @@ export function buildBroadway({ S, ground, T = {}, col }) {
         R(x0, z0 + 3.0, x1, z0 + 3.1, '#1a1a1a');   // sign-band shadow line
       }
       g.fillStyle = 'rgba(20,18,16,0.35)'; g.fillRect(0, Y(sfz + 0.25), w, 0.25 * sy);   // splash grime
-      if (!isTheatre && !window.__NO_DECAY) drawDecay(g, { X, Y, R, L, Hh, upper, glass, id: b.id, sfz });
+      if (!isTheatre && !window.__NO_DECAY) drawDecay(g, { X, Y, R, L, Hh, upper, glass, id: b.id, sfz, lvl: HERO[b.id]?.decay });
     });
     tex.minFilter = THREE.LinearMipmapLinearFilter;
     const o = 0.07, Pq = (u, z) => V(a[0] + ux * u + nx * o, a[1] + uy * u + ny * o, base + z);

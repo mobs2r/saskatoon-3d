@@ -39,9 +39,13 @@ export const HERO = {
   552425979: { e: 5.0, wall: '#9a2a22', trim: '#e8d8c8', mat: 'stucco', shops: [{ n: 'Outer Limitz', bg: '#1a1a1a', fg: '#f0f0f0' }, { n: 'Broadway Sole Repair', bg: '#f4f0e8', fg: '#2a2a2a' }] },
   552422645: { e: 10.4, wall: '#cdbb98', trim: '#6a4a32', mat: 'stucco', upper: 'ribbon', band: '#6a4a32', shops: [{ n: 'BOOSTED JUICE', bg: '#f2c21a', fg: '#d4202a', font: 'bold 60px Questrial' }, { n: 'McDougall Gauley', keep: true, bg: '#1a2a3a', fg: '#e8e0d0', font: '600 50px Questrial' }] },   // bw41/42 beige/brown corner office, Booster Juice parody at grade
   // ---------------- E side, north of 8th (bw01–bw06) ----------------
-  552423670: { force: true, e: 4.8, wall: '#d8d0c0', trim: '#f0ece4', mat: 'stucco', upper: 'none',      // bw01/bw22/23: set-back plaza behind its lot
-    shops: [{ n: '0.63', bg: '#f08020', fg: '#ffffff', font: 'bold 70px Questrial', band: true, logo: '063' }, { n: 'SUBWHEY', bg: '#1a6a2a', fg: '#f8d020', font: 'bold 64px Questrial' }, { n: 'Vangelis Tavern', keep: true, bg: '#1a1a3a', fg: '#e8d090', font: 'italic 600 58px Questrial' }, { n: "Nino's", bg: '#a01818', fg: '#ffffff', font: 'italic bold 64px Questrial' }],
-    extras: [{ t: 'bucket', wx: 243.5, wy: 11.5 }, { t: 'pole', wx: 243.5, wy: -15.5, pre: 'WELCOME', text: "NINO'S", sub: 'GREEK AND ITALIAN', bg: '#f4f0e8', fg: '#b01818' }] },
+  552423670: { force: true, e: 4.8, wall: '#d8d0c0', trim: '#f0ece4', mat: 'stucco', upper: 'none',      // bw22/23: 601 8th St E plaza behind its lot (Subway, Vangelis, Nino's; m24: the 0.63 moved to 835 Broadway)
+    shops: [{ n: 'SUBWHEY', bg: '#1a6a2a', fg: '#f8d020', font: 'bold 64px Questrial' }, { n: 'Vangelis Tavern', keep: true, bg: '#1a1a3a', fg: '#e8d090', font: 'italic 600 58px Questrial' }, { n: "Nino's", bg: '#a01818', fg: '#ffffff', font: 'italic bold 64px Questrial' }],
+    extras: [{ t: 'pole', wx: 243.5, wy: -15.5, pre: 'WELCOME', text: "NINO'S", sub: 'GREEK AND ITALIAN', bg: '#f4f0e8', fg: '#b01818' }] },
+  // m24: the real 2009 Broadway 7-Eleven = 835 Broadway Ave (closed 2018, Nutters moved in), OSM 552424612, Broadway & Main St E (bw01: 'Main St E' street sign).
+  // Its storefront faces SOUTH onto the corner lot, not Broadway (face: 's'); 0.63 bucket pylon at the lot corner by the Main St sidewalk.
+  552424612: { force: true, face: 's', decay: 'weathered', e: 4.6, wall: '#9a6a4a', trim: '#e8dcc8', mat: 'brick', upper: 'none',
+    shops: [{ n: '0.63', bg: '#f08020', fg: '#ffffff', font: 'bold 70px Questrial', band: true, logo: '063' }], extras: [{ t: 'bucket', wx: 247.5, wy: 207.5 }] },
   1489304132: { e: 7.6, wall: '#a87a52', trim: '#e0d0b0', mat: 'brick', upper: 'square', ghost: 'EMPYREAL HOTEL', shops: [{ n: 'Empyreal Billiards', keep: true, bg: '#1a1a1a', fg: '#e8c040' }] },
   552423669: { e: 7.8, wall: '#8a4632', trim: '#d0c0a0', mat: 'brick', upper: 'square', shops: [{ n: 'Sweetmoney Dessert', bg: '#f4e0e4', fg: '#9a2a4a' }, { n: 'SENTINEL', bg: '#1a1a1a', fg: '#e8e0d0' }], extras: [{ t: 'billboard', text: 'CKOM 650 · NEWS TALK', bg: '#1a3a8a', fg: '#ffffff' }] },
   // ---------------- E side, 10th → 11th (bw22–bw25) ----------------

@@ -760,7 +760,7 @@ function setupShot(name, player, cam, S, ground, PH) {
     thBooth: () => lazyShot(() => { const d = window.__INT.list.find(d => d.id === 'theatre'); window.__INT.goIn(d); const O = d.O; return { pos: V(O.x + 11.6, O.y + 4.2, O.h + 4.6), look: V(O.x + 9.4, O.y + 0.9, O.h + 3.6), frames: 60 }; }),
     thBack: () => lazyShot(() => { const d = window.__INT.list.find(d => d.id === 'theatre'); window.__INT.goIn(d); const O = d.O; return { pos: V(O.x + 41, O.y + 9.5, O.h + 2.0), look: V(O.x + 44.6, O.y + 3, O.h + 1.2), frames: 60 }; }),
     title: () => ({ pos: at(-150, 850, 18), look: at(-216, 735, 4.5), frames: 90 }),   // title.js drives the camera
-    r9_063: () => ({ pos: at(229, -26, 1.7), look: at(258, 2, 3.5), frames: 60 }),
+    r9_063: () => ({ pos: at(236, 194, 1.7), look: at(256, 226, 3.5), frames: 60 }),   // m24: 0.63 at 835 Broadway (bw01 framing)
     r9_stjoe: () => ({ pos: at(229, 4, 1.7), look: at(200, -10, 7), frames: 60 }),
     r9_aug: () => ({ pos: at(222, -200, 1.7), look: at(250, -184, 7), frames: 60 }),
     r9_blondo: () => ({ pos: at(219, 196, 1.7), look: at(205, 222, 4), frames: 60 }),
