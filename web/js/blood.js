@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { V } from './world.js';
 const PAL = { human: [0x7a0808, 0x5a0505], zombie: [0x3a160a, 0x4a220e], clown: [0xff3fae, 0x2cff5e], purple: [0x6a1aa8, 0x3e0c6a] };   // purple: the swordsman's severed clown head only (user t364u)
-const MAXP = 480, MAXD = 64;
+const MAXP = 1100, MAXD = 150;   // M12b: more blood (user t388u)
 let S = null;
 const gz = (x, y) => { const g = S.ground.at(x, y), W = window.__player?.W || S.player?.W; const s = W?.surface ? W.surface(x, y, g + 2) : g; return Math.max(g, Number.isFinite(s) ? s : g); };   /* top of road/kerb meshes */
 function dot() { const c = document.createElement('canvas'); c.width = c.height = 32; const g = c.getContext('2d'); g.fillStyle = '#fff';
@@ -19,13 +19,13 @@ export function initBlood(scene, ground) {
 }
 const kindOf = (u) => (u?.faction === 'clowns' || u?.clown) ? 'clown' : (u?.zombie || u?.isZombie) ? 'zombie' : 'human';
 export function bloodKind(u, fallback = 'human') { const k = kindOf(u); return k === 'human' ? fallback : k; }
-export function spray(x, y, z, kind = 'human', dx = 0, dy = 0, n = 26) {
+export function spray(x, y, z, kind = 'human', dx = 0, dy = 0, n = 44) {
   if (!S) return; const P = PAL[kind] || PAL.human;
   for (let k = 0; k < n; k++) { const i = S.pi = (S.pi + 1) % MAXP; S.tmp.setHex(P[k % P.length]);
     S.pos[i * 3] = x; S.pos[i * 3 + 1] = z; S.pos[i * 3 + 2] = -y; S.col[i * 3] = S.tmp.r; S.col[i * 3 + 1] = S.tmp.g; S.col[i * 3 + 2] = S.tmp.b;
     const sp = 1.5 + Math.random() * 3, a = Math.random() * 6.283; S.vel[i * 3] = dx * sp + Math.cos(a) * 1.2; S.vel[i * 3 + 1] = 1 + Math.random() * 2.5; S.vel[i * 3 + 2] = -(dy * sp + Math.sin(a) * 1.2); S.life[i] = 0.6 + Math.random() * 0.5; }
   S.pts.geometry.attributes.position.needsUpdate = S.pts.geometry.attributes.color.needsUpdate = true;
-  for (let k = 0; k < 2; k++) splat(x + dx * (0.6 + k * 0.7) + (Math.random() - 0.5) * 0.5, y + dy * (0.6 + k * 0.7) + (Math.random() - 0.5) * 0.5, kind, 0.35 + Math.random() * 0.35, k);
+  for (let k = 0; k < 4; k++) splat(x + dx * (0.5 + k * 0.65) + (Math.random() - 0.5) * 0.7, y + dy * (0.5 + k * 0.65) + (Math.random() - 0.5) * 0.7, kind, 0.4 + Math.random() * 0.5, k);
 }
 export function splat(x, y, kind = 'human', size = 0.5, alt = 0, grow = 0) {
   if (!S) return; const d = S.dec[S.di = (S.di + 1) % MAXD], P = PAL[kind] || PAL.human; const z = gz(x, y);

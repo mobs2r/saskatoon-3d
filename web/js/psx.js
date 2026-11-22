@@ -283,9 +283,9 @@ export function terrainMaterial(T, meta) {
           base *= 0.86 + 0.22 * n2 + 0.1 * (n3 - 0.5);
           base *= vec3(1.06, 1.0, 0.84);                                          // dry tan, late-fall
           // brown + yellow leaf litter: drifts against edges/low spots plus scattered single leaves
-          float drift = smoothstep(0.55, 0.82, vnoise(wxy * 0.32 + 3.1)), scat = step(0.86, hash(floor(wxy * 5.0))) * 0.8;
-          vec3 lf = texture2D(tLeaves, uv * 1.7).rgb * mix(vec3(1.25, 0.95, 0.45), vec3(0.85, 0.55, 0.3), vnoise(wxy * 2.3));
-          base = mix(base, lf, clamp(drift * 0.75 + scat * smoothstep(0.3, 0.7, n2), 0.0, 0.85));
+          float drift = smoothstep(0.66, 0.9, vnoise(wxy * 0.32 + 3.1)), scat = step(0.93, hash(floor(wxy * 5.0))) * 0.7;   // M12: much less litter on open lawns (Nov: raked/blown, brown not orange)
+          vec3 lf = texture2D(tLeaves, uv * 1.7).rgb * mix(vec3(0.95, 0.80, 0.55), vec3(0.62, 0.48, 0.34), vnoise(wxy * 2.3));
+          base = mix(base, lf, clamp(drift * 0.55 + scat * smoothstep(0.3, 0.7, n2), 0.0, 0.6));
           // morning frost in shaded hollows (thin, cool, not white)
           float frost = smoothstep(0.66, 0.86, vnoise(wxy * 0.45 + 7.0)) * smoothstep(0.35, 0.6, n3) * 0.28;
           base = mix(base, vec3(0.78, 0.82, 0.86), frost);
@@ -313,7 +313,7 @@ export function terrainMaterial(T, meta) {
           vec3 rk = texture2D(tConc, vec2(wxy.x - wxy.y, vWorld.y) / 7.0).rgb * vec3(0.62, 0.6, 0.57) * (0.8 + 0.08 * sin(vWorld.y * 1.3 + 3.0 * vnoise(sp * 0.03)) + 0.3 * vnoise(sp * 0.6));
           base = mix(base, mix(soil, rk, smoothstep(0.66, 0.42, vUpN)), smoothstep(0.82, 0.6, vUpN)); }
         float lv = m.g * (0.7 + 0.6 * vnoise(wxy * 0.6));
-        base = mix(base, texture2D(tLeaves, uv).rgb, clamp(lv * 1.2, 0.0, 0.85));
+        base = mix(base, texture2D(tLeaves, uv).rgb * vec3(0.82, 0.70, 0.55), clamp(lv * 0.7, 0.0, 0.5));   // M12: leaf cover (under trees) browner and thinner
         // sparse dusting: only strongest patches, broken up at fine scale
         float sn = smoothstep(0.55, 0.95, m.b) * smoothstep(0.55, 0.75, vnoise(wxy * 1.3)) * uSnowAmt;
         base = mix(base, texture2D(tSnow, uv).rgb, sn);

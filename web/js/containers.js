@@ -17,6 +17,8 @@ export const KINDS = {
   dresser: { name: 'Dresser', r: 0.8, h: 1.0, items: [['Hoodie', 1], ['Jeans', 1], ['Toque', 1], ['Painkillers', 1], ['Scrap', 1], ['Shades', 0.5]], ammo: [['revolver', 0.3], ['22', 0.4]], gun: ['civ', 0.06], n: [0, 3] },
   washer: { name: 'Washer', r: 0.6, h: 0.9, items: [['Hoodie', 1], ['Jeans', 1], ['Toque', 0.6], ['Scrap', 1]], ammo: [], n: [0, 2] },
   till: { name: 'Till', r: 0.6, h: 1.0, items: [['Scrap', 1]], ammo: [], n: [0, 1], cash: 80 },
+  crate: { name: 'Supply crate', r: 0.9, h: 0.85, items: [['Scrap', 3], ['Canned Beans', 2], ['Bandages', 1.5], ['First Aid Kit', 0.5], ['Crowbar', 0.3], ['Painkillers', 1]], ammo: [['22', 1], ['shotgun', 0.8], ['pistol', 0.6], ['rifle', 0.3]], gun: ['civ', 0.05], n: [1, 3] },   // M12b
+  bin: { name: 'Trash bin', r: 0.6, h: 0.95, items: [['Scrap', 4], ['Canned Beans', 0.8], ['Pizza Slice (0.63)', 0.6], ['Toque', 0.3], ['Painkillers', 0.3]], ammo: [['22', 0.4]], n: [0, 2] },   // M12b
   body: { name: 'Body', r: 1.2, h: 0.6, items: [['Bandages', 1], ['Scrap', 1], ['Canned Beans', 0.5]], ammo: [['pistol', 1]], n: [0, 2] },
 };
 const AMMO_N = { '22': [8, 30], shotgun: [3, 10], pistol: [6, 20], revolver: [3, 10], ar: [8, 30], rifle: [3, 10], '762': [8, 30], smg: [10, 30], '303': [5, 10] };

@@ -71,13 +71,27 @@ export class Vehicle {
     for (const s2 of [-1, 1]) { const ap = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.06, 0.06), dark); ap.position.set(ws + 0.05, belt + 0.62, s2 * 0.72); I.add(ap); }
     this.interior = I; this.g.add(I); I.visible = false;
   }
-  seat() {
-    const ca = Math.cos(this.yaw), sa = Math.sin(this.yaw), wb = this.L * 0.3, tw = this.W * 0.4, G = (x, y) => this.ground.at(x, y);
+  seat() {   // M12b: stunt ramps (window.__RAMPAT) lift the wheels; leave a ramp lip fast and the car flies (ballistic, lands on terrain/ramps)
+    const ca = Math.cos(this.yaw), sa = Math.sin(this.yaw), wb = this.L * 0.3, tw = this.W * 0.4, RA = window.__RAMPAT, G = (x, y) => { const g = this.ground.at(x, y), r = RA ? RA(x, y) : null; return r != null && r > g ? r : g; };
     const zf = (G(this.x + ca * wb - sa * tw, this.y + sa * wb + ca * tw) + G(this.x + ca * wb + sa * tw, this.y + sa * wb - ca * tw)) / 2;
     const zr = (G(this.x - ca * wb - sa * tw, this.y - sa * wb + ca * tw) + G(this.x - ca * wb + sa * tw, this.y - sa * wb - ca * tw)) / 2;
     const zl = G(this.x - sa * tw, this.y + ca * tw), zrt = G(this.x + sa * tw, this.y - ca * tw);
-    this.z = (zf + zr) / 2 - 0.02; this.g.position.copy(V(this.x, this.y, this.z)); this.g.rotation.set(0, 0, 0);
-    this.g.quaternion.setFromEuler(new THREE.Euler(Math.atan2(zl - zrt, 2 * tw), this.yaw, Math.atan2(zf - zr, 2 * wb), 'YXZ'));
+    let z = (zf + zr) / 2 - 0.02, pitch = Math.atan2(zf - zr, 2 * wb), roll = Math.atan2(zl - zrt, 2 * tw); const dt = this._dt || 0; this._dt = 0;
+    if (dt > 0 && (RA || this.air)) {
+      if (this.air) {
+        this.vz -= 9.8 * dt; this.z += this.vz * dt; this.airT += dt;
+        if (this.z <= z) { const hard = this.vz < -9; this.air = false; if (this.airT > 0.7) this.player.pop?.(hard ? 'HARD LANDING' : 'AIR ' + this.airT.toFixed(1) + 's', 1); if (hard) this.damage(Math.min(30, (-this.vz - 9) * 4)); this.vz = 0; this._zg = null; }
+        else { z = this.z; this.airP = Math.max(-0.5, this.airP - 0.22 * dt); pitch = this.airP; roll *= 0.2; }
+      } else {
+        const rc = RA ? RA(this.x, this.y) : null, onR = rc != null && rc > this.ground.at(this.x, this.y) + 0.15;
+        if (this._zg != null) { const vzg = (z - this._zg) / dt;
+          if (this._onR && z < this._zg - 0.1 && Math.abs(this.v) > 5 && this._vzg > 0.4) { this.air = true; this.airT = 0; this.vz = Math.min(this._vzg, 11); this.airP = this._pitch || 0; this.z = this._zg + this.vz * dt; z = this.z; pitch = this.airP; }
+          this._vzg = vzg; }
+        if (!this.air) { this._zg = z; this._onR = onR; this._pitch = pitch; }
+      }
+    }
+    this.z = z; this.g.position.copy(V(this.x, this.y, this.z)); this.g.rotation.set(0, 0, 0);
+    this.g.quaternion.setFromEuler(new THREE.Euler(roll, this.yaw, pitch, 'YXZ'));
   }
   parkCollider() {
     // static colliders for the parked car; disabled (zTop -inf) while it moves, re-added where it is left
@@ -130,7 +144,7 @@ export class Vehicle {
     this.yaw += this.yr * dt; this.slip = Math.abs(lat);
     let nx = this.x + this.vel.x * dt, ny = this.y + this.vel.y * dt;
     // collision: centre + nose/tail circles against walls, fences, buildings, parked cars (curbs are stepped over)
-    const zf = this.ground.at(nx, ny); let hit = false;
+    const zf = Math.max(this.ground.at(nx, ny), window.__RAMPAT?.(nx, ny) ?? -1e9, this.air ? this.z : -1e9); let hit = false;   // M12b: on a ramp / airborne the feet are up there
     for (const off of [this.L * 0.3, 0, -this.L * 0.3]) {
       const p = { x: nx + Math.cos(this.yaw) * off, y: ny + Math.sin(this.yaw) * off }, ox = p.x, oy = p.y;
       if (this.col.resolve(p, this.W / 2, zf + 0.25, 0.4)) { nx += p.x - ox; ny += p.y - oy; hit = true; }
@@ -138,7 +152,7 @@ export class Vehicle {
     if (hit) { const sp = Math.hypot(this.vel.x, this.vel.y); if (sp > 8) { this.player.pop?.('CRUNCH', 1); this.damage(sp * 1.6); } this.v *= -0.25; this.vel.x *= -0.25; this.vel.y *= -0.25; }
     this.runOver(nx, ny);
     if (this.hp < 45 && (this.smokeT -= dt) < 0) { this.smokeT = this.hp < 20 ? 0.05 : 0.12; smokePuff(this.scene, V(nx + Math.cos(this.yaw) * this.L * 0.38, ny + Math.sin(this.yaw) * this.L * 0.38, this.z + this.dim[2] * 0.75), this.hp < 20); }
-    this.x = nx; this.y = ny; this.seat(); if (this.trailer) this.tickTrailer(dt);
+    this.x = nx; this.y = ny; this._dt = dt; this.seat(); if (this.trailer) this.tickTrailer(dt);
     { const nf = Math.cos(this.yaw), nfy = Math.sin(this.yaw); this.v = this.vel.x * nf + this.vel.y * nfy; this._lastV = this.v; }
     if (this.slip > 2.5 && Math.abs(this.v) > 4 && (this.slT = (this.slT || 0) - dt) < 0) { this.slT = 0.08; smokePuff(this.scene, V(this.x - Math.cos(this.yaw) * this.L * 0.35, this.y - Math.sin(this.yaw) * this.L * 0.35, this.z + 0.2), false); }   // snow spray when sliding
     const R = window.__RADIO; if (R) { const b = R.bounce(); if (b) { this.g.position.y += b * 0.16; this.g.rotateX(Math.sin(performance.now() / 90) * b * 0.02); } }

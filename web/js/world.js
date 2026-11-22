@@ -762,7 +762,14 @@ export function buildSky(T) {
         vec3 o = vec3(h31(c + 3.1), h31(c + 7.7), h31(c + 1.3)) * 0.6 + 0.2; float r = length(fract(p) - o);
         float tw = 0.75 + 0.25 * sin(uTime * (1.5 + h * 4.0) + h * 40.0); return smoothstep(sz, 0.0, r) * (h - thr) / (1.0 - thr) * tw; }
       void main(){ vec3 d = normalize(vD); float u = atan(d.z, d.x) / 6.2831853 + 0.5; float v = asin(clamp(d.y,-1.0,1.0)) / 3.14159265 + 0.5;
-        vec3 c = texture2D(map, vec2(u, max(v, 0.5))).rgb; c = mix(vec3(0.66,0.69,0.72), c, smoothstep(0.5, 0.62, v)); c = min(c * 1.2 + vec3(0.035, 0.037, 0.04), vec3(0.95));   /* M11: brighter overcast day dome (night mixes over it) */
+        /* M12 (user t386/t387u: brighter overcast November day, Silent Hill haze): procedural cloud deck instead of the dark sky.png dome.
+           Layered fbm on a flat cloud plane: pale grey-white base, darker rolling underbellies, a brighter sun patch; melts into the fog
+           colour at the horizon so the fog wall and the sky are one haze. */
+        vec2 cp = d.xz / (max(d.y, 0.0) + 0.12); float cl = fbm(cp * 0.9 + vec2(uTime * 0.004, 0.0)), cl2 = fbm(cp * 2.7 - vec2(0.0, uTime * 0.006));
+        float sdu = max(dot(d, uSunD), 0.0);
+        vec3 c = mix(vec3(0.60, 0.62, 0.64), vec3(0.86, 0.87, 0.88), smoothstep(0.25, 0.75, cl)) * (0.92 + 0.12 * cl2);
+        c += vec3(0.10, 0.10, 0.09) * pow(sdu, 6.0);
+        c = mix(uFogC, c, smoothstep(0.0, 0.32, max(d.y, 0.0)));
         float sd = max(dot(d, uSunD), 0.0);
         c += vec3(1.0, 0.95, 0.82) * (pow(sd, 2400.0) * 0.32 + pow(sd, 90.0) * 0.05) * smoothstep(-0.05, 0.03, uSunD.y);   // sun through thin cloud
         vec2 hz = normalize(d.xz + 1e-4), sz = normalize(uSunD.xz + 1e-4);

@@ -37,6 +37,7 @@ import { buildBwNorth, NORTH_SKIP } from './bwnorth.js';
 import { preTenth, buildTenth, TENTH_CARS } from './tenth.js';
 import { preRuins, ruinCars, buildRuins } from './ruins.js';
 import { buildLitter } from './litter.js';
+import { buildCarnage } from './carnage.js';
 import { buildVlad } from './vlad.js';
 import { buildInventory } from './inventory.js';
 import { buildContainers } from './containers.js';
@@ -123,6 +124,8 @@ async function main() {
   T.groundmap = dataTex('data/groundmap.png', false); T.rivermask = dataTex('data/rivermask.png', false);
   const [pavedImg, gmImg] = await Promise.all([imageData('data/paved.png'), imageData('data/groundmap.png')]);
 
+  // M12 post toggles: ?grain=0/1 ?vig=0/1 ?dither=0/1 (persisted in localStorage 'exPost'); keys F7 grain, F8 vignette, F9 dither
+  const POSTOPT = (() => { let o = { grain: 1, vig: 1, dither: 1 }; try { Object.assign(o, JSON.parse(localStorage.getItem('exPost') || '{}')); } catch (e) {} for (const k of ['grain', 'vig', 'dither']) if (Q.get(k) != null) o[k] = Q.get(k) === '0' ? 0 : 1; return o; })();
   // ---------- renderer at PSX internal resolution ----------
   const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace; renderer.domElement.classList.add('main3d'); document.body.appendChild(renderer.domElement);
@@ -133,9 +136,12 @@ async function main() {
   const rt = new THREE.WebGLRenderTarget(16, 16, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true });
   // post: early-2000s compact digicam look — warm/yellow cast, lifted blacks, soft bloom, mild vignette, slight chromatic softness. No dithering.
   const post = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
-    uniforms: { t: { value: rt.texture }, px: { value: new THREE.Vector2(1 / 320, 1 / 240) }, uGrade: { value: Q.get('grade') === '0' ? 0 : 1 }, uNight: { value: 0 } }, depthTest: false, depthWrite: false,
+    uniforms: { t: { value: rt.texture }, px: { value: new THREE.Vector2(1 / 320, 1 / 240) }, uGrade: { value: Q.get('grade') === '0' ? 0 : 1 }, uNight: { value: 0 }, uTime: { value: 0 }, uGrain: { value: POSTOPT.grain }, uVig: { value: POSTOPT.vig }, uDither: { value: POSTOPT.dither } }, depthTest: false, depthWrite: false,
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-    fragmentShader: `uniform sampler2D t; uniform vec2 px; uniform float uGrade; uniform float uNight; varying vec2 vUv;
+    fragmentShader: `uniform sampler2D t; uniform vec2 px; uniform float uGrade; uniform float uNight; uniform float uTime, uGrain, uVig, uDither; varying vec2 vUv;
+      float bayer2(vec2 a){ a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }
+      float bayer4(vec2 a){ return bayer2(0.5 * a) * 0.25 + bayer2(a) - 0.5; }
+      float h12(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
       void main(){
         vec3 c = texture2D(t, vUv).rgb;
         if (uGrade < 0.5) { gl_FragColor = vec4(c, 1.0); return; }
@@ -147,17 +153,22 @@ async function main() {
         vec3 bl = vec3(0.0); float wsum = 0.0;
         for (int i = -2; i <= 2; i++) for (int j = -2; j <= 2; j++) { if (abs(float(i)) + abs(float(j)) > 3.0) continue; vec2 o = vec2(float(i), float(j)) * px * 2.5; vec3 s = texture2D(t, vUv + o).rgb; float w = 1.0 / (1.0 + float(i*i + j*j)); bl += max(s - 0.78, 0.0) * w; wsum += w; }
         c += bl / wsum * 0.9;   // M10: toned down (sun read as a blown-out halo)
-        // warm digicam grade: yellow cast, lifted blacks, gentle contrast roll-off on highlights
+        // M12 (user t387u 'resident evil og / silent hill og'): cold, desaturated PS1 survival-horror grade. Day stays bright overcast
+        // (lifted mids), shadows sink deeper, faint green-grey cast; optional film grain + vignette; 4x4 ordered dither into 5-bit colour.
         float l = dot(c, vec3(0.299, 0.587, 0.114));
-        c = mix(vec3(l), c, 0.88);                         // slightly desaturated
-        c *= mix(vec3(1.06, 1.02, 0.86), vec3(1.02, 1.0, 0.95), uNight);   // yellow/warm (eased at night so the aurora keeps its colour)
-        c = c * mix(0.97, 0.9, uNight) + vec3(0.055, 0.05, 0.03) * (1.0 - 0.75 * uNight);   /* M11: less day dimming */   // lifted, warm blacks (deep at night)
-        c = c / (1.0 + max(c - 0.85, 0.0) * 1.5);          // soft highlight shoulder
-        c *= 1.0 - smoothstep(0.12, 0.62, r2) * mix(0.2, 0.32, uNight);   /* M11: lighter day vignette */      // vignette
+        c = mix(vec3(l), c, mix(0.62, 0.72, uNight));                                  // desaturated (grimy)
+        c *= mix(vec3(0.98, 1.01, 0.97), vec3(0.92, 0.97, 1.06), uNight);              // grey-green day, cold blue night
+        c = c * mix(1.04, 0.92, uNight) + vec3(0.02, 0.022, 0.02) * (1.0 - 0.8 * uNight);
+        c = mix(c, c * c * (3.0 - 2.0 * c), 0.35 + 0.25 * uNight);                     // S-curve: deep shadows, harsh highlights
+        c = c / (1.0 + max(c - 0.88, 0.0) * 1.4);                                       // highlight shoulder
+        if (uVig > 0.5) c *= 1.0 - smoothstep(0.10, 0.62, r2) * mix(0.26, 0.45, uNight);
+        if (uGrain > 0.5) c += (h12(gl_FragCoord.xy + fract(uTime * 7.31) * 113.0) - 0.5) * mix(0.045, 0.07, uNight);
+        if (uDither > 0.5) c = floor(c * 31.0 + 0.5 + bayer4(gl_FragCoord.xy)) / 31.0;  // PS1 15-bit colour with ordered dither
         gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
       }` }));
   const postScene = new THREE.Scene(); postScene.add(post); const postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   resize(); addEventListener('resize', resize);
+  addEventListener('keydown', e => { const k = { F7: 'grain', F8: 'vig', F9: 'dither' }[e.code]; if (!k) return; e.preventDefault(); POSTOPT[k] = POSTOPT[k] ? 0 : 1; post.material.uniforms['u' + { grain: 'Grain', vig: 'Vig', dither: 'Dither' }[k]].value = POSTOPT[k]; try { localStorage.setItem('exPost', JSON.stringify(POSTOPT)); } catch (er) {} });   // M12 post toggles
 
   const scene = new THREE.Scene();
   const SKY = buildSky(T); scene.add(SKY); const DEV = /[?&](dev|step)(&|=|$)/.test(location.search) || /^(localhost|127\.0\.0\.1)$/.test(location.hostname); window.__DEV = DEV; if (DEV) window.__QA = { renderer, SKY, PSX, rtCtor: THREE.WebGLRenderTarget };   // M8d: QA hooks only behind the dev flag (?dev / ?step / localhost) window.__scene = scene; window.__cam = camera; window.__camera = camera;
@@ -515,6 +526,9 @@ async function main() {
   let TITLE = null;
   let BVD = null; try { BVD = buildBuenaVista({ scene, S, ground, col, life: LIFE, makePerson }); window.__BV = BVD; (window.__TICKS ||= []).push(dt => BVD.update?.(dt)); } catch (e) { console.warn('buenavista', e); }
   try { const TEN = buildTenth({ scene, S, ground, col }); window.__TENTH = TEN; } catch (e) { console.warn('tenth', e); }
+  { const D2 = window.__DAY || DAY; let nL = 0; if (D2?.addLight) for (const pr of S.props) { if (pr[0] !== 'light') continue; const h = Math.abs(Math.sin(pr[1] * 12.9898 + pr[2] * 78.233) * 43758.5453) % 1; if (h > 0.34) continue;   // M12 RE/SH nights: a third of the street lamps still burn on scavenged generators — harsh sodium pools, some flickering
+      const fl = h < 0.06, ph = h * 900; D2.addLight({ pos: V(pr[1], pr[2], (pr[3] ?? ground.at(pr[1], pr[2])) + 5.0), col: new THREE.Color(2.3, 1.45, 0.62), r: 13, pri: 1.1, k: () => { const n = D2.n || 0; if (n < 0.35) return 0; if (!fl) return 1.0; const t = performance.now() / 1000 + ph; return (Math.sin(t * 13) + Math.sin(t * 3.1)) > -0.6 ? 1.0 : 0.05; } }); nL++; } console.log('lamp pools', nL); }
+  buildCarnage({ scene, ground, T, col, player }).then(r => { window.__CARNAGE = r; }).catch(e => console.warn('carnage', e));   // M12b ramps/bodies/blood/debris/loot
   (window.__TICKS ||= []).push(function litterOnce() { const j = window.__TICKS.indexOf(litterOnce); if (j >= 0) window.__TICKS.splice(j, 1); try { window.__LITTER = buildLitter({ scene, S, ground, player }); } catch (e) { console.warn('litter', e); } });   /* first frame: deck/curb surfaces exist by then */
   try { const RU = buildRuins({ scene, S, ground, col, cx: S._bwcx }); window.__RUINS = RU; (window.__TICKS ||= []).push(dt => RU.update(dt)); } catch (e) { console.warn('ruins', e); }
   let ROT = null; try { ROT = buildRotary({ scene, S, ground, col, T }); window.__ROT = ROT; (window.__TICKS ||= []).push(dt => ROT.update(dt)); } catch (e) { console.warn('rotary', e); }
@@ -628,7 +642,7 @@ async function main() {
     DAY.update(ui.paused ? 0 : dt, clock.elapsedTime, camera); scene.fog.color.copy(PSX.uniforms.uFogCol.value); scene.fog.near = PSX.uniforms.uFog.value.x; scene.fog.far = PSX.uniforms.uFog.value.y * 1.1; CHUNK?.update(camera, PSX.uniforms.uFog.value.y * 1.1); GH?.update(dt, cam.yaw); PSX.uniforms.uTime.value = clock.elapsedTime; CARS?.userData.update(clock.elapsedTime);
     updateRigs(SHOT ? 1 / 30 : dt, camera); camera.updateMatrixWorld(); EYES?.update(SHOT ? 1 / 30 : dt, player);
     if (DT?.active && !window.__NORENDER) { renderer.setRenderTarget(null); renderer.render(DT.scene, DT.cam); if (window.__INT) window.__INT.fade.style.opacity = String(DT.fade()); if (DT.st.t + 0.06 >= DT.DUR && window.__INT) setTimeout(() => window.__INT.fade.style.opacity = '0', 40); }
-    else if (!window.__NORENDER) { renderer.setRenderTarget(rt); renderer.render(scene, camera); renderer.setRenderTarget(null); renderer.render(postScene, postCam); EYES?.render(renderer); }   // __NORENDER: trailer preview fast-forward   // eyes after the grade: never yellowed or fogged
+    else if (!window.__NORENDER) { post.material.uniforms.uTime.value = performance.now() / 1000; renderer.setRenderTarget(rt); renderer.render(scene, camera); renderer.setRenderTarget(null); renderer.render(postScene, postCam); EYES?.render(renderer); }   // __NORENDER: trailer preview fast-forward   // eyes after the grade: never yellowed or fogged
     hud(player, ui, PH, input);
     if (SHOT && frames === (fixedCam?.frames || 40)) window.__shotReady = true;
   }
