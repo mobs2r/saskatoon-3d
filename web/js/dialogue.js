@@ -41,7 +41,8 @@ export class Dialogue {
   next() {
     const L = this.q.shift(); if (!L) { this.active = false; this.el.style.display = 'none'; const d = this.onDone; this.onDone = null; d && d(); return; }
     const v = VOICES[L[0]] || VOICES.player; this.v = v; this.text = L[1]; this.i = 0; this.wait = 0.25; this.syl = 0;
-    this.el.querySelector('.who').textContent = L[2] || v.name;   // optional per-line speaker name (named NPCs sharing a voice) this.el.querySelector('.txt').textContent = ''; this.el.querySelector('.nxt').style.opacity = 0;
+    this.el.querySelector('.who').textContent = L[2] || v.name;   // optional per-line speaker name (named NPCs sharing a voice)
+    this.el.querySelector('.txt').textContent = ''; this.el.querySelector('.nxt').style.opacity = 0;
   }
   advance() { if (this.i < this.text.length) { this.i = this.text.length; this.el.querySelector('.txt').textContent = this.text; this.el.querySelector('.nxt').style.opacity = 1; } else this.next(); }
   update(dt) {

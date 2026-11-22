@@ -221,7 +221,8 @@ export async function buildPenthouse(S, ground, T, col, scene) {
       ag.quad(V(x, y, z(x, y)), V(x2, y, z(x2, y)), V(x2, y2, z(x2, y2)), V(x, y2, z(x, y2)), [x / 6, y / 6, x2 / 6, y / 6, x2 / 6, y2 / 6, x / 6, y2 / 6]); } } };
     slab(-522, -457.8, 269.4, 274.7); slab(-457.8, -404, 268.4, 272.4);  /* paved right down to the alley edge (satellite) */ slab(-495, -457.8, 274.7, 282.8); slab(-464.8, -457.8, 282.8, 284.3); flatY = 272.4; slab(-457.8, -404, 272.4, 281.0); flatY = null;   // carport floor: flat at the lot grade
     for (let x = -487.1; x < -466; x += 2.7) ln.box(x, z(x, 279) + 0.01, -279.2, 0.1, 0.02, 5.0);          // nose-in stalls against the west block
-    const am = new THREE.Mesh(ag.build(), psxMaterial({ map: T.concrete, tint: 0xa9a7a1 }));   // 2019 refs: pale weathered lot paving am.material.polygonOffset = true; am.material.polygonOffsetFactor = -1; am.material.polygonOffsetUnits = -1; shell.add(am);
+    const am = new THREE.Mesh(ag.build(), psxMaterial({ map: T.concrete, tint: 0xa9a7a1 }));   // 2019 refs: pale weathered lot paving
+    am.material.polygonOffset = true; am.material.polygonOffsetFactor = -1; am.material.polygonOffsetUnits = -1; shell.add(am);
     shell.add(new THREE.Mesh(ln.build(), psxMaterial({ tint: 0xd8b830 }))); }
   // ---------- rear drive-through bay (8110a547 ref): upper floors span the footprint notch; flat concrete soffit beam with blue signs ----------
   { const nx0 = -464.8, nx1 = -457.9, ny0 = 275.6, ny1 = 284.3, z0 = fl + 2.75, up = new Geo(), sof = new Geo(), rf = new Geo(true);

@@ -44,6 +44,17 @@ export function buildCasino({ scene, ground, T, col, INT, MS }) {
   for (let x = dx - 13; x <= dx + 13; x += 2.2) { if (Math.abs(x - dx) < 3.5) continue; K.cyl(x, dy + 7.4, z, 0.14, 0.9, gold, { c: true }); }   // bollards along the drop-off
   const pole = mat(0x3a3a3e); for (const [x, y] of [[cx - 22, C.y1 + 23], [cx, C.y1 + 23], [cx + 22, C.y1 + 23]]) { K.cyl(x, y, z, 0.12, 8, pole, { c: true }); K.box(x, y, z + 8, 1.4, 0.4, 0.2, pole); (window.__LAMPQ ||= []).push([x, y, 0]); }   // lot lights (ground pools at night)
   K.box(C.x0 - 6, C.y1 + 38, z, 0.5, 0.5, 6, pole, { c: true }); K.box(C.x0 - 6, C.y1 + 38, z + 6, 5.2, 0.6, 2.2, em);   // road pylon (face added below)
+  // ---------- m16: it still read as a box up close -> stone base band, reveal lines, parapet coping, lit poster boxes, lot islands, door clutter ----------
+  { const stone = mat({ map: T.concrete, tint: 0x5e5a54 }), cap = mat({ map: T.concrete, tint: 0xd8d4c8 });
+    const band = (x, y, w, d) => K.box(x, y, z, w, d, 1.0, stone);
+    { const l = (dx - 4) - (C.x0 - 0.15), r = (C.x1 + 0.15) - (dx + 4); band(C.x0 - 0.15 + l / 2, C.y1 + 0.16, l, 0.3); band(dx + 4 + r / 2, C.y1 + 0.16, r, 0.3); }   // front plinth, gap at the doors band(cx, C.y0 - 0.16, Wd + 0.3, 0.3); band(C.x0 - 0.16, cy, 0.3, Dp + 0.3); band(C.x1 + 0.16, cy, 0.3, Dp + 0.3);   // dark stone plinth
+    for (const h of [2.6, 3.9]) { K.box(cx, C.y0 - 0.09, z + h, Wd, 0.06, 0.08, stone); K.box(C.x0 - 0.09, cy, z + h, 0.06, Dp, 0.08, stone); K.box(C.x1 + 0.09, cy, z + h, 0.06, Dp, 0.08, stone); }   // panel reveals (sides/back)
+    for (let x = C.x0 + 6; x < C.x1 - 3; x += 12) { K.box(x, C.y0 - 0.12, z + 1, 0.4, 0.2, 4.2, stone); K.box(C.x0 - 0.12, Math.min(C.y1 - 2, C.y0 + (x - C.x0) * Dp / Wd), z + 1, 0.2, 0.4, 4.2, stone); }   // back/side pilasters
+    K.box(cx, C.y1 + 0.42, z + 8.0, Wd + 1.0, 0.25, 0.35, cap); K.box(cx, C.y0 - 0.42, z + 8.0, Wd + 1.0, 0.25, 0.35, cap); K.box(C.x0 - 0.42, cy, z + 8.0, 0.25, Dp + 1.0, 0.35, cap); K.box(C.x1 + 0.42, cy, z + 8.0, 0.25, Dp + 1.0, 0.35, cap);   // parapet coping
+    for (const s of [-1, 1]) { const ix = dx + s * 22; K.box(ix, C.y1 + 20, z + 0.24, 3, 14, 0.18, cap, { c: true, top: true }); K.box(ix, C.y1 + 20, z + 0.42, 2.4, 13.4, 0.04, mat({ map: T.grass_dormant, tint: 0x9a9a80 })); }   // lot curb islands (skateable kerbs)
+    for (const s of [-1, 1]) { K.box(dx + s * 4.6, dy + 1.2, z, 0.5, 0.5, 1.0, mat({ map: T.steel, tint: 0x4a4a48 }), { c: true }); }   // ash urns
+    K.box(dx + 11.5, dy + 0.4, z, 0.5, 0.45, 1.1, mat(0x2a4a8a), { c: true }); K.box(dx + 12.3, dy + 0.4, z, 0.5, 0.45, 1.1, mat(0xb0281e), { c: true });   // newspaper boxes
+    K.box(dx - 11.5, dy + 0.25, z + 1.0, 0.7, 0.35, 1.1, mat({ map: T.steel, tint: 0x8a8e90 })); }   // payphone
   K.build(scene);
   // the sign: EMERALD CASINO, green neon, a couple of letters dead and one buzzing
   const letters = 'EMERALD CASINO'.split(''), signG = new THREE.Group(), lm = []; signG.position.set(dx + 13, z + 9.6, -(C.y1 + 0.5)); signG.rotation.y = Math.PI; scene.add(signG);
@@ -51,6 +62,10 @@ export function buildCasino({ scene, ground, T, col, INT, MS }) {
     const p = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 2.6), m); p.position.x = i * 2; signG.add(p); lm.push({ m, i, dead: [3, 9].includes(i), buzz: i === 12 }); });
   { const s = signTex(512, 96, '#0a0a0a', [{ t: 'PRAIRIELAND PARK · OPEN 24 HRS', size: 40, color: '#d8b020' }], { border: '#d8b020' }); const p = new THREE.Mesh(new THREE.PlaneGeometry(7, 1.3), new THREE.MeshBasicMaterial({ map: s, fog: true })); p.position.set(dx, z + 4.9, -(dy + 6.42)); p.rotation.y = Math.PI; scene.add(p); }
   { const s2 = signTex(512, 220, '#0c2a1c', [{ t: 'EMERALD', size: 92, color: '#7affb0', glow: '#2aff80' }, { t: 'SLOTS · TABLES · LOUNGE', size: 36, color: '#d8b020' }], { border: '#d8b020', grime: 30 }); for (const sd of [1, -1]) { const p2 = new THREE.Mesh(new THREE.PlaneGeometry(5.0, 2.1), new THREE.MeshBasicMaterial({ map: s2, fog: true })); p2.position.set(C.x0 - 6, z + 7.1, -(C.y1 + 38 + sd * 0.32)); p2.rotation.y = sd > 0 ? Math.PI : 0; scene.add(p2); } }
+  { const P = [['777 SLOTS', '#7affb0', '#0c2a1c'], ["TEXAS HOLD'EM", '#f0d070', '#2a0c0c'], ['BLACKJACK', '#ffffff', '#101418'], ['EMERALD LOUNGE', '#d8b020', '#0c2a1c']];
+    P.forEach(([t, fg, bg], i) => { const tx = signTex(256, 128, bg, [{ t, size: t.length > 10 ? 30 : 40, color: fg, glow: fg, blur: 6 }], { border: '#b08a30', grime: 24 });
+      const x = dx + (i < 2 ? -1 : 1) * (12.5 + (i % 2) * 7.2); const p = new THREE.Mesh(new THREE.PlaneGeometry(3.0, 1.6), new THREE.MeshBasicMaterial({ map: tx, fog: true })); p.position.set(x, z + 3.5, -(C.y1 + 0.24)); p.rotation.y = Math.PI; scene.add(p);
+      const fr = new THREE.Mesh(new THREE.BoxGeometry(3.3, 1.9, 0.12), new THREE.MeshLambertMaterial({ color: 0x2a2416 })); fr.position.set(x, z + 3.5, -(C.y1 + 0.17)); scene.add(fr); }); }   // m16: lit poster boxes between the pilasters
   const lampM = new THREE.MeshBasicMaterial({ color: 0xffe0a0 }); for (const s of [-4, 0, 4]) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.06, 0.6), lampM); b.position.set(dx + s, z + 4.05, -(dy + 3.2)); scene.add(b); }
   // ---------- interior ----------
   let flick = [], reels = [], wheel = null, t = 0;
