@@ -5,11 +5,18 @@
 //  2) the same lamps feed daynight's 8 nearest point lights, so cars/people/walls under them get lit too.
 import * as THREE from 'three';
 import { V } from './world.js';
-export async function buildLamps({ scene, ground, player, DAY }) {
+export async function buildLamps({ scene, ground, player, DAY, col }) {
+  // polish: cobra-head street lamps on side streets that had none (tools/m12_lamps2.py -> lamp_posts.json [x, y, armDeg])
+  fetch('data/east/lamp_posts.json?v=' + (window.__BUILD || '')).then(r => r.json()).then(PP => { if (!PP?.length) return;
+    const mat = new THREE.MeshLambertMaterial({ color: 0x6a6c6e }), head = new THREE.MeshBasicMaterial({ color: 0xd8c8a0 });
+    const pole = new THREE.CylinderGeometry(0.08, 0.12, 8.2, 6).translate(0, 4.1, 0), arm = new THREE.BoxGeometry(2.3, 0.08, 0.1).translate(1.15, 8.0, 0), hd = new THREE.BoxGeometry(0.62, 0.16, 0.3).translate(2.35, 7.92, 0);
+    const ims = [new THREE.InstancedMesh(pole, mat, PP.length), new THREE.InstancedMesh(arm, mat, PP.length), new THREE.InstancedMesh(hd, head, PP.length)], m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = new THREE.Vector3(1, 1, 1);
+    PP.forEach(([x, y, a], i) => { e.set(0, a * Math.PI / 180, 0); q.setFromEuler(e); m4.compose(V(x, y, ground.at(x, y)), q, one); for (const im of ims) im.setMatrixAt(i, m4); col?.addCircle?.(x, y, 0.16, { kind: 'pole' }); });
+    for (const im of ims) { im.frustumCulled = false; im.name = 'lamp_posts'; scene.add(im); } console.log('lamp posts:', PP.length); }).catch(() => {});
   const L = await fetch('data/east/lamps.json?v=' + (window.__BUILD || '')).then(r => r.json()).catch(() => []);
   if (!L.length) return null;
   const W = () => player?.W || window.__player?.W, zAt = (x, y) => { const g = ground.at(x, y), w = W(), s = w?.surface ? w.surface(x, y, g + 1.2) : g; return Math.max(g, Number.isFinite(s) ? s : g); };
-  const N = 7, R = 9.5, MAXL = 420, vpl = N * N, ipl = (N - 1) * (N - 1) * 6;
+  const N = 7, R = 12, MAXL = 520, vpl = N * N, ipl = (N - 1) * (N - 1) * 6;
   const pos = new Float32Array(MAXL * vpl * 3), uv = new Float32Array(MAXL * vpl * 2), fl = new Float32Array(MAXL * vpl), idx = new Uint32Array(MAXL * ipl);
   for (let l = 0; l < MAXL; l++) for (let j = 0; j < N - 1; j++) for (let i = 0; i < N - 1; i++) { const b = l * vpl + j * N + i, o = l * ipl + (j * (N - 1) + i) * 6; idx.set([b, b + 1, b + N + 1, b, b + N + 1, b + N], o); }
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); geo.setAttribute('fl', new THREE.BufferAttribute(fl, 1)); geo.setIndex(new THREE.BufferAttribute(idx, 1)); geo.setDrawRange(0, 0);
@@ -18,10 +25,10 @@ export async function buildLamps({ scene, ground, player, DAY }) {
     vertexShader: 'attribute float fl; varying vec2 vUv; varying float vF; void main(){ vUv = uv; vF = fl; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `uniform float uK; uniform float uT; varying vec2 vUv; varying float vF;
       float bayer(vec2 p){ vec2 q = mod(floor(p), 4.0); float b = mod(q.x * 2.0 + q.y * 3.0, 4.0); return (b + mod(q.x + q.y * 2.0, 2.0) * 4.0) / 8.0 - 0.5; }
-      void main(){ float d = length(vUv - 0.5) * 2.0; if (d > 1.0) discard; float a = pow(1.0 - d, 1.6) * 0.55 + smoothstep(0.55, 0.0, d) * 0.25;
+      void main(){ float d = length(vUv - 0.5) * 2.0; if (d > 1.0) discard; float a = pow(1.0 - d, 1.5) * 0.7 + smoothstep(0.55, 0.0, d) * 0.3;
         float on = vF > 0.5 ? step(-0.6, sin(uT * 13.0 + vF * 7.0) + sin(uT * 3.1 + vF * 3.0)) * 0.95 + 0.05 : 1.0;
         a = floor(a * 10.0 + 0.5 + bayer(gl_FragCoord.xy)) / 10.0;   // PS1-style banded falloff
-        gl_FragColor = vec4(vec3(1.0, 0.62, 0.26) * a * uK * on, 1.0); }` });
+        gl_FragColor = vec4(vec3(1.25, 0.78, 0.33) * a * uK * on, 1.0); }` });
   const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.renderOrder = 3; mesh.name = 'lamp_pools'; scene.add(mesh);
   let lx = 1e9, ly = 1e9, retry = 0;
   const rebuild = (px, py) => { const near = []; for (let k = 0; k < L.length; k++) { const [x, y] = L[k], dx = x - px, dy = y - py; if (dx * dx + dy * dy < 280 * 280) near.push(k); }

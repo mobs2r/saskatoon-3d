@@ -72,8 +72,8 @@ export function makeZombie() {
 // the small '!' over a mission character's head (canvas sprite, Questrial, faint)
 const _bang = {}; function bangMat(stranger) { const k = stranger ? 's' : 'm'; if (_bang[k]) return _bang[k];
   const c = document.createElement('canvas'); c.width = 32; c.height = 64; const g = c.getContext('2d'); g.font = 'bold 56px Questrial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.lineWidth = 6; g.strokeStyle = 'rgba(20,16,8,0.85)'; g.strokeText('!', 16, 34); g.fillStyle = stranger ? '#e8e8e8' : '#f0c020'; g.fillText('!', 16, 34);
-  const t = new THREE.CanvasTexture(c); return _bang[k] = new THREE.SpriteMaterial({ map: t, transparent: true, opacity: 0.8, depthWrite: false, fog: false }); }
+  g.lineWidth = 9; g.strokeStyle = 'rgba(14,10,6,0.9)';   // polish: thicker dark rim so it reads against fog/sky g.strokeText('!', 16, 34); g.fillStyle = stranger ? '#e8e8e8' : '#f0c020'; g.fillText('!', 16, 34);
+  const t = new THREE.CanvasTexture(c); return _bang[k] = new THREE.SpriteMaterial({ map: t, transparent: true, opacity: 0.92, depthWrite: false, fog: false }); }
 const _bb = new THREE.Box3(), _wp = new THREE.Vector3();
 function placeBang(m, npc, t) { if (!npc) return; const ud = m.userData; npc.getWorldPosition(_wp); ud.wp = { x: _wp.x, y: -_wp.z };
   if (ud.fixed ??= (() => { let sk = false; npc.traverse(o => { if (o.isSkinnedMesh) sk = true; }); return sk; })()) { ud.ox = 0; ud.oz = 0; ud.oy = 1.72; } else if ((ud.bbT = (ud.bbT || 0) - 1) <= 0) { _bb.setFromObject(npc); const ok = isFinite(_bb.max.y); ud.oy = ok ? _bb.max.y - _wp.y : 1.8; ud.ox = ok ? (_bb.min.x + _bb.max.x) / 2 - _wp.x : 0; ud.oz = ok ? (_bb.min.z + _bb.max.z) / 2 - _wp.z : 0; ud.bbT = 30; }
@@ -118,7 +118,7 @@ export class Missions {
     // user 11:06: no big glowing cylinders on mission characters. They're talked to like any NPC (walk up, T); the only tell is a
     // small, faint, bobbing '!' billboard over the head (+ the radar blip).
     const [x, y] = d.start, z = d.startZ ?? this.ground.at(x, y);
-    const m = new THREE.Sprite(bangMat(d.type === 'stranger')); m.scale.set(0.2, 0.4, 1); m.renderOrder = 5;
+    const m = new THREE.Sprite(bangMat(d.type === 'stranger')); m.scale.set(0.27, 0.54, 1);   // polish: a bit more readable, still small m.renderOrder = 5;
     m.position.copy(V(x, y, z + 2.2)); m.userData.def = d; this.scene.add(m); this.markers.push(m);
     if (d.npcObj) { m.userData.npc = d.npcObj; return; }   // setpiece-owned giver (e.g. Peter Frost in his rocking chair)
     let npc;   // Darlene: retired dispatcher, red parka, grey hair, navy toque

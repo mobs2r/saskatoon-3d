@@ -106,6 +106,7 @@ export function prepEastCoast(S, ground, E) {
   E.lowered = (x, y) => { const r = CO.q(x, y); if (!r) return CO.landFar(x, y) ? 0 : 99; const p = profile(r.d, r.s, x, y); return p === Infinity ? 0 : Math.max(0, pre(x, y) - p); };
   const seaPrev = S.seaAt; S.seaAt = (x, y) => (seaPrev?.(x, y)) || ((() => { const r = CO.q(x, y); return r ? r.d < 3 : !CO.landFar(x, y); })() && ground.at(x, y) < 0.05);
   (S.play.extra ||= []).push([1331, -2235, 7700, 6700], [-700, 1637, 1331, 6700], [455, -2235, 1331, 1637]);
+  if (E.west) S.play.extra.push([-1680, 1637, -700, 3300]);   // WEST W1: Caswell Hill / west Central Industrial (life + traffic spawn there too)
   S.meta.waterExt = [-5000, -5200, 11000, 9500];
   S.meta.seaMask = seaMaskCanvas(CO);
   try { S.meta.leadMask = leadMask(E, ground); } catch (e) { console.warn('leadMask', e); }   // M8a: distance-to-bank for shore ice vs open channel
@@ -167,7 +168,8 @@ export function buildEastSide({ scene, S, ground, T, col, DAY, treeCards, camera
     const c = { x0, y0, cx: x0 + CS / 2, cy: y0 + CS / 2, lod: 0, mesh: null }; c.mesh = chunkMesh(c, 4); if (c.mesh) { c.lod = 4; root.add(c.mesh); chunks.push(c); } }
   // --- content tiles ---
   const TL = E.tile, tiles = [];
-  for (const k in E.tiles) { const [i, j] = k.split('_').map(Number); tiles.push({ k, cx: G.x0 + (i + 0.5) * TL, cy: G.y0 + (j + 0.5) * TL, st: 0, data: null, lod1: null, lod0: null, roads: null, col: false }); }
+  for (const k in E.tiles) { const [i, j] = k.replace(/^w/, '').split('_').map(Number);   // WEST W1: 'w' keys = west-bank tiles (tools/build_west.py)
+    tiles.push({ k, cx: G.x0 + (i + 0.5) * TL, cy: G.y0 + (j + 0.5) * TL, st: 0, data: null, lod1: null, lod0: null, roads: null, col: false }); }
   const NOCOL = { addRing() {}, addPlatform() {}, addCircle() {}, addSeg() {}, addBox() {} };
   const lod1Mat = psxMaterial({ map: T.concrete, vertexColors: true });
   const HP = [[0.86, 0.82, 0.74], [0.8, 0.8, 0.78], [0.72, 0.76, 0.8], [0.84, 0.76, 0.66], [0.7, 0.72, 0.66], [0.9, 0.88, 0.82]];
@@ -202,11 +204,21 @@ export function buildEastSide({ scene, S, ground, T, col, DAY, treeCards, camera
     if (D.b.length) try { grp.add(buildBuildings({ buildings: D.b, tint: {} }, ground, T, cl, () => true).group); } catch (e) { console.warn('east bld', t.k, e); }
     if (D.t.length) try { grp.add(buildTrees({ trees: D.t.map(([x, y, sp, s, r]) => [x, y, ground.at(x, y), sp, s, r]) }, T, cl, () => true, null, treeCards)); } catch (e) { console.warn('east trees', t.k, e); }
     if (!t.roads) { t.roads = buildRoadTile(D.r, ground, T, S.__rfx?.taprons?.[t.k]); root.add(t.roads); }   // M11 C2: + junction aprons
-    // street lights (simple sodium poles)
+    // WEST W1: OSM dual-carriageway medians -> raised grass islands, 0.15 m concrete kerbs (skateable/grindable: platform top)
+    if (D.md && D.md.length) { const gg = new Geo(false, false), gk = new Geo(false, false);
+      for (const ring0 of D.md) { let A = 0; for (let i = 0; i < ring0.length; i++) { const p = ring0[i], q = ring0[(i + 1) % ring0.length]; A += p[0] * q[1] - q[0] * p[1]; } const ring = A < 0 ? ring0.slice().reverse() : ring0;
+        const zt = (x, y) => ground.at(x, y) + 0.16; let tris = []; try { tris = THREE.ShapeUtils.triangulateShape(ring.map(p => new THREE.Vector2(p[0], p[1])), []); } catch (e) {}
+        for (const tr of tris) { const [a, b2, d] = tr.map(k => ring[k]); gg.triangle(V(a[0], a[1], zt(a[0], a[1])), V(b2[0], b2[1], zt(b2[0], b2[1])), V(d[0], d[1], zt(d[0], d[1])), [a[0] / 4, a[1] / 4, b2[0] / 4, b2[1] / 4, d[0] / 4, d[1] / 4]); }
+        for (let i = 0; i < ring.length; i++) { const p = ring[i], q = ring[(i + 1) % ring.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (L < 0.05) continue; gk.quad(V(p[0], p[1], ground.at(p[0], p[1]) - 0.1), V(q[0], q[1], ground.at(q[0], q[1]) - 0.1), V(q[0], q[1], zt(q[0], q[1])), V(p[0], p[1], zt(p[0], p[1])), [0, 0, L / 2, 0, L / 2, 0.15, 0, 0.15]); }
+        let mnx = 1e9, mny = 1e9, mxx = -1e9, mxy = -1e9; for (const [x, y] of ring) { mnx = Math.min(mnx, x); mny = Math.min(mny, y); mxx = Math.max(mxx, x); mxy = Math.max(mxy, y); }
+        const inR = (x, y) => { let c = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const [xi, yi] = ring[i], [xj, yj] = ring[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
+        cl.addPlatform({ minx: mnx, miny: mny, maxx: mxx, maxy: mxy, h: (x, y) => inR(x, y) ? zt(x, y) : null }); }
+      const g1 = gg.build(), g2 = gk.build(); if (g1) grp.add(new THREE.Mesh(g1, medGrass)); if (g2) grp.add(new THREE.Mesh(g2, medKerb)); }
     if (D.p.length) { const K = new Kit({ col: cl, ground, name: 'el' }); for (const [, x, y, a] of D.p) { const z = ground.at(x, y), ar = a * Math.PI / 180 + Math.PI / 2; K.cyl(x, y, z, 0.09, 7.5, poleM, { c: true }); K.box(x + Math.cos(ar) * 1.2, y + Math.sin(ar) * 1.2, z + 7.4, 2.4, 0.2, 0.15, poleM, { a: ar }); K.box(x + Math.cos(ar) * 2.2, y + Math.sin(ar) * 2.2, z + 7.25, 0.6, 0.3, 0.12, lampM, { a: ar }); } K.build(grp); }
     t.col = true; return grp;
   }
   const poleM = mat({ map: T.steel, tint: 0x8a8e90 }), lampM = mat(0xffc070);
+  const medGrass = mat({ map: T.grass_dormant, tint: 0xb8b8a0 }), medKerb = mat({ map: T.concrete, tint: 0xc8c4bc }); medGrass.side = medKerb.side = THREE.DoubleSide;
   let inflight = 0;
   function fetchTile(t) { t.st = 1; inflight++; fetch(E.vurl(`data/east/tiles/t_${t.k}.json`)).then(r => r.json()).then(d => { filterTile(d); t.data = d; t.st = 2; }).catch(e => { console.warn('tile', t.k, e); t.st = -1; }).finally(() => inflight--); }
   // --- coast skin (2 m) chunks near the player ---
@@ -258,7 +270,7 @@ export function buildEastSide({ scene, S, ground, T, col, DAY, treeCards, camera
     for (const t of tiles) { const d = Math.hypot(t.cx - cx, t.cy - cy);
       if (t.st === 0 && d < 2900 && inflight < 3) fetchTile(t);
       if (t.st >= 2) {
-        if (!t.lod1 && budget > 0 && d < 2900) { t.lod1 = buildLod1(t); if (t.lod1) root.add(t.lod1); budget--; }
+        if (t.lod1 === null && budget > 0 && d < 2900) { t.lod1 = buildLod1(t) || 0; if (t.lod1) root.add(t.lod1); budget--; }   // W1 fix: a tile with no buildings returned null and was rebuilt every frame, eating the whole budget (tiles after it never built)
         if (d < 760 && !t.lod0 && budget > 0) { t.lod0 = buildLod0(t); root.add(t.lod0); budget -= 2; }
         if (t.lod0 && d > 1500) { root.remove(t.lod0); t.lod0.traverse(o => { if (o.geometry) o.geometry.dispose(); }); t.lod0 = null; }
         const near = !!t.lod0 && d < 1000; if (t.lod0) t.lod0.visible = near; if (t.lod1) t.lod1.visible = !near && d < 3000; if (t.roads) t.roads.visible = d < 1300;

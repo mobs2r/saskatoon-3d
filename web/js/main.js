@@ -534,7 +534,7 @@ async function main() {
   try { const TEN = buildTenth({ scene, S, ground, col }); window.__TENTH = TEN; } catch (e) { console.warn('tenth', e); }
   buildSigns({ scene, T }).then(r => { window.__SIGNS = r; }).catch(e => console.warn('signs', e));   // M12d generic storefront signs + awnings
   buildPoles({ scene, ground, T, col }).then(r => { window.__POLES = r; }).catch(e => console.warn('poles', e));   // M12d back-lane power poles + lines
-  buildLamps({ scene, ground, player, DAY: window.__DAY || DAY }).then(r => { window.__LAMPS = r; }).catch(e => console.warn('lamps', e));   // M12d sodium pools (per-pixel ground patches + point lights), old box + east tiles
+  buildLamps({ scene, ground, player, DAY: window.__DAY || DAY, col }).then(r => { window.__LAMPS = r; }).catch(e => console.warn('lamps', e));   // M12d sodium pools (per-pixel ground patches + point lights), old box + east tiles
   buildCarnage({ scene, ground, T, col, player }).then(r => { window.__CARNAGE = r; }).catch(e => console.warn('carnage', e));   // M12b ramps/bodies/blood/debris/loot
   (window.__TICKS ||= []).push(function litterOnce() { const j = window.__TICKS.indexOf(litterOnce); if (j >= 0) window.__TICKS.splice(j, 1); try { window.__LITTER = buildLitter({ scene, S, ground, player }); } catch (e) { console.warn('litter', e); } });   /* first frame: deck/curb surfaces exist by then */
   try { const RU = buildRuins({ scene, S, ground, col, cx: S._bwcx }); window.__RUINS = RU; (window.__TICKS ||= []).push(dt => RU.update(dt)); } catch (e) { console.warn('ruins', e); }
