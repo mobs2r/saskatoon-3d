@@ -22,17 +22,17 @@ const BLOCKS = []; for (let i = 0; i < CROSS.length - 1; i++) BLOCKS.push([CROSS
 const DRIVES = [[-16.0, 1], [4.0, 1], [215.6, 1], [169.4, -1]];   // lot driveways (OSM service roads) - no parking, curb cut
 // OSM name -> sign (parody for live businesses; real for closed)
 const NAME = {
-  'Sweethoney Dessert': 'Sweetmoney Dessert', 'Nutana Bakery': 'Nutanna Bakery',
-  'Nutters': 'Nutterz Bulk Foods', 'Cafe Japa Bowl': 'Cafe Jappa Bowl', 'Broadway Pharmacy': 'BROADWAY FARMACY', 'Restaurant Kashmere': 'Restaurant Cashmere',
-  'Saskatchewan Craft Council': 'Sask. Craft Counsel', 'Broadway Cafe': 'BROADWAY CAFF', 'Soul Paper': 'Sole Paper', 'Paradox Pizzeria & Brewery': 'Paradocs Pizzeria',
+  'Sweethoney Dessert': 'Sweetmoney Dessert', 'Nutana Bakery': 'Nutana Bakery',
+  'Nutters': 'Nutterz Bulk Foods', 'Cafe Japa Bowl': 'Cafe Jappa Bowl', 'Broadway Pharmacy': 'BROADWAY PHARMACY', 'Restaurant Kashmere': 'Restaurant Cashmere',
+  'Saskatchewan Craft Council': 'Sask. Craft Counsel', 'Broadway Cafe': 'BROADWAY CAFE', 'Soul Paper': 'Sole Paper', 'Paradox Pizzeria & Brewery': 'Paradocs Pizzeria',
   'Crave Cookies and Cupcakes': 'Krave Cookies', 'Junior Cafe': 'Minor Cafe', 'Bulk Cheese Warehouse': 'Bulk Cheez Warehouse', 'Steep Hill Food Co-op': 'Steep Hall Food Co-op',
-  'Healthy Living Bistro Boutique': 'Healthy-ish Living', 'Calories': 'Kalories', 'Yard and Flagon': 'The Yard & Flagger', "Bill's House Of Flowers": "Phil's House of Flowers",
+  'Healthy Living Bistro Boutique': 'Healthy-ish Living', 'Calories': 'Kalories', 'Yard and Flagon': 'The Yard & Flagger', "Bill's House Of Flowers": "Bill's House of Flowers",
   'McQuarries Tea and Coffee Merchants': "McQuarry's Tea & Coffee", 'Spectrum Hair Studio': 'Spektrum Hair', 'Una Pizza + Wine': 'Uno Pizza + Wine', "Nica's": "Nika's",
   'Super Donair': 'Duper Donair', 'Prairie Sun Brewery': 'Prairie Son Brewery', 'The Clothes Cafe Ltd.': 'The Clothes Cafe', 'Broadway Shoe Repair': 'Broadway Sole Repair',
   'Outter Limits': 'Outer Limitz', 'Oakberry': 'Oakbury', 'Five Corners Cafe': 'Six Corners Cafe',
 };
 // ring-2 period signs on unnamed OSM shops (light parodies of the 2007 street)
-const OLD = [[248, 358, 'Kalories'], [250, 250, "Bub's on Broadway"], [259, 275, "Nina's"], [213, 384, 'Handymade House'], [180, 303, "Christy's Il Seconda"],
+const OLD = [[248, 358, 'Kalories'], [250, 250, "Bub's on Broadway"], [259, 275, "Nina's"], [213, 384, 'Handmade House'], [180, 303, "Christy's Il Seconda"],
   [275, 213, 'Sechwan Kitchen'], [293, 209, 'Turning the Tied'], [277, 280, 'SUBWHEY'], [257, 2, 'Pizza Hutch'], [271, -6, 'RUNNING ROAM'], [214, 473, "St. Jonn's Music"], [248, 398, 'SpoofTel']];
 const FILL = ['Video Vault', 'FOR LEASE', 'Barber Shop', 'Coin Laundry', 'Optical', 'Insurance', 'Used Books', 'Travel', 'Hair Studio', 'Vacuum Sales & Service', 'Tattoo', 'Thrift', 'Pawn & Loan', 'Tailor', 'Dental', 'Records'];
 const PAL = [['#1d2a1a', '#e8d088'], ['#7a1a14', '#fff2e0'], ['#e8e0cc', '#3a2a1a'], ['#1a1a1a', '#e8c070'], ['#c8281e', '#ffffff'], ['#f4f4f0', '#1a4a8a'], ['#24384a', '#f0e8d8'],
