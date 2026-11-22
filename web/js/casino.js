@@ -76,11 +76,17 @@ export function buildCasino({ scene, ground, T, col, INT, MS }) {
   const WASH = [[C.x0 + 4, 0.9, 0, 10], [C.x1 - 4, 0.9, 0, 10], [C.x0 + 14, 0.3, 0, 8], [C.x1 - 14, 0.3, 0, 8], [C.x0 + 24.5, 0.3, 0, 8], [C.x1 - 24.5, 0.3, 0, 8], [dx - 6.5, 0.12, 4.6, 7], [dx + 6.5, 0.12, 4.6, 7]];
   for (const [x, o, z0] of WASH) if (!z0) { K.box(x, C.y1 + o + 0.5, gz(x, C.y1 + o + 0.5), 0.5, 0.4, 0.3, dark, { c: true }); K.box(x, C.y1 + o + 0.32, gz(x, C.y1 + o + 0.5) + 0.3, 0.42, 0.04, 0.06, mat(0xfff0c0)); }
   K.build(scene);
-  { const wt = ctex(64, 128, (g, w, h) => { const gr = g.createLinearGradient(0, h, 0, 0); gr.addColorStop(0, 'rgba(255,214,150,1)'); gr.addColorStop(0.45, 'rgba(255,190,120,0.45)'); gr.addColorStop(1, 'rgba(255,170,100,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
-      const im = g.getImageData(0, 0, w, h), d = im.data; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const u = (x / (w - 1)) * 2 - 1, k = Math.max(0, 1 - Math.pow(Math.abs(u) / (0.35 + 0.65 * (1 - y / h)), 2)); d[(y * w + x) * 4 + 3] *= k; } g.putImageData(im, 0, 0); }, false);
+  { // m19: WALL-WASH (not shafts): one continuous additive overlay per wall face, soft scallop over each uplight can that never drops to 0 between them, fading upward
+    const wt = ctex(128, 128, (g, w, h) => { const im = g.createImageData(w, h), d = im.data;
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const u = x / (w - 1) - 0.5, v = y / (h - 1), up = Math.pow(v, 1.25), sc = 0.5 + 0.5 * Math.exp(-Math.pow(u / 0.24, 2)) * (0.6 + 0.4 * v), k = Math.min(1, up * sc * 1.15), o = (y * w + x) * 4;
+        d[o] = 255; d[o + 1] = 205; d[o + 2] = 140; d[o + 3] = Math.round(255 * k); }   // v = 1 at the bottom row (canvas y grows down -> flipY puts it at the base)
+      g.putImageData(im, 0, 0); }, true);
     const wm = new THREE.MeshBasicMaterial({ map: wt, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, fog: false, side: THREE.DoubleSide });
-    for (const [x, o, z0, hh] of WASH) { const zb = z0 ? z + z0 : gz(x, C.y1 + o + 0.5) + 0.2; const m = new THREE.Mesh(new THREE.PlaneGeometry(hh * 0.62, hh), wm); m.position.set(x, zb + hh / 2, -(C.y1 + o + 0.06)); m.rotation.y = Math.PI; m.renderOrder = 3; scene.add(m); }
-    const D = window.__DAY; const upd = () => { const n = window.__DAY ? window.__DAY.n : 0; wm.opacity = 0.62 * Math.max(0, (n - 0.25) / 0.75); }; for (const c of scene.children) if (c.material === wm) c.onBeforeRender = upd;   // per-frame (all wash cones share wm)
+    const face = (x0, x1, yy, zb, hh, n) => { const g = new THREE.PlaneGeometry(x1 - x0, hh), U = g.attributes.uv; for (let i = 0; i < U.count; i++) U.setX(i, U.getX(i) * n); const m = new THREE.Mesh(g, wm); m.position.set((x0 + x1) / 2, zb + hh / 2, -yy); m.rotation.y = Math.PI; m.renderOrder = 3; scene.add(m); };
+    face(C.x0 + 7.5, dx - 10, C.y1 + 0.3, z, 8, 1); face(dx + 10, C.x1 - 7.5, C.y1 + 0.3, z, 8, 1);   // wings (posters / window band sit under the wash)
+    face(dx - 10, dx + 10, dy + 0.14, z, 4.3, 2); face(dx - 10, dx + 10, dy + 0.14, z + 4.75, 6.75, 2);   // entry block below + above the canopy
+    for (const bx of [C.x0 + 4, C.x1 - 4]) face(bx - 3.5, bx + 3.5, C.y1 + 0.9, z, 10.4, 1);   // corner tower bays
+    const D = window.__DAY; const upd = () => { const n = window.__DAY ? window.__DAY.n : 0; wm.opacity = 0.5 * Math.max(0, (n - 0.25) / 0.75); }; for (const c of scene.children) if (c.material === wm) c.onBeforeRender = upd;   // per-frame (all wash cones share wm)
     if (D?.addLight) for (const [x, o] of WASH.filter(w => !w[2]).slice(0, 4)) D.addLight({ pos: new THREE.Vector3(x, gz(x, C.y1 + 3) + 2.5, -(C.y1 + 3)), col: new THREE.Color(1.6, 1.1, 0.6), r: 9, pri: 0.6, k: () => D.n }); }
   // the sign: EMERALD CASINO, green neon, a couple of letters dead and one buzzing
   const letters = 'EMERALD CASINO'.split(''), signG = new THREE.Group(), lm = []; signG.position.set(dx + 13, z + 9.6, -(C.y1 + 0.5)); signG.rotation.y = Math.PI; scene.add(signG);
