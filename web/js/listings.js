@@ -174,7 +174,7 @@ export function buildListings({ INT, PH, player }) {
         { const sign = canvasTex(512, 96, (g, w, h) => { g.fillStyle = '#1a1a1a'; g.fillRect(0, 0, w, h); g.fillStyle = '#f0e6cc'; g.font = 'bold 44px Questrial'; g.textAlign = 'center'; g.fillText('THE CLOTHES CAFE', w / 2, 52); g.font = '20px Questrial'; g.fillStyle = '#d8b860'; g.fillText('BROADWAY · SINCE THE 80s', w / 2, 82); }, false); K.plane(25.0, D - 0.12, 2.6, 3.0, 0.56, K.mat({ map: sign }), Math.PI); }
         for (const u of [4, 9, 14, 19, 24, 28]) for (const v of [2.0, 5.6]) f.lamp(u, v, H, 0.4);
         // back: office (u 0..6, v 4.2..7.6 is stair + stock), washroom, office
-        wallG(K, 2.0, 0, 2.0, 4.2, H, M.cream, [[2.6, 0.85], [1.0, 0.8]]); wallG(K, 0, 4.2, 6.0, 4.2, H, M.cream, [[4.0, 1.0]]);   // office/back-room wall; the stair runs north of it wallG(K, 2.0, 2.0, 0, 2.0, H, M.cream, []);
+        wallG(K, 2.0, 0, 2.0, 4.2, H, M.cream, [[2.6, 0.85], [1.0, 0.8]]); wallG(K, 0, 4.2, 6.0, 4.2, H, M.cream, [[4.0, 1.0]]); wallG(K, 2.0, 2.0, 0, 2.0, H, M.cream, []);   // office/back-room wall; the stair runs north of it. m20 lint: the washroom's north wall had been swallowed by this comment
         f.toilet(0.6, 0.5); f.sink(1.5, 0.4, 0.5, 0.4); K.floor(0.05, 0.05, 1.95, 1.95, 0.01, M.bathT, 1); LOOT(K, 'cabinet', 1.5, 0.5, 0, 'Washroom cabinet');
         K.box(1.0, 3.6, 0, 1.4, 0.7, 0.75, M.oakC, { c: 'solid', top: true }); f.chair(1.0, 3.0, M.dark); K.box(0.8, 3.7, 0.75, 0.4, 0.35, 0.35, M.crt); LOOT(K, 'desk', 1.0, 3.6, 0, 'Office desk');
         K.box(4.5, 0.4, 0, 2.4, 0.6, 2.0, M.box, { c: 'solid' });   // stock shelving (back)

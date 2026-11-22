@@ -665,14 +665,14 @@ export function buildTrees(S, T, colliders, playBox, protos = null, cards = {}) 
 export function buildProps(S, ground, T, colliders, carProto) {
   const grp = new THREE.Group();
   const wood = new Geo(false, true), metal = new Geo(false, true), conc = new Geo(), saw = new Geo(), sign = new Geo(), tape = new Geo(), benchG = new Geo();
-  const pole = new THREE.Color(0.42, 0.34, 0.26), grey = new THREE.Color(0.55, 0.57, 0.58), orange = new THREE.Color(0.95, 0.45, 0.1);
+  const pole = new THREE.Color(0.42, 0.34, 0.26), green = new THREE.Color(0.24, 0.36, 0.27), grey = new THREE.Color(0.55, 0.57, 0.58), orange = new THREE.Color(0.95, 0.45, 0.1);
   const lens = new Geo(false, true), sodium = new THREE.Color(1.0, 0.62, 0.22), lamps = [];
   for (const p of S.props) {
     if (p[0] !== 'light') continue;
-    const [, x, y, z, ang] = p; const a = ang * Math.PI / 180;
-    wood.box(x, z + 4.5, -y, 0.28, 9, 0.28, 0, pole);
+    const [, x, y, z, ang, gf] = p; const a = ang * Math.PI / 180, gs = gf === 'g';   // m20: 'g' = green steel pole + arm (Nutana/Broadway 2009 refs; tools/m20_green_poles.py)
+    if (gs) metal.box(x, z + 4.5, -y, 0.24, 9, 0.24, 0, green); else wood.box(x, z + 4.5, -y, 0.28, 9, 0.28, 0, pole);
     const hx = x - Math.sin(a) * 1.6, hy = y + Math.cos(a) * 1.6;   // arm reaches over the street
-    metal.beam(V(x, y, z + 8.2), V(hx, hy, z + 8.6), 0.1, grey); metal.box(hx, z + 8.5, -hy, 0.5, 0.18, 0.3, -a, grey);
+    metal.beam(V(x, y, z + 8.2), V(hx, hy, z + 8.6), 0.1, gs ? green : grey); metal.box(hx, z + 8.5, -hy, 0.5, 0.18, 0.3, -a, grey);
     lens.box(hx, z + 8.39, -hy, 0.42, 0.05, 0.22, -a, sodium); lamps.push({ x: hx, y: hy, z: z + 8.3 });   // high-pressure sodium cobra head
     colliders.addCircle(x, y, 0.25);
   }

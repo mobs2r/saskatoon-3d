@@ -8,10 +8,11 @@ import { V } from './world.js';
 export async function buildLamps({ scene, ground, player, DAY, col }) {
   // polish: cobra-head street lamps on side streets that had none (tools/m12_lamps2.py -> lamp_posts.json [x, y, armDeg])
   fetch('data/east/lamp_posts.json?v=' + (window.__BUILD || '')).then(r => r.json()).then(PP => { if (!PP?.length) return;
-    const mat = new THREE.MeshLambertMaterial({ color: 0x6a6c6e }), head = new THREE.MeshBasicMaterial({ color: 0xd8c8a0 });
+    const mat = new THREE.MeshLambertMaterial({ color: 0xffffff }), GRN = new THREE.Color(0x4a6650), GRY = new THREE.Color(0x6a6c6e), head = new THREE.MeshBasicMaterial({ color: 0xd8c8a0 });   // m20: per-instance colour, green steel where flagged
     const pole = new THREE.CylinderGeometry(0.08, 0.12, 8.2, 6).translate(0, 4.1, 0), arm = new THREE.BoxGeometry(2.3, 0.08, 0.1).translate(1.15, 8.0, 0), hd = new THREE.BoxGeometry(0.62, 0.16, 0.3).translate(2.35, 7.92, 0);
     const ims = [new THREE.InstancedMesh(pole, mat, PP.length), new THREE.InstancedMesh(arm, mat, PP.length), new THREE.InstancedMesh(hd, head, PP.length)], m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = new THREE.Vector3(1, 1, 1);
-    PP.forEach(([x, y, a], i) => { e.set(0, a * Math.PI / 180, 0); q.setFromEuler(e); m4.compose(V(x, y, ground.at(x, y)), q, one); for (const im of ims) im.setMatrixAt(i, m4); col?.addCircle?.(x, y, 0.16, { kind: 'pole' }); });
+    PP.forEach(([x, y, a, gr], i) => { if (gr) for (const im of ims.slice(0, 2)) im.setColorAt(i, GRN); e.set(0, a * Math.PI / 180, 0); q.setFromEuler(e); m4.compose(V(x, y, ground.at(x, y)), q, one); for (const im of ims) im.setMatrixAt(i, m4); col?.addCircle?.(x, y, 0.16, { kind: 'pole' }); });
+    for (const im of ims.slice(0, 2)) { for (let i = 0; i < PP.length; i++) if (!PP[i][3]) im.setColorAt(i, GRY); if (im.instanceColor) im.instanceColor.needsUpdate = true; }
     for (const im of ims) { im.frustumCulled = false; im.name = 'lamp_posts'; scene.add(im); } console.log('lamp posts:', PP.length); }).catch(() => {});
   const L = await fetch('data/east/lamps.json?v=' + (window.__BUILD || '')).then(r => r.json()).catch(() => []);
   if (!L.length) return null;

@@ -58,7 +58,7 @@ export async function buildCars(ground, colliders, extra = []) {
       const zl = (ground.at(c.x - sa * tw, c.y + ca * tw)), zrt = ground.at(c.x + sa * tw, c.y - ca * tw), z = (zf + zr) / 2 - 0.02;
       if (c.z != null) e.set(0, a, 0); else e.set(Math.atan2(zl - zrt, 2 * tw), a, Math.atan2(zf - zr, 2 * wb)); q.setFromEuler(e);   // c.z: seat flat on a paved slab (carports)
       m4.compose(V(c.x, c.y, c.z ?? z), q, new THREE.Vector3(1, 1, 1));
-      ip && (ip.setMatrixAt(i, m4), ip.setColorAt(i, new THREE.Color(PAINT[c.c] ?? 0xcccccc))); id && id.setMatrixAt(i, m4); if (id && list.some(q => q.burnt)) id.setColorAt(i, new THREE.Color(c.burnt ? 0x3a302c : 0xffffff));   // ruins.js: burnt-out shells (glass gone, trim charred) ic.setMatrixAt(i, m4);
+      ip && (ip.setMatrixAt(i, m4), ip.setColorAt(i, new THREE.Color(PAINT[c.c] ?? 0xcccccc))); id && id.setMatrixAt(i, m4); if (id && list.some(q => q.burnt)) id.setColorAt(i, new THREE.Color(c.burnt ? 0x3a302c : 0xffffff)); ic.setMatrixAt(i, m4);   // ruins.js: burnt-out shells (glass gone, trim charred). m20 lint: ic.setMatrixAt had been swallowed by this comment (dark core never placed)
       if (c.lights) { ir && ir.setMatrixAt(li, m4); ib && ib.setMatrixAt(li, m4); li++;
         for (const [side, col] of [[0.42, 'rgba(255,30,20,1)'], [-0.42, 'rgba(40,90,255,1)']]) { const s = new THREE.Sprite(glowSprite(col)); s.position.copy(V(c.x - sa * side - ca * 0.1, c.y + ca * side - sa * 0.1, z + 1.62)); s.scale.set(1.8, 1.8, 1); s.userData.red = side > 0; grp.add(s); sprites.push(s);
           // coloured wash on the road around the car (additive disc draped flat), alternating with the bar

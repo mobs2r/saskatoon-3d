@@ -116,7 +116,7 @@ export function prepRail(S, ground) {
   const findX = (P) => { const PG = new Map(), PC = 40; for (let k = 0; k < P.N - (P.closed ? 0 : 1); k++) { if (P.BR[k] >= 0) continue; { const key = Math.floor(P.X[k] / PC) + ',' + Math.floor(P.Y[k] / PC); (PG.get(key) || PG.set(key, []).get(key)).push(k); } }
   const X = []; const ER = (window.__EASTDATA?.roads || []).filter(r => !['rail', 'footway', 'path', 'steps', 'cycleway'].includes(r.k)); for (const r of S.roads.concat(ER)) { if (r.br || r.tu) continue; for (let i = 0; i < r.pts.length - 1; i++) { const a = r.pts[i], b = r.pts[i + 1]; const cand = new Set();
     const L = Math.hypot(b[0] - a[0], b[1] - a[1]); for (let t = 0; t <= L + PC / 2; t += PC / 2) { const f = Math.min(1, t / (L || 1)), x = a[0] + (b[0] - a[0]) * f, y = a[1] + (b[1] - a[1]) * f; for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) for (const k of PG.get((Math.floor(x / PC) + di) + ',' + (Math.floor(y / PC) + dj)) || []) cand.add(k); }
-    for (const k of cand) { const c = [P.X[k], P.Y[k]], d = [P.X[(k + 1) % P.N], P.Y[(k + 1) % P.N]]; const q = segX(a, b, c, d); if (q && !X.some(o => Math.hypot(o.x - q[0], o.y - q[1]) < 6)) X.push({ x: q[0], y: q[1], s: k * STEP, w: r.w || 8, foot: ['footway', 'path', 'steps', 'cycleway'].includes(r.k), n: r.n || '' }); } } }
+    for (const k of cand) { const c = [P.X[k], P.Y[k]], d = [P.X[(k + 1) % P.N], P.Y[(k + 1) % P.N]]; const q = segX(a, b, c, d); if (q && !X.some(o => Math.hypot(o.x - q[0], o.y - q[1]) < 6)) X.push({ x: q[0], y: q[1], s: k * STEP, w: r.w || 8, ra: Math.atan2(b[1] - a[1], b[0] - a[0]), foot: ['footway', 'path', 'steps', 'cycleway'].includes(r.k), n: r.n || '' }); } } }
   return X; };
   const X = findX(P); S.railX = X; S.railX2 = CHP ? findX(CHP).filter(c => !X.some(o => Math.hypot(o.x - c.x, o.y - c.y) < 12)) : []; S.rail = { L: P.L };
   console.log('rail: loop', Math.round(P.L), 'm, crossings', X.length, 'houses cleared', nb0 - S.buildings.length);
@@ -155,8 +155,11 @@ export function buildRail({ scene, S, ground, T, col, DAY, player, MS, life }) {
         for (let i = c0; i < c1; i++) { const a = A(i * 0.62), j = Math.sin(i * 12.9898) * 0.04; e.set(0, a.a + j, 0); q.setFromEuler(e); m4.compose(V(a.x, a.y, a.z + 0.08), q, sc); if (OPEN[Math.floor(i * 0.62 / STEP) % Q.N]) m4.makeScale(0, 0, 0); im.setMatrixAt(i - c0, m4); }
         im.computeBoundingSphere(); im.frustumCulled = true; K.grp.add(im); } }
     // level crossings: timber pads + crossbucks
-    for (const c of XS || []) { const a = A(c.s), z = a.z; K.box(c.x, c.y, z + 0.1, c.foot ? 3 : c.w + 2, 3.2, 0.24, wood, { a: a.a + Math.PI / 2, top: true });
-      if (c.foot) continue; for (const sd of [-1, 1]) { const nx = -Math.sin(a.a), ny = Math.cos(a.a), ux = Math.cos(a.a), uy = Math.sin(a.a), px = c.x + nx * sd * 4.2 + ux * sd * (c.w / 2 + 1.2), py = c.y + ny * sd * 4.2 + uy * sd * (c.w / 2 + 1.2), pz = gz(px, py);
+    for (const c of XS || []) { const a = A(c.s), z = a.z;
+      // m20: the pad runs ALONG the rail for the road's full (skew-corrected) width; it was w+2 across the track and only 3.2 m along it, so wide roads overhung a narrow strip
+      const sk = c.ra === undefined ? 1 : Math.max(0.45, Math.abs(Math.sin(c.ra - a.a))), cw = c.foot ? 3 : Math.min(40, c.w / sk + 2); c.wp = cw;
+      K.box(c.x, c.y, z + 0.1, cw, 3.6, 0.24, wood, { a: a.a, top: true });
+      if (c.foot) continue; for (const sd of [-1, 1]) { const nx = -Math.sin(a.a), ny = Math.cos(a.a), ux = Math.cos(a.a), uy = Math.sin(a.a), px = c.x + nx * sd * 4.2 + ux * sd * (cw / 2 + 0.2), py = c.y + ny * sd * 4.2 + uy * sd * (cw / 2 + 0.2), pz = gz(px, py);
         K.cyl(px, py, pz, 0.07, 3.6, white, { c: true }); for (const r of [Math.PI / 4, -Math.PI / 4]) { const g = new THREE.BoxGeometry(2.0, 0.26, 0.03); g.rotateZ(r); g.rotateY(a.a); g.translate(px, pz + 3.1, -py); K.geo(g, white); const g2 = new THREE.BoxGeometry(2.04, 0.3, 0.02); g2.rotateZ(r); g2.rotateY(a.a); g2.translate(px, pz + 3.1, -py); K.geo(g2, redM); }
         K.box(px, py, pz + 2.1, 0.5, 0.25, 0.5, black, { a: a.a }); } } };
   track(P, S.railX);

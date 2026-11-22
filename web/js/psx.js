@@ -304,6 +304,7 @@ export function terrainMaterial(T, meta) {
           vec3 mud = mix(texture2D(tDirt, uv).rgb * vec3(0.66, 0.62, 0.56), texture2D(tDirt, uv * 0.37 + 0.2).rgb * vec3(0.5, 0.48, 0.44), 0.45 * vnoise(wxy * 0.21));
           base = mix(rr, mud, smoothstep(18.0, 40.0, wd)); }   // M10b: riprap at stone scale (read as flagstone paving at 1x), dirt in the gaps
         else if (cls == 10) base = texture2D(tDirt, uv).rgb * 1.3;
+        if (cls == 12) base = farmCol(1, 0.37, wxy, uv, base);   // m20: class 12 (OSM farmland/construction, e.g. U of S plots off Preston) read as flat grey dirt = 'asphalt plain'; 2009 refs = tan stubble field. farm_e still overrides below where it has data
         if (uFarmOn > 0.5) { vec2 fg = (wxy - uFarmR.xy) / uFarmR.zw;
           if (fg.x > 0.0 && fg.y > 0.0 && fg.x < 1.0 && fg.y < 1.0 && cls != 3 && cls != 8 && cls != 9 && cls != 10 && cls != 11 && cls != 14) {
             ivec2 fs = textureSize(uFarm, 0); vec4 fm = texelFetch(uFarm, ivec2(fg * vec2(fs)), 0); int fc = int(fm.r * 255.0 + 0.5);

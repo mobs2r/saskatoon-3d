@@ -587,7 +587,7 @@ async function main() {
   let EDGES = null; try { EDGES = buildEdges({ scene, S, ground, col, life: LIFE, cars: CARS, player }); window.__EDGES = EDGES; } catch (e) { console.warn('edges', e); }
   let TRAF = null; try { TRAF = new Traffic({ scene, S, ground, col, player, cars: CARS, life: LIFE, veh: VEH }); window.__TRAF = TRAF; } catch (e) { console.warn('traffic', e); }
   const CAP = makeCapture({ input, ground }); window.__REC = CAP.REC; window.__REPLAY = CAP.REPLAY; window.__CINE = CAP.CINE;
-  const SETS = buildCutSets(scene); window.__SETS = SETS;   // cutscene-only interiors (5th-floor hall, rec room); __SETS.play('hall'|'rec', __CINE)
+  const SETS = buildCutSets(scene); window.__SETS = SETS;   // cutscene-only interiors (5th-floor hall, rec room); usage __SETS.play('hall'|'rec', __CINE) lint-ok
   // ---- start-up safety net: never leave the player/camera under the terrain or at NaN, and never let one exception kill the loop ----
   const fin = v => Number.isFinite(v);
   const terrainAt = (x, y) => { const g = ground.at(x, y); return fin(g) ? g : 0; };

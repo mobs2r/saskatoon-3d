@@ -220,10 +220,10 @@ export function buildEastSide({ scene, S, ground, T, col, DAY, treeCards, camera
         const inR = (x, y) => { let c = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const [xi, yi] = ring[i], [xj, yj] = ring[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
         cl.addPlatform({ minx: mnx, miny: mny, maxx: mxx, maxy: mxy, h: (x, y) => inR(x, y) ? zt(x, y) : null }); }
       const g1 = gg.build(), g2 = gk.build(); if (g1) grp.add(new THREE.Mesh(g1, medGrass)); if (g2) grp.add(new THREE.Mesh(g2, medKerb)); }
-    if (D.p.length) { const K = new Kit({ col: cl, ground, name: 'el' }); for (const [, x, y, a] of D.p) { const z = ground.at(x, y), ar = a * Math.PI / 180 + Math.PI / 2; K.cyl(x, y, z, 0.09, 7.5, poleM, { c: true }); K.box(x + Math.cos(ar) * 1.2, y + Math.sin(ar) * 1.2, z + 7.4, 2.4, 0.2, 0.15, poleM, { a: ar }); K.box(x + Math.cos(ar) * 2.2, y + Math.sin(ar) * 2.2, z + 7.25, 0.6, 0.3, 0.12, lampM, { a: ar }); } K.build(grp); }
+    if (D.p.length) { const K = new Kit({ col: cl, ground, name: 'el' }); for (const [, x, y, a, gr] of D.p) { const z = ground.at(x, y), ar = a * Math.PI / 180 + Math.PI / 2, pm = gr ? poleG : poleM; K.cyl(x, y, z, 0.09, 7.5, pm, { c: true }); K.box(x + Math.cos(ar) * 1.2, y + Math.sin(ar) * 1.2, z + 7.4, 2.4, 0.2, 0.15, pm, { a: ar }); K.box(x + Math.cos(ar) * 2.2, y + Math.sin(ar) * 2.2, z + 7.25, 0.6, 0.3, 0.12, lampM, { a: ar }); } K.build(grp); }
     t.col = true; return grp;
   }
-  const poleM = mat({ map: T.steel, tint: 0x8a8e90 }), lampM = mat(0xffc070);
+  const poleM = mat({ map: T.steel, tint: 0x8a8e90 }), poleG = mat({ map: T.steel, tint: 0x4f6a52 }) /* m20: green steel (Nutana/Broadway 2009 refs) */, lampM = mat(0xffc070);
   const medGrass = mat({ map: T.grass_dormant, tint: 0x86955f }), medKerb = mat({ map: T.concrete, tint: 0xc8c4bc }); medGrass.side = medKerb.side = THREE.DoubleSide;
   let inflight = 0;
   function fetchTile(t) { t.st = 1; inflight++; fetch(E.vurl(`data/east/tiles/t_${t.k}.json`)).then(r => r.json()).then(d => { filterTile(d); t.data = d; t.st = 2; }).catch(e => { console.warn('tile', t.k, e); t.st = -1; }).finally(() => inflight--); }

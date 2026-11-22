@@ -9,6 +9,9 @@ if [[ ! -d "$SRC/web" ]]; then
   exit 1
 fi
 
+# m20: pre-deploy gate (node --check + comment-swallow lint); SKIP_PREDEPLOY=1 to bypass in an emergency
+if [[ "${SKIP_PREDEPLOY:-0}" != 1 ]]; then bash "$SRC/tools/predeploy.sh" "$SRC/web" || { echo "predeploy gate failed; not deploying" >&2; exit 1; }; fi
+
 # rsync is not installed on this box; copy then drop files removed from source.
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
