@@ -42,7 +42,10 @@ export function buildDoorTrans() {
           g.fillStyle = '#e8e2d4'; g.fillRect(wx + 9, wy, 2, 30); g.fillRect(wx, wy + 14, 20, 2); g.fillStyle = 'rgba(40,36,32,.5)'; g.fillRect(wx - 4, wy + 33, 28, 4); if (r() < 0.3) { g.fillStyle = '#c8b8a0'; g.fillRect(wx, wy, 8, 30); } }
         g.fillStyle = '#3a4048'; g.fillRect(x + bw * 0.15, 420, bw * 0.7, 50); g.fillStyle = 'rgba(200,214,226,.3)'; g.fillRect(x + bw * 0.15, 420, bw * 0.7, 14); g.fillStyle = '#5a3a2e'; g.fillRect(x + bw * 0.45, 418, 20, 52);
         x += bw + (r() < 0.4 ? 30 + r() * 60 : 0); } };
-    layer(17, 15, -0.2, (g, w, h) => { g.clearRect(0, 0, w, h); front(g, w, h); }, true);
+    { const N = 10, A = 16, side = 2 * A * Math.tan(Math.PI / N) + 0.02, PH = 15;   // m24 r3: flat facade panels on a decagon (apothem 16 m) instead of one bowed cylinder; each panel its own canvas
+      for (let k = 0; k < N; k++) { const c = document.createElement('canvas'); c.width = 712; c.height = 1024; const g = c.getContext('2d'); g.setTransform(2, 0, 0, 2, 0, 0); front(g, 356, 512);
+        const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; const a = (k + 0.5) / N * Math.PI * 2;
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(side, PH), new THREE.MeshBasicMaterial({ map: t, fog: false, transparent: true, alphaTest: 0.4, depthWrite: false })); m.position.set(Math.sin(a) * A, -0.2 + PH / 2, Math.cos(a) * A); m.rotation.y = a + Math.PI; grp.add(m); } }
     layer(9.5, 10, 0, (g, w, h) => { g.clearRect(0, 0, w, h); g.strokeStyle = '#4a4038'; for (let k = 0; k < 7; k++) { const tx = 120 + k * 290 + r() * 80; g.lineWidth = 12; g.beginPath(); g.moveTo(tx, 512); g.lineTo(tx + (r() - 0.5) * 10, 230); g.stroke();
         for (let b = 0; b < 26; b++) { const a = -Math.PI / 2 + (r() - 0.5) * 2.0, l = 50 + r() * 110, by = 220 + r() * 90; g.lineWidth = 1 + r() * 3; g.beginPath(); g.moveTo(tx, by); const ex = tx + Math.cos(a) * l, ey = by + Math.sin(a) * l; g.quadraticCurveTo(tx + Math.cos(a) * l * 0.5 + (r() - 0.5) * 20, by + Math.sin(a) * l * 0.6, ex, ey); g.stroke(); } }
       g.fillStyle = '#5a5048'; g.fillRect(1010, 40, 10, 472); g.fillRect(960, 70, 110, 7); g.strokeStyle = '#2a2826'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, 90); g.quadraticCurveTo(500, 130, 1015, 73); g.quadraticCurveTo(1500, 120, 2048, 90); g.stroke(); }, true);
@@ -148,6 +151,7 @@ export function buildDoorTrans() {
     o.connect(f); f.connect(g); g.connect(bus(a, 'sfx')); o.start(t); lfo.start(t); o.stop(t + dur + 0.05); lfo.stop(t + dur + 0.05); }
   // ---- playback ----
   const label = document.createElement('div'); label.style.cssText = 'position:fixed;left:0;right:0;bottom:9%;text-align:center;z-index:45;font-family:Questrial,sans-serif;font-size:22px;letter-spacing:4px;color:#e8f0e8;text-shadow:0 0 8px #000;opacity:0;transition:opacity .4s;pointer-events:none'; document.body.appendChild(label);
+  { const cs = document.createElement('style'); cs.textContent = 'body.dtrans #prompt,body.dtrans #fuelhint,body.dtrans .iprompt{display:none!important}'; document.head.appendChild(cs); }   // m24 r3: no interact prompts during door/manhole transitions
   const prompt = document.createElement('div'); prompt.style.cssText = 'position:fixed;left:50%;top:58%;transform:translateX(-50%);z-index:22;font-family:Questrial,sans-serif;font-size:17px;color:#fff3c8;background:rgba(10,8,4,.72);border:1px solid #c8a040;padding:5px 14px;letter-spacing:1px;display:none;pointer-events:none'; document.body.appendChild(prompt);
   addEventListener('keydown', (e) => { if (st.active) { e.stopImmediatePropagation(); e.preventDefault(); return; }   // t371u: nothing skips or interrupts it
     if (e.code !== 'KeyE' || e.repeat) return; if (!api.target || window.__INV?.open) return; e.stopImmediatePropagation(); e.preventDefault(); api.use(); }, true);
@@ -160,7 +164,7 @@ export function buildDoorTrans() {
       latch(0.35); creak(0.45, 1.6); window.__DOORPLAYS = (window.__DOORPLAYS || 0) + 1; return true; },
     // fixed step from the game loop (dt seconds); always runs to the end — there is no skip (t371u)
     update(dt, aspect) {
-      if (!st.active) return; st.t += Math.min(dt, 0.05); const t = st.t; cam.aspect = aspect || cam.aspect; cam.updateProjectionMatrix();
+      if (!st.active) { document.body.classList.remove('dtrans'); return; } document.body.classList.add('dtrans'); prompt.style.display = 'none'; st.t += Math.min(dt, 0.05); const t = st.t; cam.aspect = aspect || cam.aspect; cam.updateProjectionMatrix();
       scene.userData.stars.uniforms.t.value = t; for (const m of aur) m.uniforms.t.value = t + 10;
       const MH = st.type === 'manhole' || st.type === 'manhole_up';
       const open = MH ? ease((t - 0.45) / 1.2) * 2.0 : ease((t - 0.45) / 1.55) * 1.75; if (hinge && !MH) hinge.rotation.y = -open * (t < 0.42 && t > 0.33 ? 0.02 : 1);   // latch jolt then the slow swing
@@ -179,7 +183,7 @@ export function buildDoorTrans() {
           h.position.set(k ? 0.12 : -0.12, rung + 0.035 + lift, -RS + 0.17 + lift * 0.5); h.rotation.set(0.25, 0, k ? -0.15 : 0.15); }); }
       else { const push = ease((t - 0.85) / 1.5); cam.position.set(Math.sin(t * 0.7) * 0.06, 1.55 + Math.sin(t * 1.3) * 0.02, 4.4 - 1.1 * ease(t / 0.8) - 4.6 * push); cam.lookAt(0, 1.25 + 0.6 * ease((t - 1.6) / 1.0), -6); }
       if (!st.swapped && t >= SWAP) { st.swapped = true; try { st.swap?.(); } catch (e) { console.warn('door swap', e); } }
-      if (t >= DUR) { st.active = false; label.style.opacity = 0; try { st.done?.(); } catch (e) {} }
+      if (t >= DUR) { st.active = false; document.body.classList.remove('dtrans'); label.style.opacity = 0; try { st.done?.(); } catch (e) {} }
     },
     // ---- Fallout-style interactive doors: look at one within reach → "E — Enter <name>"; E plays the transition, then the cell swap ----
     doors: [], target: null,

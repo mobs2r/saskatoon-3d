@@ -20,7 +20,7 @@ export function buildRadio({ input }) {
   const next = () => { st = (st + 1) % STATIONS.length; hud(STATIONS[st].name, STATIONS[st].sub); play(); };
   addEventListener('keydown', (e) => { if (e.code === 'KeyN' && on && !e.repeat) { next(); e.preventDefault(); } });
   const api = { STATIONS, get station() { return STATIONS[st]; },
-    carOn(v) { on = v; if (v) { hud(STATIONS[st].name, STATIONS[st].sub); play(); } else stop(); },
+    carOn(v) { on = v; if (v) { hud(STATIONS[st].name, STATIONS[st].sub); play(); } else { stop(); popT = 0; if (pop) pop.style.display = 'none'; } },   // m24 r3: station title goes with you out of the car
     bounce() { if (!on || !an || STATIONS[st].id !== 'klaus' || !el || el.paused) return 0; an.getByteFrequencyData(buf); const lo = (buf[1] + buf[2] + buf[3]) / 765; return Math.max(0, lo - 0.55) * 2.2; },
     update(dt) { if (popT > 0 && (popT -= dt) <= 0 && pop) pop.style.display = 'none';
       for (const g of navigator.getGamepads?.() || []) { if (!g) continue; const p = !!g.buttons[15]?.pressed; if (p && !padPrev && on) next(); padPrev = p; break; } } };
