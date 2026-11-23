@@ -54,6 +54,7 @@ export function installFuel() {
     if (siph) { const k = siph.k, d = Math.hypot(P.p.x - k.c.x, P.p.y - k.c.y);
       if (d > 4.5 || V.driving || k.taken) { siph = null; pop('Siphon stopped'); }
       else { siph.t += dt; if (siph.t >= SIPHON_T) { const f = k.fuel ?? seedFuel(k.c.x, k.c.y), take = Math.min(POUR, f); k.fuel = f - take; k.siphoned = true; addCan(1); siph = null; pop(`Siphoned  Jerry Can +1 (${cans()})`); } } }
+    if (V.driving && (V.active.fuel ?? 1) > 0 && P.pops?.length) P.pops = P.pops.filter(q => !/Out of gas/.test(q.t));   // m24 item 9: the warning goes the moment there is fuel again
     if (V.driving) { const f = V.active.fuel ?? 1; gauge.style.display = 'block'; gauge.querySelector('i').style.width = `${Math.round(f * 100)}%`; gauge.classList.toggle('low', f < 0.15); } else gauge.style.display = 'none';
     const a = siph ? { label: 'SIPHONING…' } : action();
     if (a) { hint.style.display = 'block'; hint.innerHTML = a.label + (siph ? `<i style="width:${Math.round(siph.t / SIPHON_T * 100)}%"></i>` : ''); } else hint.style.display = 'none';

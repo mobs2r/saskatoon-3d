@@ -28,16 +28,40 @@ export function buildDoorTrans() {
   const doorRig = new THREE.Group(); scene.add(doorRig); let hinge = null, glow = null;
   function buildDoor(type) {
     while (doorRig.children.length) doorRig.remove(doorRig.children[0]);
-    if (type === 'manhole' || type === 'manhole_up') {   // m24 item 5: sewer access (same unskippable 2.6 s timing as every door)
-      const R = 0.34, bm = (c, o = {}) => new THREE.MeshBasicMaterial({ color: c, fog: false, ...o });
-      const road = new THREE.Mesh(new THREE.RingGeometry(R + 0.07, 3.2, 32).rotateX(-Math.PI / 2), bm(0x3c3c3e)); doorRig.add(road);
-      const rim = new THREE.Mesh(new THREE.RingGeometry(R, R + 0.07, 32).rotateX(-Math.PI / 2), bm(0x242322)); rim.position.y = 0.004; doorRig.add(rim);
-      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(R + 0.01, R + 0.01, 5, 18, 1, true), bm(0x2e2a24, { side: THREE.BackSide })); shaft.position.y = -2.5; doorRig.add(shaft);
-      for (let k = 0; k < 14; k++) { const r = B(0.28, 0.03, 0.03, 0x6a5a40); r.position.set(0, -0.3 - k * 0.33, -R + 0.05); doorRig.add(r); }
-      const wet = new THREE.Mesh(new THREE.CircleGeometry(R, 18).rotateX(-Math.PI / 2), bm(0x18241c)); wet.position.y = -4.9; doorRig.add(wet);
+    if (type === 'manhole' || type === 'manhole_up') {   // m24 item 8: a real shaft you climb (textured concrete rings, U-rungs, gloved hands), 2.6 s unskippable
+      const R = 0.36, RS = 0.56, D = 5.2, bm = (o) => new THREE.MeshBasicMaterial({ fog: false, ...o });
+      const cv = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; };
+      const noise = (g, w, h, n, a) => { for (let i = 0; i < n; i++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '0,0,0' : '255,255,255'},${a * Math.random()})`; g.fillRect(Math.random() * w, Math.random() * h, 2 + Math.random() * 3, 2 + Math.random() * 3); } };
+      const asph = cv(256, 256, (g, w, h) => { g.fillStyle = '#4a4a4c'; g.fillRect(0, 0, w, h); noise(g, w, h, 4000, 0.25); g.strokeStyle = 'rgba(20,20,20,.6)'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, 180); g.bezierCurveTo(80, 160, 120, 210, 256, 190); g.stroke(); });
+      const lidT = cv(256, 256, (g, w, h) => { g.fillStyle = '#4c4842'; g.fillRect(0, 0, w, h); g.strokeStyle = '#2c2a26'; g.lineWidth = 6; for (let r = 30; r < 128; r += 22) { g.beginPath(); g.arc(128, 128, r, 0, 6.283); g.stroke(); }
+        for (let a = 0; a < 6.283; a += 0.5236) { g.beginPath(); g.moveTo(128 + Math.cos(a) * 30, 128 + Math.sin(a) * 30); g.lineTo(128 + Math.cos(a) * 124, 128 + Math.sin(a) * 124); g.stroke(); }
+        g.fillStyle = '#5e5850'; g.fillRect(58, 108, 140, 40); g.fillStyle = '#2a2824'; g.font = 'bold 22px Questrial, sans-serif'; g.textAlign = 'center'; g.fillText('STORM', 128, 136); noise(g, w, h, 1500, 0.2); });
+      const shaftT = cv(256, 512, (g, w, h) => { g.fillStyle = '#8e897c'; g.fillRect(0, 0, w, h); noise(g, w, h, 6000, 0.22);
+        for (let y = 0; y < h; y += 96) { g.fillStyle = 'rgba(20,18,14,.75)'; g.fillRect(0, y, w, 5); g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(0, y + 5, w, 2); }   // precast ring joints
+        for (let i = 0; i < 26; i++) { const x = Math.random() * w, l = 60 + Math.random() * 300, gr = g.createLinearGradient(0, 0, 0, l); gr.addColorStop(0, 'rgba(30,40,24,.55)'); gr.addColorStop(1, 'rgba(30,40,24,0)'); g.fillStyle = gr; g.fillRect(x, Math.random() * h * 0.6, 3 + Math.random() * 7, l); }
+        for (let i = 0; i < 16; i++) { g.fillStyle = 'rgba(110,60,24,.45)'; g.fillRect(w * 0.42 + Math.random() * w * 0.16, Math.random() * h, 3, 12 + Math.random() * 30); } });   // rust bleed under the rungs
+      // street: asphalt disc with the hole, cast-iron frame
+      const road = new THREE.Mesh(new THREE.RingGeometry(R + 0.08, 3.4, 40, 1).rotateX(-Math.PI / 2), bm({ map: asph })); road.material.map.repeat.set(3, 3); doorRig.add(road);
+      const frame = new THREE.Mesh(new THREE.RingGeometry(R, R + 0.09, 40).rotateX(-Math.PI / 2), bm({ color: 0x2a2724 })); frame.position.y = 0.004; doorRig.add(frame);
+      // neck (cone from the opening out to the shaft) + shaft, darkening with depth via vertex colours
+      const shade = (geo, y0, y1) => { const p = geo.attributes.position, c = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) { const k = Math.max(0.4, 1 - (y0 - p.getY(i)) / (y0 - y1) * 0.6); c.set([k, k, k * 0.95], i * 3); } geo.setAttribute('color', new THREE.BufferAttribute(c, 3)); return geo; };
+      const neckG = shade(new THREE.CylinderGeometry(R, RS, 0.45, 24, 2, true).translate(0, -0.225, 0), 0, -0.45); doorRig.add(new THREE.Mesh(neckG, bm({ map: shaftT, side: THREE.BackSide, vertexColors: true })));
+      const shG = new THREE.CylinderGeometry(RS, RS, D, 24, 12, true).translate(0, -0.45 - D / 2, 0); shade(shG, 0, -0.45 - D); const sm = bm({ map: shaftT, side: THREE.BackSide, vertexColors: true }); sm.map = shaftT.clone(); sm.map.repeat.set(3, 5); sm.map.needsUpdate = true; doorRig.add(new THREE.Mesh(shG, sm));
+      // U-rungs on the -z wall (bar + two stand-offs), lit a little brighter than the wall
+      const rungM = bm({ color: 0x8a7a62, vertexColors: false }), stM = bm({ color: 0x5a4c3a });
+      for (let k = 0; k < 17; k++) { const y = -0.25 - k * 0.32, dk = Math.max(0.5, 1 - k / 17 * 0.5), bar = B(0.38, 0.035, 0.035, 0xb09a78); bar.material.color.multiplyScalar(dk); bar.position.set(0, y, -RS + 0.13); doorRig.add(bar);
+        for (const sx of [-0.18, 0.18]) { const so = B(0.035, 0.035, 0.13, 0x5a4c3a); so.material.color.multiplyScalar(dk); so.position.set(sx, y, -RS + 0.065); doorRig.add(so); } }
+      void rungM; void stM;
+      // wet bottom: black water with a faint sky glint
+      const wet = new THREE.Mesh(new THREE.CircleGeometry(RS, 24).rotateX(-Math.PI / 2), bm({ color: 0x0c120e })); wet.position.y = -0.45 - D + 0.05; doorRig.add(wet);
+      const glint = new THREE.Mesh(new THREE.CircleGeometry(0.14, 16).rotateX(-Math.PI / 2), bm({ color: 0x3a4a52, transparent: true, opacity: 0.5 })); glint.position.y = wet.position.y + 0.01; doorRig.add(glint);
+      // gloved hands that grab the rungs (positioned every frame in update)
+      const glove = () => { const h = new THREE.Group(), m = bm({ color: 0x4a3a2a }); const palm = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.05, 0.1), m); h.add(palm); for (let f = 0; f < 4; f++) { const fi = new THREE.Mesh(new THREE.BoxGeometry(0.017, 0.022, 0.06), m); fi.position.set(-0.03 + f * 0.02, -0.02, -0.07); fi.rotation.x = 0.9; h.add(fi); }
+        const cuff = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.07, 0.16), bm({ color: 0x2c2c34 })); cuff.position.set(0, 0.01, 0.12); h.add(cuff); return h; };
+      const hands = [glove(), glove()]; hands.forEach(h => { h.visible = false; doorRig.add(h); }); doorRig.userData.hands = hands;
+      // hinged cast-iron cover with the pattern
       hinge = new THREE.Group(); hinge.position.set(-R, 0.03, 0); doorRig.add(hinge); const leaf = new THREE.Group(); leaf.position.set(R, 0, 0); hinge.add(leaf);
-      leaf.add(new THREE.Mesh(new THREE.CylinderGeometry(R + 0.03, R + 0.03, 0.05, 22), bm(0x4a4640)));
-      for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) if (i * i + j * j < 6) { const n = B(0.07, 0.012, 0.07, 0x34312c); n.position.set(i * 0.11, 0.03, j * 0.11); leaf.add(n); }
+      const lid = new THREE.Mesh(new THREE.CylinderGeometry(R + 0.04, R + 0.04, 0.05, 28), [bm({ color: 0x3a3632 }), bm({ map: lidT }), bm({ color: 0x2a2724 })]); leaf.add(lid);
       glow = null; return { W: R * 2, H: 0.1 }; }
     const W = type === 'glass' ? 1.0 : 0.92, H = type === 'glass' ? 2.15 : 2.05, frameC = { glass: 0x3a3226, wood: 0xe8e2d0, steel: 0x5a5e60, theatre: 0x6a1a1a, club: 0x1a1a1e, french: 0xece6d6 }[type] || 0x666666;
     // frame + wall chunk
@@ -109,11 +133,20 @@ export function buildDoorTrans() {
       if (!st.active) return; st.t += Math.min(dt, 0.05); const t = st.t; cam.aspect = aspect || cam.aspect; cam.updateProjectionMatrix();
       scene.userData.stars.uniforms.t.value = t; for (const m of aur) m.uniforms.t.value = t + 10;
       const MH = st.type === 'manhole' || st.type === 'manhole_up';
-      const open = MH ? ease((t - 0.45) / 1.2) * 2.0 : ease((t - 0.45) / 1.55) * 1.75; if (hinge) hinge.rotation.y = -open * (t < 0.42 && t > 0.33 ? 0.02 : 1);   // latch jolt then the slow swing
+      const open = MH ? ease((t - 0.45) / 1.2) * 2.0 : ease((t - 0.45) / 1.55) * 1.75; if (hinge && !MH) hinge.rotation.y = -open * (t < 0.42 && t > 0.33 ? 0.02 : 1);   // latch jolt then the slow swing
       if (glow) glow.material.opacity = Math.min(0.35, open * 0.25) * (1 - ease((t - 1.3) / 0.5));   // M10b: soft spill only while the leaf swings; gone before the camera reaches the doorway
-      if (MH) { const push = ease((t - 1.2) / 1.1), w = Math.sin(t * 0.9) * 0.02;
-        if (st.type === 'manhole') { cam.position.set(w, 1.8 - 6.2 * push, 0.95 * (1 - ease(t / 1.4)) + 0.06); cam.lookAt(0, -6, -0.25); }
-        else { cam.position.set(w, -4.4 + 4.9 * push, 0.06); cam.lookAt(0, 3, -0.3); } }
+      if (MH) { const down = st.type === 'manhole', hands = doorRig.userData.hands || [], RS = 0.56;
+        // down: look at the cover, it swings away, step over the hole, turn to the rungs and climb down hand over hand.
+        // up: climb hand over hand toward the daylight disc, the cover swings up and you look out at the street.
+        if (hinge) hinge.rotation.z = down ? -ease((t - 0.35) / 0.8) * 1.9 : -ease((t - 1.55) / 0.6) * 1.9;
+        let y, look; const climb = down ? ease((t - 1.15) / 1.15) : ease(t / 1.95);
+        if (down) { const over = ease((t - 0.85) / 0.45); y = 1.65 - 0.95 * over - 4.6 * climb; const pitch = ease((t - 0.95) / 0.45);
+          cam.position.set(0, y, 0.85 * (1 - over) + 0.16 * over); look = [0, y - 2.2 * (1 - pitch) - 0.25 * pitch, -RS * pitch - 0.3 * (1 - pitch)]; }
+        else { y = -4.9 + 4.85 * climb; cam.position.set(0, y, 0.16); const up = ease((t - 1.75) / 0.6); look = [0, y + 0.25 + 2.5 * up, -RS * (1 - up) - 0.1 * up]; if (t > 1.75) cam.position.z = 0.16 + 0.5 * up; }
+        cam.lookAt(look[0], look[1], look[2]);
+        const inShaft = down ? t > 1.0 : t < 1.9, ph = climb * 14;
+        hands.forEach((h, k) => { h.visible = false; if (!inShaft || true) return; const f = (ph + k * 0.5) % 1, yt = y - 0.2 + (k ? 0.16 : 0), rung = -0.25 - Math.max(0, Math.round((-0.25 - yt) / 0.32)) * 0.32, lift = f < 0.35 ? Math.sin(f / 0.35 * Math.PI) * 0.06 : 0;
+          h.position.set(k ? 0.12 : -0.12, rung + 0.035 + lift, -RS + 0.17 + lift * 0.5); h.rotation.set(0.25, 0, k ? -0.15 : 0.15); }); }
       else { const push = ease((t - 0.85) / 1.5); cam.position.set(Math.sin(t * 0.7) * 0.06, 1.55 + Math.sin(t * 1.3) * 0.02, 4.4 - 1.1 * ease(t / 0.8) - 4.6 * push); cam.lookAt(0, 1.25 + 0.6 * ease((t - 1.6) / 1.0), -6); }
       if (!st.swapped && t >= SWAP) { st.swapped = true; try { st.swap?.(); } catch (e) { console.warn('door swap', e); } }
       if (t >= DUR) { st.active = false; label.style.opacity = 0; try { st.done?.(); } catch (e) {} }
