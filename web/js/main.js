@@ -166,19 +166,21 @@ async function main() {
         vec3 bl = vec3(0.0); float wsum = 0.0;
         for (int i = -2; i <= 2; i++) for (int j = -2; j <= 2; j++) { if (abs(float(i)) + abs(float(j)) > 3.0) continue; vec2 o = vec2(float(i), float(j)) * px * 2.5; vec3 s = texture2D(t, vUv + o).rgb; float w = 1.0 / (1.0 + float(i*i + j*j)); bl += max(s - 0.78, 0.0) * w; wsum += w; }
         c += bl / wsum * 0.9;   // M10: toned down (sun read as a blown-out halo)
+        vec3 sunAdd = vec3(0.0);   // m26: sun disc/halo/shafts are added AFTER the grade - the highlight shoulder below is non-monotonic above ~0.9, so the brightest pixel (the sun) came out dim grey
         if (uSunS.z > 0.001) { vec2 sd = (vUv - uSunS.xy) * vec2(px.y / px.x, 1.0); float rd = length(sd), acc = 0.0;   // m24 sun pass: crepuscular shafts = radial march toward the sun over the sky mask (depth past ~1.5 km); 14 taps, skipped far from the sun (perf)
           if (rd < 1.6) { vec2 dl = (uSunS.xy - vUv) / 14.0; vec2 q = vUv + dl * h12(gl_FragCoord.xy); float w = 1.0;
             for (int i = 0; i < 14; i++) { q += dl; float sk = step(0.99983, texture2D(uDepth, clamp(q, 0.0, 1.0)).r); acc += sk * w; w *= 0.89; } acc *= 1.22; }
           float skyHere = step(0.99983, texture2D(uDepth, vUv).r);   // m24 sun v2: stronger shafts + a sun disc/halo that buildings and trees occlude
-          c += vec3(1.0, 0.84, 0.60) * (acc / 9.0 * 0.36 * exp(-rd * 1.4) + exp(-rd * 6.0) * 0.20 + skyHere * (exp(-rd * 18.0) * 0.30 + smoothstep(0.032, 0.022, rd) * 0.55)) * uSunS.z; }
+          sunAdd = vec3(1.0, 0.86, 0.64) * (acc / 9.0 * 0.46 * exp(-rd * 1.3) + exp(-rd * 6.0) * 0.24 + skyHere * (exp(-rd * 18.0) * 0.30 + smoothstep(0.032, 0.022, rd) * 0.55)) * uSunS.z; }
         // M12 (user t387u 'resident evil og / silent hill og'): cold, desaturated PS1 survival-horror grade. Day stays bright overcast
         // (lifted mids), shadows sink deeper, faint green-grey cast; optional film grain + vignette; 4x4 ordered dither into 5-bit colour.
         float l = dot(c, vec3(0.299, 0.587, 0.114));
         c = mix(vec3(l), c, mix(0.90, 0.76, uNight));                                  // m24 t416u: day colours read true (was 0.62 = crushed); night stays muted
         c *= mix(vec3(1.0, 0.995, 0.985), vec3(0.92, 0.97, 1.06), uNight);             // m24: neutral day (the green cast made asphalt/grass/sky read olive vs the 2009 refs), cold blue night
         c = c * mix(1.04, 0.92, uNight) + vec3(0.02, 0.022, 0.02) * (1.0 - 0.8 * uNight);
-        c = mix(c, c * c * (3.0 - 2.0 * c), 0.22 + 0.38 * uNight);                     // S-curve: day gentler (m24), night deep shadows
+        { vec3 cs = clamp(c, 0.0, 1.0); c = mix(c, cs * cs * (3.0 - 2.0 * cs) + max(c - 1.0, 0.0), 0.22 + 0.38 * uNight); }   // S-curve: day gentler (m24), night deep shadows. m26: clamped - the raw cubic went negative above 1.5 and turned the sun disc BLUE
         c = c / (1.0 + max(c - 0.88, 0.0) * 1.4);                                       // highlight shoulder
+        c += sunAdd * (1.0 - 0.5 * uNight);
         if (uVig > 0.5) c *= 1.0 - smoothstep(0.10, 0.62, r2) * mix(0.26, 0.45, uNight);
         if (uGrain > 0.5) c += (h12(gl_FragCoord.xy + fract(uTime * 7.31) * 113.0) - 0.5) * mix(0.045, 0.07, uNight);
         if (uDither > 0.5) c = floor(c * 31.0 + 0.5 + bayer4(gl_FragCoord.xy)) / 31.0;  // PS1 15-bit colour with ordered dither

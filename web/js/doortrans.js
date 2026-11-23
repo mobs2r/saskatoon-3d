@@ -100,15 +100,24 @@ export function buildDoorTrans() {
         g.restore(); };
       // m25 (queue item 4): shallow 3D on the house fronts - a real porch roof slab + posts + steps projecting toward the street and an eave
       // fascia proud of the wall, so the climb-out parallax shows depth (side walls would be edge-on from the manhole and never read).
+      const VCM = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }), SHM = new THREE.MeshBasicMaterial({ color: 0x1e2436, transparent: true, opacity: 0.32, depthWrite: false, fog: false });
       const DM = {}, dmat = (c) => DM[c] || (DM[c] = new THREE.MeshBasicMaterial({ color: c, fog: false }));
       const depth = (m, k, G) => { const old = m.userData.dep; if (old) { m.remove(old); old.traverse(o => o.geometry?.dispose()); m.userData.dep = null; }
         if (!G || G.kind !== 'h') return; const sdw = m.geometry.parameters.width, lx = (px) => (px / 356 - 0.5) * sdw, ly = (py) => PH / 2 - py / 512 * PH, d = new THREE.Group();
-        const bx = (x0, x1, y0, y1, z0, z1, c) => { const b = new THREE.Mesh(new THREE.BoxGeometry(Math.abs(x1 - x0), Math.abs(y1 - y0), Math.abs(z1 - z0)), dmat(c)); b.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); d.add(b); };
+        // m26: per-face sun/shade baked into vertex colours (low sun ~16 deg from SUNA): lit faces warm, turned-away faces cool, undersides dark
+        const EL = 0.28, sW = new THREE.Vector3(SX * Math.cos(EL), Math.sin(EL), SZ * Math.cos(EL)), q = m.quaternion, nW = new THREE.Vector3(), sL = sW.clone().applyQuaternion(q.clone().invert()), C0 = new THREE.Color();
+        const bx = (x0, x1, y0, y1, z0, z1, c) => { const g = new THREE.BoxGeometry(Math.abs(x1 - x0), Math.abs(y1 - y0), Math.abs(z1 - z0)), N = g.attributes.normal, col = new Float32Array(N.count * 3); C0.set(c);
+          for (let i = 0; i < N.count; i++) { nW.set(N.getX(i), N.getY(i), N.getZ(i)).applyQuaternion(q); const dl = Math.max(0, nW.dot(sW)), ny = N.getY(i);
+            let f = ny < -0.5 ? 0.42 : 0.62 + 0.62 * dl + (ny > 0.5 ? 0.16 : 0); const cool = dl < 0.05 && ny > -0.5;
+            col[i * 3] = C0.r * f * (cool ? 0.90 : 1.06); col[i * 3 + 1] = C0.g * f * (cool ? 0.95 : 1.0); col[i * 3 + 2] = C0.b * f * (cool ? 1.10 : 0.90); }
+          g.setAttribute('color', new THREE.BufferAttribute(col, 3)); const b = new THREE.Mesh(g, VCM); b.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); d.add(b); };
         const P0 = lx(G.px - 6), P1 = lx(G.px + G.pw + 6), Pt = ly(G.pt), Gb = ly(G.base), D = 1.7, shade = (c, f) => '#' + new THREE.Color(c).multiplyScalar(f).getHexString();
         bx(P0, P1, Pt, Pt + 0.22, 0.02, D + 0.25, shade(G.pc, 0.8));                                   // porch roof slab
         for (const f of [0, 0.5, 1]) { const x = P0 + 0.15 + f * (P1 - P0 - 0.3); bx(x - 0.08, x + 0.08, Gb + 0.25, Pt, D - 0.1, D + 0.06, G.trim); }   // posts
         bx(P0, P1, Gb, Gb + 0.28, 0.02, D + 0.2, '#8a8478'); bx(P0 + 0.6, P1 - 0.6, Gb - 0.02, Gb + 0.14, D + 0.2, D + 0.75, '#9a9488');   // deck + step
         bx(lx(G.x0 - 10), lx(G.x0 + G.hw + 10), ly(G.eave + 6) - 0.18, ly(G.eave + 6), 0.0, 0.35, shade(G.rc, 0.9));   // eave fascia proud of the wall
+        if (sL.z > 0.12) { const drop = D * Math.tan(EL) / Math.max(0.3, sL.z / Math.hypot(sL.x, sL.z)), shx = -D * sL.x / sL.z;   // porch roof shadow cast down onto the wall
+          const sh = new THREE.Mesh(new THREE.PlaneGeometry(P1 - P0, drop + 0.22), SHM); sh.position.set((P0 + P1) / 2 + shx, Pt - drop / 2 + 0.11, 0.012); sh.renderOrder = m.renderOrder + 0.5; d.add(sh); }
         d.position.z = 0.01; m.add(d); m.userData.dep = d; };
       for (let k = 0; k < N; k++) { const a = (k + 0.5) / N * Math.PI * 2, A2 = A + (k % 3 - 1) * 0.9, sd = 2 * A2 * Math.tan(Math.PI / N) + 0.02;
         const m = new THREE.Mesh(new THREE.PlaneGeometry(sd, PH), new THREE.MeshBasicMaterial({ fog: false, transparent: true, alphaTest: 0.4, depthWrite: false })); m.position.set(Math.sin(a) * A2, -0.2 + PH / 2, Math.cos(a) * A2); m.rotation.y = a + Math.PI; m.renderOrder = -A2; grp.add(m); panels.push(m); }
