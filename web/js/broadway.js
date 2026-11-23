@@ -288,7 +288,7 @@ export function buildBroadway({ S, ground, T = {}, col }) {
     for (const [x0, z0, x1, z1] of upper) if (decayLevel(b.id) !== 'burnt' && hs(b.id + x0 * 13 + z0) < 0.3) { const P = (u, z) => V(a[0] + ux * u + nx * (o + 0.02), a[1] + uy * u + ny * (o + 0.02), base + z); upperNight.quad(P(x0, z0), P(x1, z0), P(x1, z1), P(x0, z1), [0, 0, 1, 0, 1, 1, 0, 1], 0, new THREE.Color(x1 - x0, z1 - z0, hs(b.id + x0 * 3))); }
     if (HS && !isTheatre) {   // wrap the exposed side walls in the same material (corner blocks read as one building, not a cream box)
       let ring = b.f; let A2 = 0; for (let i = 0; i < ring.length; i++) { const p = ring[i], q = ring[(i + 1) % ring.length]; A2 += p[0] * q[1] - q[0] * p[1]; } if (A2 < 0) ring = ring.slice().reverse();
-      for (let i = 0; i < ring.length; i++) { const p = ring[i], q = ring[(i + 1) % ring.length], Ls = Math.hypot(q[0] - p[0], q[1] - p[1]); if (Ls < 3) continue; const sux = (q[0] - p[0]) / Ls, suy = (q[1] - p[1]) / Ls; if (Math.abs(suy) > 0.5) continue;
+      for (let i = 0; i < ring.length; i++) { const p = ring[i], q = ring[(i + 1) % ring.length], Ls = Math.hypot(q[0] - p[0], q[1] - p[1]); if (Ls < 3) continue; const sux = (q[0] - p[0]) / Ls, suy = (q[1] - p[1]) / Ls; if (Math.abs(suy) > 0.5 && !HS.allWalls) continue; if (HS.allWalls && Math.hypot((p[0] + q[0]) / 2 - E.mx, (p[1] + q[1]) / 2 - E.my) < 2 && Math.abs(sux * E.ux + suy * E.uy) > 0.9) continue;
         const snx = suy, sny = -sux, sw = Math.min(1024, Math.round(Ls * 24)), sh = Math.min(512, Math.round(Hh * 24)), r2 = rng(hs(b.id + i));
         const st2 = ctex(sw, sh, (g) => { const X = (m) => m * sw / Ls, Y = (m) => sh - m * sh / Hh; g.fillStyle = st[0]; g.fillRect(0, 0, sw, sh);
           if (st[2] === 'brick' || st[2] === 'tile') for (let z = 0, k = 0; z < Hh; z += 0.15, k++) { g.fillStyle = 'rgba(210,200,185,0.3)'; g.fillRect(0, Y(z), sw, 1); for (let x = (k % 2) * 0.12; x < Ls; x += 0.24) g.fillRect(X(x), Y(z + 0.15), 1, 0.15 * sh / Hh); }
@@ -306,9 +306,12 @@ export function buildBroadway({ S, ground, T = {}, col }) {
     const ang = Math.atan2(ny, nx);
     for (let u = 0; u < units; u++) {
       const SH = HS?.shops?.[u], nm = maybeRussian(SH?.n || (u === 0 ? name : FILL[Math.floor(hs(b.id * 3 + u) * FILL.length)]), b.id * 0.37 + u * 5.1, SH?.keep || window.__NO_CYR), [bg, fgc] = SH ? [SH.bg, SH.fg] : PAL[Math.floor(hs(nm) * PAL.length)], font = SH?.font || FONTS[Math.floor(hs(nm + 'f') * FONTS.length)];
+      const lum = (c) => { const k = new THREE.Color(c); return 0.2126 * k.r + 0.7152 * k.g + 0.0722 * k.b; }, dl = decayLevel(b.id), darkCtx = dl === 'boarded' || dl === 'burnt' || lum(HS ? st[0] : '#808080') < 0.12 || lum(bg) < 0.06;
+      let fgS = fgc; if (darkCtx && !SH?.logo) { const cr = (Math.max(lum(bg), lum(fgc)) + 0.05) / (Math.min(lum(bg), lum(fgc)) + 0.05); if (cr < 4.5) fgS = lum(bg) > 0.4 ? '#141414' : '#f6f2e6'; }   // m24 side fix: names on dark / boarded / burnt fronts must read
       const uwu = U1[u] - U0[u], sw = SH?.band ? uwu - 0.1 : uwu - 0.9, um = (U0[u] + U1[u]) / 2, cxm = a[0] + ux * um, cym = a[1] + uy * um, zs = base + 0.3 + WALK + 3.42;
-      const sm = new THREE.Mesh(new THREE.BoxGeometry(0.14, SH?.band ? 0.72 : 0.62, sw), [new THREE.MeshBasicMaterial({ map: textTex(nm, bg, fgc, font, 1024, 112) }), ...Array(5).fill(new THREE.MeshBasicMaterial({ color: new THREE.Color(bg).multiplyScalar(0.6) }))]);
+      const sm = new THREE.Mesh(new THREE.BoxGeometry(0.14, SH?.band ? 0.72 : 0.62, sw), [new THREE.MeshBasicMaterial({ map: textTex(nm, bg, fgS, font, 1024, 112) }), ...Array(5).fill(new THREE.MeshBasicMaterial({ color: new THREE.Color(bg).multiplyScalar(0.6) }))]);
       sm.position.copy(V(cxm + nx * 0.14, cym + ny * 0.14, zs)); sm.rotation.y = ang; grp.add(sm);
+      if (darkCtx && !SH?.logo) { const fr = new THREE.Mesh(new THREE.BoxGeometry(0.1, (SH?.band ? 0.72 : 0.62) + 0.14, sw + 0.14), new THREE.MeshBasicMaterial({ color: 0xd6d0c2 })); fr.position.copy(V(cxm + nx * 0.1, cym + ny * 0.1, zs)); fr.rotation.y = ang; grp.add(fr); }   // pale frame so the board pops off a dark wall
       if (SH?.logo === '063') {   // m23: 0.63 fascia = 2007 stripe band + the logo badge standing proud of it (user logo tex/logo_063.png)
         sm.material[0] = new THREE.MeshBasicMaterial({ map: stripe063(1024, 128, 'PIZZA · COFFEE · BIG GULCH') });
         const lg = logoPlane(1.3), lu = um - sw * 0.32; lg.position.copy(V(a[0] + ux * lu + nx * 0.23, a[1] + uy * lu + ny * 0.23, zs + 0.12)); lg.rotation.y = ang + Math.PI / 2; grp.add(lg); }

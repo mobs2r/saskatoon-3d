@@ -277,6 +277,7 @@ export class Life {
       if (u.beam) u.beam.visible = on; }
   }
   spawnAmbient() {
+    if (window.__CENSUS?.on) return;   // m24: the census (census.js) streams the whole 2009 city instead
     const P = this.player, n = this.roadPts.length; if (!n) return;
     for (let tries = 0; tries < 12; tries++) {
       const [x, y] = this.roadPts[Math.floor(Math.random() * n)], d = Math.hypot(x - P.p.x, y - P.p.y); if (d < 32 || d > 75) continue;
@@ -409,9 +410,9 @@ export class Life {
     const blocking = this.MS.blocking;
     for (let i = this.zombies.length - 1; i >= 0; i--) {
       const z = this.zombies[i], u = z.userData;
-      if (u.dead) { ragdollStep(z, dt, this.ground, this.col); if (u.deadT > 8) { this.scene.remove(z); this.zombies.splice(i, 1); } continue; }
+      if (u.dead) { ragdollStep(z, dt, this.ground, this.col); if (u.deadT > 8) { window.__CENSUS?.gone(z); this.scene.remove(z); this.zombies.splice(i, 1); } continue; }
       const dx = P.p.x - u.x, dy = P.p.y - u.y, d = Math.hypot(dx, dy);
-      if (d > 110) { this.scene.remove(z); this.zombies.splice(i, 1); continue; }
+      if (d > 110) { window.__CENSUS?.gone(z); this.scene.remove(z); this.zombies.splice(i, 1); continue; }
       const nb = this.night(); let mx = 0, my = 0, sp = u.speed * (1 + 0.4 * nb); const aggro = u.aggro * (1 + 0.25 * nb);   // night: 1.4x speed, 1.25x aggro range
       const safe = tomAt(P.p.x, P.p.y);   // Vlad Norton's sanctuary: the dead don't aggro on anyone inside it
       // the dead hunt ALL humans: the player first, otherwise the nearest living NPC (any faction) — except inside Klaus Veen's club

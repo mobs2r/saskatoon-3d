@@ -48,7 +48,7 @@ export const HERO = {
     shops: [{ n: '0.63', bg: '#f08020', fg: '#ffffff', font: 'bold 70px Questrial', band: true, logo: '063' }], extras: [{ t: 'bucket', wx: 247.5, wy: 207.5 }] },
   // m24: The Broadway Roastery's 2009 home = 614 Broadway (bw46: small olive single-storey, red window trim, '614 Broadway' pole sign), OSM 552422643
   // at the Five Corners bend; its front faces east onto 12 St E / Broadway (face vector).
-  552422643: { force: true, face: [0.86, 0.5], decay: 'weathered', e: 4.2, wall: '#8a8660', trim: '#a8281e', mat: 'stucco', upper: 'none', shops: [{ n: 'The Broadway Roastery', keep: true, bg: '#e8dcc0', fg: '#2a4a2a', font: 'italic 600 54px Questrial' }] },
+  552422643: { force: true, allWalls: true, face: [0.86, 0.5], decay: 'weathered', e: 4.2, wall: '#8a8660', trim: '#a8281e', mat: 'stucco', upper: 'none', shops: [{ n: 'The Broadway Roastery', keep: true, bg: '#e8dcc0', fg: '#2a4a2a', font: 'italic 600 54px Questrial' }] },
   1489304132: { e: 7.6, wall: '#a87a52', trim: '#e0d0b0', mat: 'brick', upper: 'square', ghost: 'EMPYREAL HOTEL', shops: [{ n: 'Empyreal Billiards', keep: true, bg: '#1a1a1a', fg: '#e8c040' }] },
   552423669: { e: 7.8, wall: '#8a4632', trim: '#d0c0a0', mat: 'brick', upper: 'square', shops: [{ n: 'Travel', era: 'm24 swap: Sweethoney Dessert is a 2020s arrival; 2009 tenant unknown (filler)', bg: '#f4e0e4', fg: '#9a2a4a' }, { n: 'SENTINEL', bg: '#1a1a1a', fg: '#e8e0d0' }], extras: [{ t: 'billboard', text: 'CKOM 650 · NEWS TALK', bg: '#1a3a8a', fg: '#ffffff' }] },
   // ---------------- E side, 10th → 11th (bw22–bw25) ----------------
