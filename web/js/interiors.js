@@ -64,7 +64,7 @@ export class Interiors {
     m.visible = false; if (!def.noStreet) Q.push({ x: def.door.x, y: def.door.y, z: dz, name: def.name, type, go: () => this.swapIn(def), when: () => !this.inside });
     for (const a of def.alsoIn || []) { a.m.visible = false; Q.push({ x: a.x, y: a.y, z: a.wz, name: a.label || def.name, type: a.doorType || type, go: () => this.swapIn(def, a.spawn), when: () => !this.inside }); }
     const cx = (def.size?.[0] || 20) / 2, cy = (def.size?.[1] || 20) / 2;
-    for (const e of def.exits || []) { e.m.visible = false; const ang = Math.atan2(cy - e.v, cx - e.u);
+    for (const e of def.exits || []) { e.m.visible = false; const ang = Math.atan2(cy - e.v, cx - e.u); if (e.noLeaf) { Q.push({ x: e.wx, y: e.wy, z: e.wz, name: e.label || 'Exit', prompt: `E — ${e.label || 'Exit'}${e.sub ? ' · ' + e.sub.toLowerCase() : ''}`, title: e.label || 'OUTSIDE', type: e.doorType || type, go: () => this.swapOut(def, e.to), when: () => this.inside === def }); continue; }   // m24: ladder exits (sewers) draw their own fixture
       // a door leaf + frame standing just behind the exit spot (facing into the room)
       const dg = new THREE.Group(), dm = new THREE.MeshBasicMaterial({ color: { glass: 0x3a3226, wood: 0x8a5a34, steel: 0x6a6e70, theatre: 0x7a2a1e, club: 0x16161a, french: 0xf0ebe0 }[e.doorType || type] || 0x6a5a4a }), fr = new THREE.MeshBasicMaterial({ color: 0xd8d0b8 });
       const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.06, 2.05, 0.92), dm); leaf.position.y = 1.025; dg.add(leaf); for (const sz of [-0.5, 0.5]) { const f = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.15, 0.08), fr); f.position.set(0, 1.075, sz); dg.add(f); } { const f = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 1.08), fr); f.position.y = 2.13; dg.add(f); }

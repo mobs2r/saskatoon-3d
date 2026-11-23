@@ -108,7 +108,7 @@ export class Missions {
   save() { this.S.lc = { ...(this.player.cond || {}) }; this.S.loadout = { ...this.player.loadout }; Save.save(this.S); }
   addDef(d) { this.defs.push(d); this.addMarker(d); }
   give(item, cond = 100) {
-    const where = this.player.giveItem(item); const P = this.player; P.cond ??= {};
+    const isW = ITEMS[item]?.cat === 'weapon' || ITEMS[item]?.cat === 'board', where = isW ? this.player.giveItem(item) : 'bag'; const P = this.player; P.cond ??= {};   // m24: non-weapon rewards go to the bag (they used to fill an empty hand slot)
     if (where === 'primary' || where === 'secondary') { P.cond[where] = cond; this.S.lc = { ...P.cond }; }
     if (where === 'bag' || (where === 'slot' && ITEMS[item]?.cat === 'weapon')) { if (ITEMS[item]?.cat === 'weapon') (this.S.wpn ??= []).push({ n: item, c: cond }); else this.S.inv[item] = (this.S.inv[item] || 0) + 1; this.pop(`${item}${ITEMS[item]?.cat === 'weapon' ? ` (${Math.round(cond)}%)` : ''} → bag (Tab)`); }
     else if (where !== 'slot') this.pop(`${item} → ${where.toUpperCase()} slot`);
@@ -180,7 +180,7 @@ export class Missions {
     const A = this.active, P = this.player, L = this.life; const sw = window.__CRIP?.sway || [0, 0], SH = window.__SHOOT, sp0 = SH ? SH.spreadNdc() : [0, 0], Wi = window.__weaponInfo?.(P) || {}, cnd = heldCond(P), ks = condSpread(cnd) * (Wi.spr ?? 1), sp = [sp0[0] * ks, sp0[1] * ks];   // t367u: worn guns spray
     this.ray.setFromCamera(new THREE.Vector2(sw[0] + sp[0], sw[1] + sp[1]), this.camera);   // t359u: shot spread = crosshair bloom   // crippled arms: the aim drifts
     this.ray.far = /frost/i.test(P.weapon() || '') ? 140 : 40;
-    const targets = [...this.zombies, ...(L ? L.zombies : [])].filter(z => !z.userData.dead), npcs = L ? L.npcs.filter(n => !n.userData.dead) : [];
+    const targets = [...this.zombies, ...(L ? L.zombies : []), ...(window.__GATORS || [])].filter(z => !z.userData.dead), npcs = L ? L.npcs.filter(n => !n.userData.dead) : [];
     let hits = this.ray.intersectObjects([...targets, ...npcs], true);
     // aim assist (Options, OFF by default): a miss within ~4% of screen of a dead one's chest snaps to it
     if (!hits.length && SH?.assist()) { let best = null, bd = 0.08; const v = new THREE.Vector3(); for (const z of targets) { v.copy(z.position); v.y += 1.2; if (v.distanceTo(this.camera.position) > 45) continue; v.project(this.camera); if (v.z > 1) continue; const dd = Math.hypot(v.x - sw[0], v.y - sw[1]); if (dd < bd) { bd = dd; best = [v.x, v.y]; } }
@@ -197,6 +197,7 @@ export class Missions {
     const z = o.userData.zombie, d = z.position.distanceTo(pp), amb = !!z.userData.ambient, MEL = d < 2.6 && P.mode === 'walk' ? (cnd > 0 ? meleeOf(P.weapon()) : meleeOf('')) : null;   // broken = a shove   // t364u/t365u melee balance (items.js MELEE)
     const FR = /frost/i.test(P.weapon() || '');   // Frost's Rifle: most powerful gun in the game — one-shot kills, no lameshot rule, 4 dmg on bosses
     if (z.userData.bossHp > 1) { z.userData.bossHp -= FR ? 4 : MEL ? MEL.boss : Math.max(1, Math.round((Wi.dmg || 2) / 2 * condDmg(cnd))); z.userData.stagger = 0.35; if (z.userData.bossHp > 0) { this.pop(`${z.userData.bossName || 'BOSS'} — ${Math.max(0, z.userData.bossHp)} HP`, '#ff8040'); return; } }
+    if (z.userData.gator) { z.userData.dead = true; z.userData.onKill?.(); P.score += 200; this.pop('GATOR DOWN +200', '#9ad86a'); return; }   // m24: sewer gators are animals, not the dead: no limb/trick-shot rules
     // limb hits (M3): free-roam / ambient dead lose an arm or a leg instead of dropping (legs → crawler). A maim isn't a kill: no
     // lameshot penalty, and trick shots still pay. Big guns can take the head clean off (that one is a kill).
     { const zu = z.userData, lb = zu.rig && !zu.bossHp && !zu.onKill && (amb || !A) && !(d < 2.6 && P.mode === 'walk') ? limbOfHit(hits[0]) : null, nl = Object.keys(zu.lost || {}).length;
@@ -205,7 +206,7 @@ export class Missions {
         const tr = this.trickActive() || this.t - this.lastTrick < 0.75, pts = tr ? 100 * Math.max(1, P.comboMult) : 0; if (A) A.score += pts; else P.score += pts;
         this.pop(`${lb.startsWith('leg') ? 'LEG OFF — CRAWLER' : 'ARM OFF'}${pts ? ' +' + pts : ''}`, '#ff7050'); return; }
       if (lb === 'head' && big && Math.random() < 0.7) sever(z, 'head', P.p, { power: 2 }); }
-    const award = (label, pts) => { if (A && !amb) this.kill(z, label, pts); else { L.killZombie(z, 'player'); if (A) A.score += pts; else P.score += pts; this.pop(`${label} +${pts}`); } };
+    const award = (label, pts) => { if (z.userData.gator) { z.userData.dead = true; z.userData.onKill?.(); P.score += pts; this.pop(`GATOR DOWN +${pts}`, '#9ad86a'); return; } if (A && !amb) this.kill(z, label, pts); else { L.killZombie(z, 'player'); if (A) A.score += pts; else P.score += pts; this.pop(`${label} +${pts}`); } };
     // melee gore: the hockey stick POPS heads (head hit or a running swing always, otherwise MEL.pop); the Swordsman's Sword beheads or
     // takes limbs. Blood colour follows the victim (gore.js: zombies brown-red, killer clowns pink + green).
     const popped = MEL ? this.meleeGore(z, limbOfHit(hits[0]), MEL) : null;

@@ -105,7 +105,7 @@ export async function installSideQuests({ MS, life }) {
   { const g = ['fifty', 243.6, 211.2, 0], F = 'Vitaminwater: Formula 50', need = 5, have = () => M0.S.inv?.[F] || 0; let M0 = MS;
     V('fifty', '50 Cent', 105, 'sawtooth', 620);
     ITEMS["Fifty's Chain"] ||= { w: 1, h: 1, kg: 0.3, $: 150, cat: 'misc', unique: true, desc: "A heavy gold chain. 'Consider it a thank-you. Stay hydrated.' — 50" };
-    defs.push({ ...base, id: 'sq_fifty', giver: '50 Cent', title: '50 Cent — Formula 50', ...at(g), timeLimit: 1500, look: { coat: 0x141416, hatc: 0x0e0e10, hairc: 0x141414, skin: 0x6a4630 },
+    defs.push({ ...base, id: 'sq_fifty', giver: '50 Cent', title: '50 Cent — Formula 50', ...at(g), timeLimit: 1500, look: { coat: 0x16181c, pants: 0x2a3446, hat: false, hairc: 0x141414, skin: 0x6a4630, fitted: 0x101012, tee: 0xf2f2ee, chain: true, stocky: true, plain: true, backpack: false },
       briefing: [['fifty', "Hey. Yeah, it's me. Tour wrapped in Saskatoon the week everything went sideways, and my driver took the truck keys and the cooler and ran."],
         ['fifty', "Here's the thing. I don't drink anything but Formula 50. Grape. My flavour. I'm down to zero."],
         ['fifty', "Those things keep circling the lot. Clear them off, then bring me five bottles. The 0.63 on 8th has a Vitaminwater machine, and fridges still have some."]],

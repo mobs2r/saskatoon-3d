@@ -74,6 +74,7 @@ import { buildPlayerFx } from './playerfx.js';
 import { prepSouth, buildSouth } from './south.js';
 import { buildExpo } from './expo.js';
 import { buildListings } from './listings.js';
+import { buildSewers } from './sewers.js';
 import { prepRiverLanding, buildRiverLanding } from './riverlanding.js';
 import { prepRail, buildRail } from './rail.js';
 import { buildPitches } from './pitches.js';
@@ -557,6 +558,7 @@ async function main() {
   try { buildDrinkSpots({ scene, ground, col }); } catch (e) { console.warn('drinkspots', e); }   // m24 Jones / Vitaminwater machines + coolers (caps currency)
   try { const CA = buildCasino({ scene, ground, T, col, INT, MS }); window.__CASINO = CA; (window.__TICKS ||= []).push(dt => CA.update(dt)); } catch (e) { console.warn('casino', e); }   // M12c Emerald Casino (real name, closed)
   try { window.__LST = buildListings({ INT, PH, player }); } catch (e) { console.warn('listings', e); }   // M9e: listing-based interiors (1202 Victoria, The Clothes Cafe, Penthouse commons)
+  try { window.__SEW = buildSewers({ INT, MS, life: LIFE, scene, ground, col, T }); } catch (e) { console.warn('sewers', e); }   // m24 item 5: Nutana storm sewer + gators
   try { const RAIL = buildRail({ scene, S, ground, T, col, DAY, player, MS, life: LIFE }); window.__RAIL = RAIL; if (RAIL) (window.__TICKS ||= []).push(dt => RAIL.update(dt)); } catch (e) { console.warn('rail', e); }
   if (EASTD) buildPitches({ scene, ground, T, col }).then(r => { window.__PITCHES = r; }).catch(e => console.warn('pitches', e));   // M10e east lawns (OSM sports grounds, east bank)
   if (EASTD) try { window.__FARMS = buildFarms({ scene, ground, T, col, treeCards, E: EASTD }); } catch (e) { console.warn('farms', e); }   // M8b north farmland

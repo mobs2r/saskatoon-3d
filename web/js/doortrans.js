@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { bus } from './mix.js';
 
 const DUR = 2.6, SWAP = 2.25;
-export const DOOR_TYPES = ['glass', 'wood', 'steel', 'theatre', 'club', 'french'];
+export const DOOR_TYPES = ['glass', 'wood', 'steel', 'theatre', 'club', 'french', 'manhole', 'manhole_up'];   // m24: manhole = cover slides off, camera drops down the shaft; manhole_up = climb out
 export function buildDoorTrans() {
   const scene = new THREE.Scene(); scene.background = new THREE.Color(0x000000); scene.fog = new THREE.Fog(0x000000, 4.6, 13);   // M10b: only the room glimpse uses fog (aurora/stars are ShaderMaterials, door parts set fog:false below)
   const cam = new THREE.PerspectiveCamera(52, 16 / 9, 0.05, 400);
@@ -28,6 +28,17 @@ export function buildDoorTrans() {
   const doorRig = new THREE.Group(); scene.add(doorRig); let hinge = null, glow = null;
   function buildDoor(type) {
     while (doorRig.children.length) doorRig.remove(doorRig.children[0]);
+    if (type === 'manhole' || type === 'manhole_up') {   // m24 item 5: sewer access (same unskippable 2.6 s timing as every door)
+      const R = 0.34, bm = (c, o = {}) => new THREE.MeshBasicMaterial({ color: c, fog: false, ...o });
+      const road = new THREE.Mesh(new THREE.RingGeometry(R + 0.07, 3.2, 32).rotateX(-Math.PI / 2), bm(0x3c3c3e)); doorRig.add(road);
+      const rim = new THREE.Mesh(new THREE.RingGeometry(R, R + 0.07, 32).rotateX(-Math.PI / 2), bm(0x242322)); rim.position.y = 0.004; doorRig.add(rim);
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(R + 0.01, R + 0.01, 5, 18, 1, true), bm(0x2e2a24, { side: THREE.BackSide })); shaft.position.y = -2.5; doorRig.add(shaft);
+      for (let k = 0; k < 14; k++) { const r = B(0.28, 0.03, 0.03, 0x6a5a40); r.position.set(0, -0.3 - k * 0.33, -R + 0.05); doorRig.add(r); }
+      const wet = new THREE.Mesh(new THREE.CircleGeometry(R, 18).rotateX(-Math.PI / 2), bm(0x18241c)); wet.position.y = -4.9; doorRig.add(wet);
+      hinge = new THREE.Group(); hinge.position.set(-R, 0.03, 0); doorRig.add(hinge); const leaf = new THREE.Group(); leaf.position.set(R, 0, 0); hinge.add(leaf);
+      leaf.add(new THREE.Mesh(new THREE.CylinderGeometry(R + 0.03, R + 0.03, 0.05, 22), bm(0x4a4640)));
+      for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) if (i * i + j * j < 6) { const n = B(0.07, 0.012, 0.07, 0x34312c); n.position.set(i * 0.11, 0.03, j * 0.11); leaf.add(n); }
+      glow = null; return { W: R * 2, H: 0.1 }; }
     const W = type === 'glass' ? 1.0 : 0.92, H = type === 'glass' ? 2.15 : 2.05, frameC = { glass: 0x3a3226, wood: 0xe8e2d0, steel: 0x5a5e60, theatre: 0x6a1a1a, club: 0x1a1a1e, french: 0xece6d6 }[type] || 0x666666;
     // frame + wall chunk
     const wallC = { glass: 0x5a5448, wood: 0x46505a, steel: 0x50463c, theatre: 0x7a6646, club: 0x222228, french: 0x8a7e66 }[type] || 0x777777;
@@ -97,9 +108,13 @@ export function buildDoorTrans() {
     update(dt, aspect) {
       if (!st.active) return; st.t += Math.min(dt, 0.05); const t = st.t; cam.aspect = aspect || cam.aspect; cam.updateProjectionMatrix();
       scene.userData.stars.uniforms.t.value = t; for (const m of aur) m.uniforms.t.value = t + 10;
-      const open = ease((t - 0.45) / 1.55) * 1.75; if (hinge) hinge.rotation.y = -open * (t < 0.42 && t > 0.33 ? 0.02 : 1);   // latch jolt then the slow swing
+      const MH = st.type === 'manhole' || st.type === 'manhole_up';
+      const open = MH ? ease((t - 0.45) / 1.2) * 2.0 : ease((t - 0.45) / 1.55) * 1.75; if (hinge) hinge.rotation.y = -open * (t < 0.42 && t > 0.33 ? 0.02 : 1);   // latch jolt then the slow swing
       if (glow) glow.material.opacity = Math.min(0.35, open * 0.25) * (1 - ease((t - 1.3) / 0.5));   // M10b: soft spill only while the leaf swings; gone before the camera reaches the doorway
-      const push = ease((t - 0.85) / 1.5); cam.position.set(Math.sin(t * 0.7) * 0.06, 1.55 + Math.sin(t * 1.3) * 0.02, 4.4 - 1.1 * ease(t / 0.8) - 4.6 * push); cam.lookAt(0, 1.25 + 0.6 * ease((t - 1.6) / 1.0), -6);
+      if (MH) { const push = ease((t - 1.2) / 1.1), w = Math.sin(t * 0.9) * 0.02;
+        if (st.type === 'manhole') { cam.position.set(w, 1.8 - 6.2 * push, 0.95 * (1 - ease(t / 1.4)) + 0.06); cam.lookAt(0, -6, -0.25); }
+        else { cam.position.set(w, -4.4 + 4.9 * push, 0.06); cam.lookAt(0, 3, -0.3); } }
+      else { const push = ease((t - 0.85) / 1.5); cam.position.set(Math.sin(t * 0.7) * 0.06, 1.55 + Math.sin(t * 1.3) * 0.02, 4.4 - 1.1 * ease(t / 0.8) - 4.6 * push); cam.lookAt(0, 1.25 + 0.6 * ease((t - 1.6) / 1.0), -6); }
       if (!st.swapped && t >= SWAP) { st.swapped = true; try { st.swap?.(); } catch (e) { console.warn('door swap', e); } }
       if (t >= DUR) { st.active = false; label.style.opacity = 0; try { st.done?.(); } catch (e) {} }
     },

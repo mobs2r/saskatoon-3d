@@ -87,13 +87,16 @@ export function makeRigged(kind, o = {}) {
   const g = new THREE.Group(), model = SkeletonUtils.clone(PRISTINE); model.rotation.y = Math.PI / 2; g.add(model);
   let sm = null; const bones = {}; model.traverse(b => { if (b.isSkinnedMesh) sm = b; if (b.isBone) bones[b.name] = b; });
   sm.geometry = variant(kind, o); sm.frustumCulled = false;
-  const sc = kind === 'zombie' ? 0.94 + Math.random() * 0.1 : (o.child ? 0.8 : 0.93 + Math.random() * 0.12); model.scale.setScalar(sc);
+  const sc = kind === 'zombie' ? 0.94 + Math.random() * 0.1 : (o.child ? 0.8 : 0.93 + Math.random() * 0.12); model.scale.setScalar(sc); if (o.stocky) { model.scale.x *= 1.12; model.scale.z *= 1.12; }
   const head = bones.Head, eyeLocal = [-1, 1].map(s => boneLocal(head, model, [s * 0.034, 1.675, 0.112]));
   const add = (bone, geo, m, p) => { const mesh = new THREE.Mesh(geo, m); mesh.position.copy(boneLocal(bone, model, p)); const bm = new THREE.Matrix4().multiplyMatrices(new THREE.Matrix4().copy(model.matrixWorld).invert(), bone.matrixWorld); mesh.quaternion.setFromRotationMatrix(bm).invert(); bone.add(mesh); mesh.frustumCulled = false; return mesh; };
   if (kind !== 'zombie') {
     if (o.hat !== false && (o.hatc != null || Math.random() < 0.55)) { const t = add(head, new THREE.SphereGeometry(0.115, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.55), mat(o.hatc ?? R(PALETTE.toque)), [0, 1.735, 0.0]); if (Math.random() < 0.5) add(head, new THREE.SphereGeometry(0.035, 5, 4), mat(0xe8e4dc), [0, 1.86, 0]); }
     if (o.backpack ?? Math.random() < 0.3) add(bones.spine_03, new THREE.BoxGeometry(0.3, 0.38, 0.16), mat(R([0x3a4a2a, 0x2a2a3a, 0x6a2a1a, 0x4a3a2a])), [0, 1.33, -0.2]);
     if (o.vest) add(bones.spine_03, new THREE.BoxGeometry(0.4, 0.34, 0.3), mat(0xf07818), [0, 1.32, 0.0]);
+    if (o.fitted) { add(head, new THREE.SphereGeometry(0.118, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.5), mat(o.fitted), [0, 1.73, 0.0]); add(head, new THREE.BoxGeometry(0.2, 0.014, 0.12), mat(o.fitted), [0, 1.735, 0.15]); }   // m24: fitted cap, flat brim
+    if (o.tee) add(bones.spine_03, new THREE.BoxGeometry(0.15, 0.3, 0.02), mat(o.tee), [0, 1.3, 0.125]);   // m24: tee showing between open jacket fronts
+    if (o.chain) { add(bones.neck_01, new THREE.TorusGeometry(0.095, 0.011, 4, 14).rotateX(Math.PI / 2.6), mat(0xd8b040), [0, 1.43, 0.04]); add(bones.spine_03, new THREE.BoxGeometry(0.05, 0.06, 0.015), mat(0xe8c050), [0, 1.355, 0.14]); }   // m24: gold chain + pendant
   } else if (Math.random() < 0.2) add(head, new THREE.SphereGeometry(0.115, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.55), mat(R([0x3a3a34, 0x4a2a22, 0x2a3040])), [0, 1.735, 0]);
   let gun = null; if (o.gun) { gun = add(bones.hand_r, new THREE.BoxGeometry(0.78, 0.075, 0.055), mat(0x1a1612), [-0.98, 1.43, 0.0]);
     add(bones.hand_r, new THREE.BoxGeometry(0.05, 0.12, 0.04), mat(0x241c14), [-0.76, 1.37, 0.0]); add(bones.hand_r, new THREE.BoxGeometry(0.05, 0.14, 0.035), mat(0x2a2a2a), [-0.92, 1.36, 0.0]); }
