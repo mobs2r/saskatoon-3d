@@ -39,6 +39,15 @@ export const DRINK_SPOTS = [
   ['vending', 2297.3, -117.2, Math.PI, 'vw', 'Vitaminwater machine (0.63 Greystone)'],
   ['cooler', 2265.0, -116.9, Math.PI, 'jones', 'Jones Soda cooler (0.63 Greystone)'],
 ];
+// m24 item 4: Vitaminwater "formula 50" posters (the 2009 grape flavour tied to 50 Cent), drawn type + bottle only, no photo likeness
+function posterTex() {
+  return ctex(256, 384, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#5a1e78'); gr.addColorStop(1, '#2a0a3a'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#f4f0f8'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = FONT(30, 'normal'); g.fillText('vitaminwater', w / 2, 36);
+    g.fillStyle = '#e8e0f0'; g.fillRect(98, 92, 60, 18); g.fillStyle = '#7a2aa0'; g.fillRect(90, 110, 76, 170); g.fillStyle = '#f4f4f4'; g.fillRect(94, 150, 68, 80);   // bottle: cap, grape body, label
+    g.fillStyle = '#5a1e78'; g.font = FONT(16); g.fillText('formula', w / 2, 178); g.font = FONT(36); g.fillText('50', w / 2, 208);
+    g.fillStyle = '#f4f0f8'; g.font = FONT(34); g.fillText('formula 50', w / 2, 316); g.font = FONT(18, 'normal'); g.fillText('grape · with 50 cent', w / 2, 350); }, false);
+}
+const POSTERS = [[246.0, 224.32, 0], [2266.3, -117.2, Math.PI]];   // [x, y, heading]: 835 Broadway 0.63 window; Greystone 0.63 west pilaster
 export function buildDrinkSpots({ scene, ground, col }) {
   const K = new Kit({ col, ground, name: 'drinkspots' });
   const M = { jones: [mat(0x1a1a1c), new THREE.MeshBasicMaterial({ map: front('jones'), fog: true })], vw: [mat(0xe8e8e4), new THREE.MeshBasicMaterial({ map: front('vw'), fog: true })] };
@@ -56,5 +65,6 @@ export function buildDrinkSpots({ scene, ground, col }) {
     }
     Q.push({ kind: kind === 'vending' && brand === 'vw' ? 'vending_vw' : kind, x: x + fx * 0.9, y: y + fy * 0.9, z, name });   // search from in front of it
   }
+  { const pm = new THREE.MeshBasicMaterial({ map: posterTex(), fog: true }); for (const [x, y, a] of POSTERS) { const z = ground.at(x, y); K.plane(x, y, z + 1.75, 0.8, 1.2, pm, a); } }
   return K.build(scene);
 }

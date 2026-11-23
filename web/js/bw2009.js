@@ -70,4 +70,4 @@ export const ERA2009 = {
 };
 
 // m24: cars nose-in on the 0.63 lot at 835 Broadway (bw01 shows it busy); same convention as greystone.js GREY_CARS (store to the north)
-export const LOT063_CARS = [[245.6, 'white', 'civic'], [248.6, 'silver', 'caravan'], [253.4, 'maroon', 'sunfire'], [259.2, 'navy', 'civic']].map(([x, c, m]) => ({ m, x, y: 220.2, a: -90, c }));
+export const LOT063_CARS = [[245.6, 'white', 'civic'], [248.6, 'silver', 'caravan'], [253.4, 'maroon', 'sunfire'], [259.2, 'navy', 'civic']].map(([x, c, m]) => ({ m, x, y: 220.2, a: -90, c })).concat([{ m: 'silverado', x: 250.5, y: 212.0, a: 180, c: 'black' }]);   // m24 item 4: 50 Cent's black truck in the 0.63 lot

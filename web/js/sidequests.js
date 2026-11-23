@@ -100,6 +100,20 @@ export async function installSideQuests({ MS, life }) {
       debrief: [['doug', "Still cold. You just saved — I don't know. A lot of people. Take what you need off the shelf. No prescription."]],
       objectives: [cpRun('Recover the three insulin coolers', c, 'Insulin coolers'), reach('Back to the pharmacy', g[1], g[2], 3.5)],
       onComplete(M) { M.give('First Aid Kit'); M.give('First Aid Kit'); M.give('Painkillers'); M.give('Stim Shot'); } }); }
+  // 9) m24 item 4 (user t410u): 50 Cent cameo. Stranded in the 0.63 lot at 835 Broadway (Main St corner); wants five bottles of
+  //    Vitaminwater Formula 50 (the grape flavour named for him, 2009). Non-explicit, no lyrics, no voice clips (the game's synth babble only).
+  { const g = ['fifty', 243.6, 211.2, 0], F = 'Vitaminwater: Formula 50', need = 5, have = () => M0.S.inv?.[F] || 0; let M0 = MS;
+    V('fifty', '50 Cent', 105, 'sawtooth', 620);
+    ITEMS["Fifty's Chain"] ||= { w: 1, h: 1, kg: 0.3, $: 150, cat: 'misc', unique: true, desc: "A heavy gold chain. 'Consider it a thank-you. Stay hydrated.' — 50" };
+    defs.push({ ...base, id: 'sq_fifty', giver: '50 Cent', title: '50 Cent — Formula 50', ...at(g), timeLimit: 1500, look: { coat: 0x141416, hatc: 0x0e0e10, hairc: 0x141414, skin: 0x6a4630 },
+      briefing: [['fifty', "Hey. Yeah, it's me. Tour wrapped in Saskatoon the week everything went sideways, and my driver took the truck keys and the cooler and ran."],
+        ['fifty', "Here's the thing. I don't drink anything but Formula 50. Grape. My flavour. I'm down to zero."],
+        ['fifty', "Those things keep circling the lot. Clear them off, then bring me five bottles. The 0.63 on 8th has a Vitaminwater machine, and fridges still have some."]],
+      debrief: [['fifty', "That's what I'm talking about. Cold, too. Here, caps for your trouble, and something for the neck."], ['fifty', "Stay hydrated, stay alive. I'll be right here."]],
+      objectives: [clear('Clear the 0.63 lot', ring(252, 203, 5, 7), { aggro: 18, speed: 0.9 }),
+        { title: `Bring 50 Cent ${need} Formula 50`, setup(M) { M0 = M; M.checkpoint(g[1], g[2], 3.5); }, hud: () => `Formula 50 ${Math.min(have(), need)}/${need}${have() >= need ? ' · back to 50' : ''}`,
+          update(M) { if (have() >= need && near(M, g[1], g[2], 3.5)) { M.S.inv[F] -= need; return true; } } }],
+      onComplete(M) { M.S.inv["Fifty's Chain"] = (M.S.inv["Fifty's Chain"] || 0) + 1; M.pop("Fifty's Chain → bag (Tab)"); cash(M, 250, '50 Cent'); } }); }   // chain goes straight to the bag (M.give would put a non-weapon in an empty hand slot)
   for (const d of defs) MS.addDef(d);
   console.log('sidequests:', defs.length); return defs;
 }
