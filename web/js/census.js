@@ -25,7 +25,7 @@ function shambleMat() {
     '#include <begin_vertex>\n float ph = float(gl_InstanceID) * 1.37; float k = clamp(position.y / 1.7, 0.0, 1.0); transformed.x += sin(uT * 1.6 + ph) * 0.07 * k; transformed.z += cos(uT * 0.9 + ph) * 0.04 * k; transformed.y += abs(sin(uT * 1.6 + ph)) * 0.03;'); };
   return m;
 }
-export async function installCensus({ scene, life, ground }) {
+export async function installCensus({ scene, life, ground, renderer, camera }) {
   const D = await (await fetch('data/census.json')).json(), C = D.cell, cells = new Map();
   for (const [ix, iy, n, sp] of D.cells) cells.set(ix + ',' + iy, { ix, iy, n0: n, n, sp, taken: new Set(), dead: 0 });
   // characters come out of the zombie budget (largest cells first, never below 0)
@@ -37,6 +37,7 @@ export async function installCensus({ scene, life, ground }) {
   for (const im of [A, B]) { im.frustumCulled = false; im.count = 0; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); grp.add(im); }
   const col = new THREE.Color(); for (let i = 0; i < CAP_A; i++) A.setColorAt(i, col.setHSL(0.15 + hash(i, 1, 2) * 0.1, 0.15, 0.35 + hash(i, 3, 4) * 0.4));
   for (let i = 0; i < CAP_B; i++) B.setColorAt(i, col.setHSL(0.1 + hash(i, 5, 6) * 0.2, 0.12, 0.55 + hash(i, 7, 8) * 0.45));
+  if (renderer?.compileAsync && camera) renderer.compileAsync(grp, camera, scene).catch(() => {});   // prewarm both crowd shaders (no first-sight stall)
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), pv = new THREE.Vector3(), sv = new THREE.Vector3();
   let last = null, acc = 0, T = 0; const ST = { shownA: 0, shownB: 0, inR: 0, promoted: 0, kills: 0 };
   // agent i of cell c: a road spot + a jitter that grows with how packed the cell is, drifting slowly

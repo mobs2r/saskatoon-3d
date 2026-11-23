@@ -5,7 +5,7 @@
 //   next to a car you've driven, or sitting in it, with a Jerry Can -> pour it in (+45%)
 //   next to an untouched parked car -> siphon it (1.2 s) into a Jerry Can (takes up to 45% of what's in it)
 // Running dry cuts the engine (you coast). Jerry cans also turn up in trunks, crates, dumpsters and garages.
-export const PUMPS = [{ name: "VLAD'S GAS BAR", x: 259.4, y: -76.2, r: 8 }];
+export const PUMPS = [{ name: "VLAD'S GAS BAR", x: 259.4, y: -76.2, r: 8 }, { name: 'ESKO', x: 897, y: -35.2, r: 7 }];   // ESKO = 2009 Esso, 8th St E (esso.js)
 export const CAN = 'Jerry Can', POUR = 0.45, SIPHON_T = 1.2;
 export function seedFuel(x, y) { const s = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return 0.3 + 0.6 * (s - Math.floor(s)); }
 

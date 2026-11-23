@@ -133,8 +133,8 @@ export function buildSewers({ INT, MS, life, scene, ground, col, T }) {
     const lj = seg(0.84, 0.36, 0.18, 0.07, 0.05, gM); jaw.add(lj); const tongue = seg(0.6, 0.26, 0.12, 0.02, 0.02, mouthM); tongue.position.set(0, 0.035, 0.1); jaw.add(tongue);
     for (let k = 0; k < 7; k++) for (const sx of [-1, 1]) { const tz = 0.22 + k * 0.09, tw = 0.17 - k * 0.012; const tu = new THREE.Mesh(new THREE.ConeGeometry(0.014, 0.05, 4), toothM); tu.position.set(sx * tw, -0.07, 0.34 + tz * 0.75); tu.rotation.x = Math.PI; head.add(tu);
       const tl = new THREE.Mesh(new THREE.ConeGeometry(0.012, 0.045, 4), toothM); tl.position.set(sx * (tw - 0.01), 0.05, tz); jaw.add(tl); }
-    for (const sx of [-1, 1]) { const bump = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 5), gM); bump.scale.set(1, 0.7, 1.2); bump.position.set(sx * 0.12, 0.13, 0.12); head.add(bump);
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 5), eyeM); eye.position.set(sx * 0.13, 0.16, 0.15); head.add(eye); const pu = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.04, 0.02), pupM); pu.position.set(sx * 0.155, 0.165, 0.17); head.add(pu); }
+    for (const sx of [-1, 1]) { const bump = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 5), gM); bump.scale.set(1, 0.7, 1.2); bump.position.set(sx * 0.12, 0.13, 0.12); head.add(bump);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.023, 8, 5), eyeM); eye.position.set(sx * 0.128, 0.152, 0.14); head.add(eye); const pu = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.026, 0.013), pupM); pu.position.set(sx * 0.146, 0.155, 0.152); head.add(pu); }
     const legs = []; for (const [sx, z] of [[-1, 0.55], [1, 0.55], [-1, -0.45], [1, -0.45]]) { const hip = new THREE.Group(); hip.position.set(sx * 0.3, -0.04, z); body.add(hip);
       const up = seg(0.3, 0.12, 0.1, 0.12, 0.1, gM); up.rotation.y = sx * Math.PI / 2; hip.add(up); const knee = new THREE.Group(); knee.position.set(sx * 0.28, 0, 0); hip.add(knee);
       const lo = seg(0.24, 0.09, 0.07, 0.09, 0.07, gM); lo.rotation.x = Math.PI / 2; knee.add(lo); const foot = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.03, 0.16), gM); foot.position.set(sx * 0.03, -0.22, 0.04); knee.add(foot);
@@ -158,7 +158,7 @@ export function buildSewers({ INT, MS, life, scene, ground, col, T }) {
   const inWater = (u, v) => (u < 139.1 && Math.abs(v) < WC) || (u > 141.3 && u < 143.7 && v > WC);
   const P = () => window.__G?.player;
   // inside the sewer the distance fades to near-black (RE/SH) instead of the street's pale overcast haze
-  window.__FOGOVR = (U) => { if (def && INT.inside === def) { U.uFogCol.value.setRGB(0.018, 0.022, 0.016); U.uFog.value.set(10, 62); } };
+  window.__FOGOVR = (U) => { if (def && INT.inside === def) { U.uFogCol.value.setRGB(0.026, 0.031, 0.024); U.uFog.value.set(12, 74); U.uSky.value.setRGB(0.74, 0.73, 0.69); U.uGround.value.setRGB(0.42, 0.40, 0.36); U.uSunCol.value.setRGB(0.62, 0.60, 0.56); } };   // m24 polish 5: underground ambient pinned (same at night as by day, a touch above day hemi) + fog lifted/pushed out so far tunnel reads; still near-black haze
   (window.__TICKS ||= []).push((dt) => {
     if (!def || INT.inside !== def || !dt) return; waterT.offset.x += dt * 0.012; ripT.offset.x -= dt * 0.035; ripT.offset.y = Math.sin(performance.now() / 2400) * 0.05; dt = Math.min(dt, 0.05); const pl = P(); if (!pl) return; const t = performance.now() / 1000;
     for (const g of gators) { const u = g.userData, lu = u.x - def.O.x, lv = u.y - def.O.y;

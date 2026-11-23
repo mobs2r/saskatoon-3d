@@ -76,6 +76,7 @@ import { buildExpo } from './expo.js';
 import { buildListings } from './listings.js';
 import { buildSewers } from './sewers.js';
 import { installFuel } from './fuel.js';
+import { buildEsko } from './esso.js';
 import { installCensus } from './census.js';
 import { prepRiverLanding, buildRiverLanding } from './riverlanding.js';
 import { prepRail, buildRail } from './rail.js';
@@ -561,7 +562,9 @@ async function main() {
   try { const CA = buildCasino({ scene, ground, T, col, INT, MS }); window.__CASINO = CA; (window.__TICKS ||= []).push(dt => CA.update(dt)); } catch (e) { console.warn('casino', e); }   // M12c Emerald Casino (real name, closed)
   try { window.__LST = buildListings({ INT, PH, player }); } catch (e) { console.warn('listings', e); }   // M9e: listing-based interiors (1202 Victoria, The Clothes Cafe, Penthouse commons)
   try { window.__SEW = buildSewers({ INT, MS, life: LIFE, scene, ground, col, T }); } catch (e) { console.warn('sewers', e); }   // m24 item 5: Nutana storm sewer + gators
-  if (LIFE) installCensus({ scene, life: LIFE, ground }).catch(e => console.warn('census', e));   // m24 item 7: 219,900 zombies + characters
+  // m24 polish 1: prewarm shader programs for things first drawn later (sewer cell, manhole door scene, census crowd) so the first visit doesn't stall on a compile
+  setTimeout(() => { try { const sg = window.__SEW?.def?.g; if (sg && renderer.compileAsync) { const v = sg.visible; sg.visible = true; renderer.compileAsync(sg, camera, scene).catch(() => {}); sg.visible = v; } window.__DOORT?.prewarm?.(renderer); } catch (e) { console.warn('prewarm', e); } }, 0);
+  if (LIFE) installCensus({ scene, life: LIFE, ground, renderer, camera }).catch(e => console.warn('census', e));   // m24 item 7: 219,900 zombies + characters
   try { const RAIL = buildRail({ scene, S, ground, T, col, DAY, player, MS, life: LIFE }); window.__RAIL = RAIL; if (RAIL) (window.__TICKS ||= []).push(dt => RAIL.update(dt)); } catch (e) { console.warn('rail', e); }
   if (EASTD) buildPitches({ scene, ground, T, col }).then(r => { window.__PITCHES = r; }).catch(e => console.warn('pitches', e));   // M10e east lawns (OSM sports grounds, east bank)
   if (EASTD) try { window.__FARMS = buildFarms({ scene, ground, T, col, treeCards, E: EASTD }); } catch (e) { console.warn('farms', e); }   // M8b north farmland
@@ -576,6 +579,7 @@ async function main() {
   let EGG = null; try { EGG = new Easter({ scene, ground, player, missions: MS }); window.__EGG = EGG; } catch (e) { console.warn('easter', e); }
   let VEH = null; try { VEH = new VehicleManager({ scene, ground, col, player, input, cars: CARS }); window.__VEH = VEH; } catch (e) { console.warn('vehicle', e); }
   try { garagePersist(VEH); } catch (e) { console.warn('garage persist', e); }
+  try { buildEsko({ scene, col, ground }); } catch (e) { console.warn('esko', e); }   // m24 polish 6: 2009 Esso pumps (parody ESKO)
   try { installFuel(); } catch (e) { console.warn('fuel', e); }   // m24 item 6: gas, pumps, jerry cans, siphoning
   // warm orange high-pressure sodium street lights at night (some dead, a few flickering — it's the end of the world)
   try { const lamps = PROPS.userData.lamps || [], lens = PROPS.userData.lens, SOD = new THREE.Color(2.0, 1.05, 0.34); let hsh = 1;

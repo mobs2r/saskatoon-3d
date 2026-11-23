@@ -15,16 +15,27 @@ export function buildDoorTrans() {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('sz', new THREE.BufferAttribute(sz, 1)); g.setAttribute('ph', new THREE.BufferAttribute(ph, 1));
     const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { t: { value: 0 } }, vertexShader: 'attribute float sz; attribute float ph; uniform float t; varying float a; void main(){ a = 0.55 + 0.45 * sin(t * 2.3 + ph); gl_PointSize = sz * (0.8 + 0.4 * a); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: 'varying float a; void main(){ vec2 d = gl_PointCoord - 0.5; float r = length(d); if (r > 0.5) discard; gl_FragColor = vec4(vec3(0.85, 0.9, 1.0), a * (1.0 - r * 2.0)); }' });
-    const pts = new THREE.Points(g, m); pts.frustumCulled = false; scene.add(pts); scene.userData.stars = m; }
+    const pts = new THREE.Points(g, m); pts.frustumCulled = false; scene.add(pts); scene.userData.stars = m; scene.userData.pts = pts; }
   // ---- aurora: vertical-gradient ribbons, folding in time (green core, purple fringe up top) ----
   const aur = []; { const vs = 'uniform float t; uniform float sd; varying vec2 vUv; void main(){ vUv = uv; vec3 p = position; p.z += sin(p.x * 0.045 + t * 0.6 + sd) * 9.0 + sin(p.x * 0.11 - t * 0.9 + sd * 2.0) * 3.0; p.y += sin(p.x * 0.07 + t * 0.4 + sd) * 2.5; gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }';
     const fs = 'uniform float t; uniform float sd; varying vec2 vUv; void main(){ float v = vUv.y; float curtain = 0.55 + 0.45 * sin(vUv.x * 60.0 + t * 1.7 + sd * 3.0) * sin(vUv.x * 23.0 - t * 0.8); vec3 g = vec3(0.15, 1.0, 0.45), pu = vec3(0.65, 0.2, 0.95); vec3 c = mix(g, pu, smoothstep(0.35, 0.95, v)); float a = smoothstep(0.0, 0.12, v) * (1.0 - smoothstep(0.55, 1.0, v)) * curtain * (0.6 + 0.4 * sin(t * 0.5 + sd)); a *= smoothstep(0.0, 0.15, vUv.x) * (1.0 - smoothstep(0.85, 1.0, vUv.x)); gl_FragColor = vec4(c, a * 0.75); }';
     for (let i = 0; i < 4; i++) { const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { t: { value: 0 }, sd: { value: i * 1.7 } }, vertexShader: vs, fragmentShader: fs });
-      const r = new THREE.Mesh(new THREE.PlaneGeometry(260, 34 + i * 6, 160, 1), m); r.position.set(-10 + i * 12, 22 + i * 7, -95 - i * 14); r.rotation.y = (i - 1.5) * 0.18; r.frustumCulled = false; scene.add(r); aur.push(m); } }
+      const r = new THREE.Mesh(new THREE.PlaneGeometry(260, 34 + i * 6, 160, 1), m); r.position.set(-10 + i * 12, 22 + i * 7, -95 - i * 14); r.rotation.y = (i - 1.5) * 0.18; r.frustumCulled = false; scene.add(r); aur.push(m); (scene.userData.aurM ||= []).push(r); } }
   // faint snowy ground glow under the door so it doesn't float in pure void
   { const m = new THREE.Mesh(new THREE.CircleGeometry(5, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x1a2a2e, transparent: true, opacity: 0.55, fog: false })); m.position.y = -0.01; scene.add(m); }
   // ---- door models ----
   const B = (w, h, d, c, o = {}) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color: c, transparent: !!o.op, opacity: o.op ?? 1, fog: false })); return m; };
+  // m24 polish 2: daytime street backdrop for the manhole transitions (overcast sky, brick fronts, bare elms, a pole): shown instead of
+  // the night sky + aurora when it's actually day outside
+  const dayBack = (() => { const c = document.createElement('canvas'); c.width = 2048; c.height = 512; const g = c.getContext('2d');
+    const sk = g.createLinearGradient(0, 0, 0, 512); sk.addColorStop(0, '#9aa6b8'); sk.addColorStop(0.62, '#c4cad2'); sk.addColorStop(1, '#b0b4b8'); g.fillStyle = sk; g.fillRect(0, 0, 2048, 512);
+    let q = 77; const r = () => (q = (q * 16807) % 2147483647) / 2147483647;
+    for (let x = 0; x < 2048;) { const w = 120 + r() * 220, h = 120 + r() * 170, col = ['#7a4a3a', '#8a5a44', '#9a8a72', '#6a5a4c', '#b8ab92'][Math.floor(r() * 5)]; g.fillStyle = col; g.fillRect(x, 400 - h, w, h + 112);
+      g.fillStyle = 'rgba(30,34,40,.75)'; for (let wy = 400 - h + 18; wy < 360; wy += 42) for (let wx = x + 12; wx < x + w - 24; wx += 34) g.fillRect(wx, wy, 18, 24); g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(x + w - 6, 400 - h, 6, h + 112); x += w + r() * 60; }
+    g.strokeStyle = '#3a3430'; for (let k = 0; k < 9; k++) { const tx = r() * 2048, ty = 400; g.lineWidth = 7; g.beginPath(); g.moveTo(tx, ty + 40); g.lineTo(tx, ty - 120); g.stroke(); g.lineWidth = 2; for (let b = 0; b < 18; b++) { const a = -Math.PI / 2 + (r() - 0.5) * 1.8, l = 40 + r() * 90, by = ty - 60 - r() * 60; g.beginPath(); g.moveTo(tx, by); g.lineTo(tx + Math.cos(a) * l, by + Math.sin(a) * l); g.stroke(); } }
+    g.fillStyle = '#4a4440'; g.fillRect(1500, 120, 9, 300); g.fillRect(1460, 140, 90, 6); g.strokeStyle = '#2a2826'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, 150); g.quadraticCurveTo(750, 190, 1504, 143); g.quadraticCurveTo(1800, 170, 2048, 150); g.stroke();
+    g.fillStyle = '#5a5a5c'; g.fillRect(0, 440, 2048, 72);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const m = new THREE.Mesh(new THREE.CylinderGeometry(16, 16, 16, 48, 1, true), new THREE.MeshBasicMaterial({ map: t, side: THREE.BackSide, fog: false })); m.position.y = 5.6; m.visible = false; scene.add(m); return m; })();
   const doorRig = new THREE.Group(); scene.add(doorRig); let hinge = null, glow = null;
   function buildDoor(type) {
     while (doorRig.children.length) doorRig.remove(doorRig.children[0]);
@@ -37,7 +48,6 @@ export function buildDoorTrans() {
         for (let a = 0; a < 6.283; a += 0.5236) { g.beginPath(); g.moveTo(128 + Math.cos(a) * 30, 128 + Math.sin(a) * 30); g.lineTo(128 + Math.cos(a) * 124, 128 + Math.sin(a) * 124); g.stroke(); }
         g.fillStyle = '#5e5850'; g.fillRect(58, 108, 140, 40); g.fillStyle = '#2a2824'; g.font = 'bold 22px Questrial, sans-serif'; g.textAlign = 'center'; g.fillText('STORM', 128, 136); noise(g, w, h, 1500, 0.2); });
       const shaftT = cv(256, 512, (g, w, h) => { g.fillStyle = '#8e897c'; g.fillRect(0, 0, w, h); noise(g, w, h, 6000, 0.22);
-        for (let y = 0; y < h; y += 96) { g.fillStyle = 'rgba(20,18,14,.75)'; g.fillRect(0, y, w, 5); g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(0, y + 5, w, 2); }   // precast ring joints
         for (let i = 0; i < 26; i++) { const x = Math.random() * w, l = 60 + Math.random() * 300, gr = g.createLinearGradient(0, 0, 0, l); gr.addColorStop(0, 'rgba(30,40,24,.55)'); gr.addColorStop(1, 'rgba(30,40,24,0)'); g.fillStyle = gr; g.fillRect(x, Math.random() * h * 0.6, 3 + Math.random() * 7, l); }
         for (let i = 0; i < 16; i++) { g.fillStyle = 'rgba(110,60,24,.45)'; g.fillRect(w * 0.42 + Math.random() * w * 0.16, Math.random() * h, 3, 12 + Math.random() * 30); } });   // rust bleed under the rungs
       // street: asphalt disc with the hole, cast-iron frame
@@ -47,6 +57,8 @@ export function buildDoorTrans() {
       const shade = (geo, y0, y1) => { const p = geo.attributes.position, c = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) { const k = Math.max(0.4, 1 - (y0 - p.getY(i)) / (y0 - y1) * 0.6); c.set([k, k, k * 0.95], i * 3); } geo.setAttribute('color', new THREE.BufferAttribute(c, 3)); return geo; };
       const neckG = shade(new THREE.CylinderGeometry(R, RS, 0.45, 24, 2, true).translate(0, -0.225, 0), 0, -0.45); doorRig.add(new THREE.Mesh(neckG, bm({ map: shaftT, side: THREE.BackSide, vertexColors: true })));
       const shG = new THREE.CylinderGeometry(RS, RS, D, 24, 12, true).translate(0, -0.45 - D / 2, 0); shade(shG, 0, -0.45 - D); const sm = bm({ map: shaftT, side: THREE.BackSide, vertexColors: true }); sm.map = shaftT.clone(); sm.map.repeat.set(3, 5); sm.map.needsUpdate = true; doorRig.add(new THREE.Mesh(shG, sm));
+      { const jM = bm({ color: 0x15130f, side: THREE.BackSide }), lM = bm({ color: 0x6e6a60, side: THREE.BackSide }); for (let k = 1; k <= 5; k++) { const y = -0.45 - k * D / 6, sh = Math.max(0.4, 1 - k / 6 * 0.6);   // m24 polish 4: precast ring joints as real geometry bands (texture lines aliased into wavy stripes)
+        const j = new THREE.Mesh(new THREE.CylinderGeometry(RS - 0.006, RS - 0.006, 0.035, 24, 1, true), jM); j.position.y = y; doorRig.add(j); const l = new THREE.Mesh(new THREE.CylinderGeometry(RS - 0.004, RS - 0.004, 0.015, 24, 1, true), lM.clone()); l.material.color.multiplyScalar(sh); l.position.y = y - 0.025; doorRig.add(l); } }
       // U-rungs on the -z wall (bar + two stand-offs), lit a little brighter than the wall
       const rungM = bm({ color: 0x8a7a62, vertexColors: false }), stM = bm({ color: 0x5a4c3a });
       for (let k = 0; k < 17; k++) { const y = -0.25 - k * 0.32, dk = Math.max(0.5, 1 - k / 17 * 0.5), bar = B(0.38, 0.035, 0.035, 0xb09a78); bar.material.color.multiplyScalar(dk); bar.position.set(0, y, -RS + 0.13); doorRig.add(bar);
@@ -126,7 +138,8 @@ export function buildDoorTrans() {
   const ease = (x) => x < 0 ? 0 : x > 1 ? 1 : x * x * (3 - 2 * x);
   const api = {
     scene, cam, st, get active() { return st.active; }, DUR,
-    play(type, name, swap, done) { if (st.active) return false; Object.assign(st, { active: true, t: 0, type: DOOR_TYPES.includes(type) ? type : 'wood', swap, done, swapped: false }); st.plays++; buildDoor(st.type); label.textContent = name || ''; label.style.opacity = name ? 1 : 0;
+    play(type, name, swap, done) { if (st.active) return false; Object.assign(st, { active: true, t: 0, type: DOOR_TYPES.includes(type) ? type : 'wood', swap, done, swapped: false }); st.plays++; buildDoor(st.type);
+      { const day = (st.type === 'manhole' || st.type === 'manhole_up') && (window.__DAY?.n ?? 0) < 0.5; dayBack.visible = day; scene.background.set(day ? 0xb4bcc6 : 0x000000); scene.fog.color.set(day ? 0x9aa0a6 : 0x000000); scene.fog.far = day ? 40 : 13; scene.userData.pts.visible = !day; for (const r of scene.userData.aurM || []) r.visible = !day; }   // m24 polish 2 label.textContent = name || ''; label.style.opacity = name ? 1 : 0;
       latch(0.35); creak(0.45, 1.6); window.__DOORPLAYS = (window.__DOORPLAYS || 0) + 1; return true; },
     // fixed step from the game loop (dt seconds); always runs to the end — there is no skip (t371u)
     update(dt, aspect) {
@@ -142,7 +155,7 @@ export function buildDoorTrans() {
         let y, look; const climb = down ? ease((t - 1.15) / 1.15) : ease(t / 1.95);
         if (down) { const over = ease((t - 0.85) / 0.45); y = 1.65 - 0.95 * over - 4.6 * climb; const pitch = ease((t - 0.95) / 0.45);
           cam.position.set(0, y, 0.85 * (1 - over) + 0.16 * over); look = [0, y - 2.2 * (1 - pitch) - 0.25 * pitch, -RS * pitch - 0.3 * (1 - pitch)]; }
-        else { y = -4.9 + 4.85 * climb; cam.position.set(0, y, 0.16); const up = ease((t - 1.75) / 0.6); look = [0, y + 0.25 + 2.5 * up, -RS * (1 - up) - 0.1 * up]; if (t > 1.75) cam.position.z = 0.16 + 0.5 * up; }
+        else { const a = ease((t - 1.4) / 0.3), up = ease((t - 1.65) / 0.5); y = -4.9 + 4.85 * climb + 1.5 * up; cam.position.set(0, y, 0.16 + 0.6 * up); look = [0, y + 0.25 * (1 - a) + 2.5 * a * (1 - up) + 0.05 * up, -RS * (1 - a) - 0.1 * a * (1 - up) - 6 * up]; }   // m24 polish 2: glance up at the open lid, then head clears the rim and levels onto the street backdrop
         cam.lookAt(look[0], look[1], look[2]);
         const inShaft = down ? t > 1.0 : t < 1.9, ph = climb * 14;
         hands.forEach((h, k) => { h.visible = false; if (!inShaft || true) return; const f = (ph + k * 0.5) % 1, yt = y - 0.2 + (k ? 0.16 : 0), rung = -0.25 - Math.max(0, Math.round((-0.25 - yt) / 0.32)) * 0.32, lift = f < 0.35 ? Math.sin(f / 0.35 * Math.PI) * 0.06 : 0;
@@ -159,6 +172,7 @@ export function buildDoorTrans() {
       for (const d of api.doors) { if (d.when && !d.when()) continue; const dx = d.x - P.p.x, dy = d.y - P.p.y; if (Math.abs(dx) > 3 || Math.abs(dy) > 3) continue; const dd = Math.hypot(dx, dy); if (dd > (d.r || 2.2) || Math.abs((d.z ?? P.z) - P.z) > 1.6) continue;
         const dot = dd < 0.7 ? 1 : (dx * fx + dy * fy) / (dd * fl); if (dot < 0.45) continue; const sc = dot - dd * 0.1; if (sc > bs) { bs = sc; best = d; } }
       api.target = best; prompt.style.display = best ? 'block' : 'none'; if (best) prompt.textContent = best.prompt || `E — Enter ${best.name}`; },
+    prewarm(R) { if (!R?.compileAsync) return; buildDoor('manhole'); R.compileAsync(scene, cam).catch(() => {}); },   // m24 polish 1
     use(d = api.target) { if (!d || st.active) return false; return api.play(d.type, d.title || d.name, () => d.go(), () => d.after?.()); },
     // how much to fade the door scene to black at the end (main render overlays the post fade)
     fade() { return st.active ? Math.max(0, Math.min(1, (st.t - (DUR - 0.45)) / 0.3)) : 0; },
