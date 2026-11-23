@@ -75,6 +75,7 @@ import { prepSouth, buildSouth } from './south.js';
 import { buildExpo } from './expo.js';
 import { buildListings } from './listings.js';
 import { buildSewers } from './sewers.js';
+import { installFuel } from './fuel.js';
 import { prepRiverLanding, buildRiverLanding } from './riverlanding.js';
 import { prepRail, buildRail } from './rail.js';
 import { buildPitches } from './pitches.js';
@@ -573,6 +574,7 @@ async function main() {
   let EGG = null; try { EGG = new Easter({ scene, ground, player, missions: MS }); window.__EGG = EGG; } catch (e) { console.warn('easter', e); }
   let VEH = null; try { VEH = new VehicleManager({ scene, ground, col, player, input, cars: CARS }); window.__VEH = VEH; } catch (e) { console.warn('vehicle', e); }
   try { garagePersist(VEH); } catch (e) { console.warn('garage persist', e); }
+  try { installFuel(); } catch (e) { console.warn('fuel', e); }   // m24 item 6: gas, pumps, jerry cans, siphoning
   // warm orange high-pressure sodium street lights at night (some dead, a few flickering — it's the end of the world)
   try { const lamps = PROPS.userData.lamps || [], lens = PROPS.userData.lens, SOD = new THREE.Color(2.0, 1.05, 0.34); let hsh = 1;
     for (const L of lamps) { hsh = (hsh * 16807) % 2147483647; const r = hsh / 2147483647; if (r < 0.18) continue; const fl = r > 0.93, ph = r * 100;

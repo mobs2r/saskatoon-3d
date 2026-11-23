@@ -29,6 +29,7 @@ export const ITEMS = {
   'Bandages': { w: 1, h: 1, kg: 0.1, $: 8, cat: 'med', heal: 25, desc: '+25 HP.' },
   'Painkillers': { w: 1, h: 1, kg: 0.05, $: 15, cat: 'drug', buff: { dmgRes: 0.35, t: 45 }, desc: 'Take 35% less damage for 45 s.' },
   'Stim Shot': { w: 1, h: 1, kg: 0.05, $: 30, cat: 'drug', buff: { speed: 1.2, dmgRes: 0.2, t: 30 }, desc: '+20% speed and 20% less damage for 30 s. Heart racing.' },
+  'Jerry Can': { w: 2, h: 2, kg: 2.4, $: 6, cat: 'tool', desc: 'Red 10 L jerry can of gas. G next to (or in) a car you drive pours it in: +45% tank. Siphon parked cars or buy one at the pumps.' },
   // --- packs (inventory upgrades) ---
   'Fanny Pack': { w: 2, h: 1, kg: 0.3, $: 25, cat: 'pack', grid: [0, 1], desc: 'Adds a row of waist pouches (+1 row).' },
   'Hiking Pack': { w: 2, h: 2, kg: 1.4, $: 90, cat: 'pack', grid: [8, 5], desc: '40 L hiking pack: 8 x 5 grid, carries more before you feel it (+6 kg).', cap: 6 },

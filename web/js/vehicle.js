@@ -1,6 +1,7 @@
 // Drivable car (GTA-style): E to get in/out at the driver's door, W/S throttle/brake/reverse, A/D steer, Space handbrake,
 // V toggles chase cam <-> first-person from the driver's seat (modelled cab interior: dash with live gauges, wheel, seats, pillars).
 // Police cruisers are never drivable (they are taped off at the Buckwold).
+import { seedFuel } from './fuel.js';
 import * as THREE from 'three';
 import { V } from './world.js';
 import { psxMaterial } from './psx.js';
@@ -35,6 +36,7 @@ export function solidCore(dim) { const [L, W, H] = dim || [4.5, 1.8, 1.45], g = 
 export class Vehicle {
   constructor({ scene, ground, col, player, car, input }) {
     Object.assign(this, { scene, ground, col, player, input }); const { c, g, dim } = car; this.c = c; this.g = g; this.dim = dim; this.hp = 100; this.smokeT = 0;
+    this.fuel = car.inst ? (car.inst.fuel ?? seedFuel(c.x, c.y)) : (car.fuel ?? 0.85);   // m24 fuel (fuel.js)
     if (car.inst) this.parked = car.inst.items;   // swapped in from a parked instance: its static colliders get disabled by parkCollider()
     this.x = c.x; this.y = c.y; this.yaw = c.a * Math.PI / 180; this.v = 0; this.steer = 0; this.driving = false; this.fp = false; this.lookOff = 0; this.lookP = 0;
     this.wb = 3.4; this.L = dim[0]; this.W = dim[1];
@@ -128,7 +130,8 @@ export class Vehicle {
     if (!this.vel || this._lastV !== this.v) this.vel = { x: fx0 * this.v, y: fy0 * this.v };
     this.v = this.vel.x * fx0 + this.vel.y * fy0; let lat = this.vel.x * fy0 - this.vel.y * fx0;
     const sgn = Math.sign(this.v);
-    const pw = this.dead ? 0 : (this.hp < 30 ? 0.6 : 1);
+    const pw = this.dead || this.fuel <= 0 ? 0 : (this.hp < 30 ? 0.6 : 1);
+    if (thr > 0 && !this.dead && this.fuel > 0) { this.fuel = Math.max(0, this.fuel - thr * dt / 600); if (this.fuel === 0) this.player.pop?.('Out of gas! G: jerry can, or siphon a parked car', 3); }   // ~10 min flat out per tank
     const ICE = 1;   // 0 = dry, 1 = packed snow/ice (Saskatoon, late November)
     const TU = this.tune || {}, eng = 1 + (TU.eng || 0) * 0.22, tg = 1 + (TU.tire || 0) * 0.25;
     if (thr > 0) this.v += (this.v < -0.3 ? 14 - ICE * 6 : 6.5 * pw * eng - ICE * 1.2 / tg) * thr * dt;

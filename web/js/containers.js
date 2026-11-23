@@ -8,17 +8,17 @@ import { pickLoot, lootCond } from './weapons.js';
 import { DRINKS } from './drinks_data.js';
 
 export const KINDS = {
-  dumpster: { name: 'Dumpster', r: 1.5, h: 1.2, items: [['Scrap', 6], ['Canned Beans', 2], ['Bandages', 1], ['Crowbar', 0.5], ['Baseball Bat', 0.4], ['Machete', 0.3], ['Hoodie', 0.6], ['Toque', 0.6]], ammo: [['22', 1], ['shotgun', 0.6]], n: [1, 4] },
+  dumpster: { name: 'Dumpster', r: 1.5, h: 1.2, items: [['Jerry Can', 0.4], ['Scrap', 6], ['Canned Beans', 2], ['Bandages', 1], ['Crowbar', 0.5], ['Baseball Bat', 0.4], ['Machete', 0.3], ['Hoodie', 0.6], ['Toque', 0.6]], ammo: [['22', 1], ['shotgun', 0.6]], n: [1, 4] },
   fridge: { name: 'Fridge', r: 0.9, h: 1.4, items: [['Canned Beans', 3], ['Pizza Slice (0.63)', 2], ['Big Slurpee-ish (0.63)', 1.5], ["Coffee (Vlad Norton's)", 1]], ammo: [], n: [0, 3] },
   cabinet: { name: 'Cabinet', r: 0.9, h: 1.0, items: [['Painkillers', 2], ['Bandages', 3], ['First Aid Kit', 0.8], ['Scrap', 2], ['Stim Shot', 0.3]], ammo: [['pistol', 0.5]], n: [0, 3] },
   desk: { name: 'Desk', r: 0.9, h: 0.8, items: [['Scrap', 3], ['Painkillers', 1], ['Shades', 0.6], ['Ball Cap', 0.4]], ammo: [['pistol', 1], ['revolver', 0.5]], gun: ['civ', 0.08], n: [0, 3] },
   locker: { name: 'Locker', r: 0.8, h: 1.8, items: [['Bandages', 1], ['Kevlar Vest', 0.3], ['Hoodie', 1], ['Scrap', 1], ['Lane Watch Helmet', 0.15]], ammo: [['ar', 1], ['pistol', 1], ['shotgun', 0.7]], gun: ['lanewatch', 0.3], n: [1, 3] },
-  trunk: { name: 'Trunk', r: 1.1, h: 0.9, items: [['Scrap', 3], ['Crowbar', 0.6], ['Canned Beans', 1], ['First Aid Kit', 0.4], ['Parka', 0.4]], ammo: [['shotgun', 1], ['rifle', 0.6], ['22', 1]], gun: ['farm', 0.12], n: [0, 3] },
+  trunk: { name: 'Trunk', r: 1.1, h: 0.9, items: [['Jerry Can', 0.9], ['Scrap', 3], ['Crowbar', 0.6], ['Canned Beans', 1], ['First Aid Kit', 0.4], ['Parka', 0.4]], ammo: [['shotgun', 1], ['rifle', 0.6], ['22', 1]], gun: ['farm', 0.12], n: [0, 3] },
   rack: { name: 'Clothing rack', r: 1.0, h: 1.5, items: [['Hoodie', 2], ['Toque', 2], ['Parka', 1], ['Jeans', 2], ['Ball Cap', 1.5], ['Shades', 1], ['Skate Shoes', 1]], ammo: [], n: [1, 3] },
   dresser: { name: 'Dresser', r: 0.8, h: 1.0, items: [['Hoodie', 1], ['Jeans', 1], ['Toque', 1], ['Painkillers', 1], ['Scrap', 1], ['Shades', 0.5]], ammo: [['revolver', 0.3], ['22', 0.4]], gun: ['civ', 0.06], n: [0, 3] },
   washer: { name: 'Washer', r: 0.6, h: 0.9, items: [['Hoodie', 1], ['Jeans', 1], ['Toque', 0.6], ['Scrap', 1]], ammo: [], n: [0, 2] },
   till: { name: 'Till', r: 0.6, h: 1.0, items: [['Scrap', 1]], ammo: [], n: [0, 1], cash: 80 },
-  crate: { name: 'Supply crate', r: 0.9, h: 0.85, items: [['Scrap', 3], ['Canned Beans', 2], ['Bandages', 1.5], ['First Aid Kit', 0.5], ['Crowbar', 0.3], ['Painkillers', 1]], ammo: [['22', 1], ['shotgun', 0.8], ['pistol', 0.6], ['rifle', 0.3]], gun: ['civ', 0.05], n: [1, 3] },   // M12b
+  crate: { name: 'Supply crate', r: 0.9, h: 0.85, items: [['Jerry Can', 0.4], ['Scrap', 3], ['Canned Beans', 2], ['Bandages', 1.5], ['First Aid Kit', 0.5], ['Crowbar', 0.3], ['Painkillers', 1]], ammo: [['22', 1], ['shotgun', 0.8], ['pistol', 0.6], ['rifle', 0.3]], gun: ['civ', 0.05], n: [1, 3] },   // M12b
   bin: { name: 'Trash bin', r: 0.6, h: 0.95, items: [['Scrap', 4], ['Canned Beans', 0.8], ['Pizza Slice (0.63)', 0.6], ['Toque', 0.3], ['Painkillers', 0.3]], ammo: [['22', 0.4]], n: [0, 2] },   // M12b
   body: { name: 'Body', r: 1.2, h: 0.6, items: [['Bandages', 1], ['Scrap', 1], ['Canned Beans', 0.5]], ammo: [['pistol', 1]], n: [0, 2] },
 };
