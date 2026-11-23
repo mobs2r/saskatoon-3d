@@ -564,6 +564,8 @@ async function main() {
   try { window.__SEW = buildSewers({ INT, MS, life: LIFE, scene, ground, col, T }); } catch (e) { console.warn('sewers', e); }   // m24 item 5: Nutana storm sewer + gators
   // m24 polish 1: prewarm shader programs for things first drawn later (sewer cell, manhole door scene, census crowd) so the first visit doesn't stall on a compile
   setTimeout(() => { try { const sg = window.__SEW?.def?.g; if (sg && renderer.compileAsync) { const v = sg.visible; sg.visible = true; renderer.compileAsync(sg, camera, scene).catch(() => {}); sg.visible = v; } window.__DOORT?.prewarm?.(renderer); } catch (e) { console.warn('prewarm', e); } }, 0);
+  // m24 r2: Broadway's 2 first-visit programs were distance-hidden transparent ShaderMaterials (never in a compile pass); compile every hidden mesh once too
+  setTimeout(() => { try { if (!renderer.compileAsync) return; const hid = []; scene.traverse(o => { if (!o.visible) { hid.push(o); o.visible = true; } }); const n0 = renderer.info.programs.length; renderer.compileAsync(scene, camera).then(() => { window.__PREWARM = { hidden: hid.length, before: n0, after: renderer.info.programs.length }; }).catch(() => {}); for (const o of hid) o.visible = false; } catch (e) { console.warn('prewarm2', e); } }, 50);
   if (LIFE) installCensus({ scene, life: LIFE, ground, renderer, camera }).catch(e => console.warn('census', e));   // m24 item 7: 219,900 zombies + characters
   try { const RAIL = buildRail({ scene, S, ground, T, col, DAY, player, MS, life: LIFE }); window.__RAIL = RAIL; if (RAIL) (window.__TICKS ||= []).push(dt => RAIL.update(dt)); } catch (e) { console.warn('rail', e); }
   if (EASTD) buildPitches({ scene, ground, T, col }).then(r => { window.__PITCHES = r; }).catch(e => console.warn('pitches', e));   // M10e east lawns (OSM sports grounds, east bank)
@@ -576,6 +578,7 @@ async function main() {
     scene.updateMatrixWorld(true); CHUNK = chunkStatic(scene, { skip: [o => (inGrp(o, ['eastside']) && !inGrp(o, ['eastcoast'])) || inGrp(o, ['cars', 'traffic', 'npcs', 'player'])] }); if (window.__QA) window.__QA.CHUNK = CHUNK; } catch (e) { console.warn('chunker', e); }
   window.__SETPIECES = { INT, VIC, MQ };
   let EYES = null; try { EYES = new EyeFX({ camera, rt }); EYES.lists = [() => MS?.zombies || [], () => LIFE?.zombies || []]; EYES.hordes = () => LIFE?.hordes || []; EYES.hordeEye = LIFE?.hordeGeo?.userData?.eye; EYES.resize(IW, IH); window.__EYES = EYES; } catch (e) { console.warn('eyes', e); }
+  try { if (EYES && renderer.compileAsync) renderer.compileAsync(EYES.scene, camera).catch(() => {}); } catch (e) { console.warn('eyes prewarm', e); }   // m24 r2: the 2 Broadway first-visit programs = EyeFX ribbon + glow (own scene, first drawn when lit eyes appear)
   let EGG = null; try { EGG = new Easter({ scene, ground, player, missions: MS }); window.__EGG = EGG; } catch (e) { console.warn('easter', e); }
   let VEH = null; try { VEH = new VehicleManager({ scene, ground, col, player, input, cars: CARS }); window.__VEH = VEH; } catch (e) { console.warn('vehicle', e); }
   try { garagePersist(VEH); } catch (e) { console.warn('garage persist', e); }

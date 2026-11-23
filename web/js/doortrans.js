@@ -27,15 +27,32 @@ export function buildDoorTrans() {
   const B = (w, h, d, c, o = {}) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color: c, transparent: !!o.op, opacity: o.op ?? 1, fog: false })); return m; };
   // m24 polish 2: daytime street backdrop for the manhole transitions (overcast sky, brick fronts, bare elms, a pole): shown instead of
   // the night sky + aurora when it's actually day outside
-  const dayBack = (() => { const c = document.createElement('canvas'); c.width = 2048; c.height = 512; const g = c.getContext('2d');
-    const sk = g.createLinearGradient(0, 0, 0, 512); sk.addColorStop(0, '#9aa6b8'); sk.addColorStop(0.62, '#c4cad2'); sk.addColorStop(1, '#b0b4b8'); g.fillStyle = sk; g.fillRect(0, 0, 2048, 512);
+  const dayBack = (() => { const grp = new THREE.Group(); grp.visible = false; scene.add(grp);   // m24 r2: layered (sky, far roofline, mid fronts, near elms/pole) + real curb, sidewalk and boulevard
     let q = 77; const r = () => (q = (q * 16807) % 2147483647) / 2147483647;
-    for (let x = 0; x < 2048;) { const w = 120 + r() * 220, h = 120 + r() * 170, col = ['#7a4a3a', '#8a5a44', '#9a8a72', '#6a5a4c', '#b8ab92'][Math.floor(r() * 5)]; g.fillStyle = col; g.fillRect(x, 400 - h, w, h + 112);
-      g.fillStyle = 'rgba(30,34,40,.75)'; for (let wy = 400 - h + 18; wy < 360; wy += 42) for (let wx = x + 12; wx < x + w - 24; wx += 34) g.fillRect(wx, wy, 18, 24); g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(x + w - 6, 400 - h, 6, h + 112); x += w + r() * 60; }
-    g.strokeStyle = '#3a3430'; for (let k = 0; k < 9; k++) { const tx = r() * 2048, ty = 400; g.lineWidth = 7; g.beginPath(); g.moveTo(tx, ty + 40); g.lineTo(tx, ty - 120); g.stroke(); g.lineWidth = 2; for (let b = 0; b < 18; b++) { const a = -Math.PI / 2 + (r() - 0.5) * 1.8, l = 40 + r() * 90, by = ty - 60 - r() * 60; g.beginPath(); g.moveTo(tx, by); g.lineTo(tx + Math.cos(a) * l, by + Math.sin(a) * l); g.stroke(); } }
-    g.fillStyle = '#4a4440'; g.fillRect(1500, 120, 9, 300); g.fillRect(1460, 140, 90, 6); g.strokeStyle = '#2a2826'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, 150); g.quadraticCurveTo(750, 190, 1504, 143); g.quadraticCurveTo(1800, 170, 2048, 150); g.stroke();
-    g.fillStyle = '#5a5a5c'; g.fillRect(0, 440, 2048, 72);
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const m = new THREE.Mesh(new THREE.CylinderGeometry(16, 16, 16, 48, 1, true), new THREE.MeshBasicMaterial({ map: t, side: THREE.BackSide, fog: false })); m.position.y = 5.6; m.visible = false; scene.add(m); return m; })();
+    const layer = (rad, h, y0, draw, tr) => { const c = document.createElement('canvas'); c.width = 2048; c.height = 512; const g = c.getContext('2d'); draw(g, 2048, 512); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.anisotropy = 4;
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(rad, rad, h, 64, 1, true), new THREE.MeshBasicMaterial({ map: t, side: THREE.BackSide, fog: false, transparent: tr, alphaTest: tr ? 0.4 : 0, depthWrite: !tr })); m.position.y = y0 + h / 2; grp.add(m); return m; };
+    layer(30, 30, -1, (g, w, h) => { const sk = g.createLinearGradient(0, 0, 0, h); sk.addColorStop(0, '#c2c9d2'); sk.addColorStop(0.55, '#dadde1'); sk.addColorStop(1, '#e2e3e3'); g.fillStyle = sk; g.fillRect(0, 0, w, h);
+      g.fillStyle = 'rgba(255,255,255,.18)'; for (let k = 0; k < 40; k++) { g.beginPath(); g.ellipse(r() * w, 40 + r() * 200, 80 + r() * 160, 14 + r() * 20, 0, 0, 7); g.fill(); }
+      g.fillStyle = '#a9acb0'; for (let x = 0; x < w;) { const bw = 30 + r() * 90, bh = 20 + r() * 50; g.fillRect(x, 420 - bh, bw, bh + 92); if (r() < 0.15) g.fillRect(x + bw / 2, 420 - bh - 30, 4, 30); x += bw; } }, false);
+    const front = (g, w, h) => { for (let x = 0; x < w;) { const bw = 150 + r() * 200, bh = 150 + r() * 160, col = ['#a86a54', '#b47a5e', '#c8b89a', '#b0aca4', '#9c7462', '#d0c4a8'][Math.floor(r() * 6)], top = 470 - bh;
+        g.fillStyle = col; g.fillRect(x, top, bw, bh + 42); g.fillStyle = 'rgba(0,0,0,.08)'; for (let by = top + 4; by < 470; by += 7) g.fillRect(x, by, bw, 1);
+        g.fillStyle = 'rgba(70,60,52,.9)'; g.fillRect(x - 2, top - 8, bw + 4, 10); g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect(x, top + 2, bw, 3);
+        const fl = Math.max(2, Math.floor((bh - 70) / 52)); for (let f = 0; f < fl; f++) for (let wx = x + 16; wx < x + bw - 34; wx += 40) { const wy = top + 22 + f * 52;
+          g.fillStyle = '#e8e2d4'; g.fillRect(wx - 3, wy - 3, 26, 36); g.fillStyle = r() < 0.12 ? '#e8d8a0' : '#4a5462'; g.fillRect(wx, wy, 20, 30); g.fillStyle = 'rgba(200,214,226,.35)'; g.fillRect(wx, wy, 20, 8);
+          g.fillStyle = '#e8e2d4'; g.fillRect(wx + 9, wy, 2, 30); g.fillRect(wx, wy + 14, 20, 2); g.fillStyle = 'rgba(40,36,32,.5)'; g.fillRect(wx - 4, wy + 33, 28, 4); if (r() < 0.3) { g.fillStyle = '#c8b8a0'; g.fillRect(wx, wy, 8, 30); } }
+        g.fillStyle = '#3a4048'; g.fillRect(x + bw * 0.15, 420, bw * 0.7, 50); g.fillStyle = 'rgba(200,214,226,.3)'; g.fillRect(x + bw * 0.15, 420, bw * 0.7, 14); g.fillStyle = '#5a3a2e'; g.fillRect(x + bw * 0.45, 418, 20, 52);
+        x += bw + (r() < 0.4 ? 30 + r() * 60 : 0); } };
+    layer(17, 15, -0.2, (g, w, h) => { g.clearRect(0, 0, w, h); front(g, w, h); }, true);
+    layer(9.5, 10, 0, (g, w, h) => { g.clearRect(0, 0, w, h); g.strokeStyle = '#4a4038'; for (let k = 0; k < 7; k++) { const tx = 120 + k * 290 + r() * 80; g.lineWidth = 12; g.beginPath(); g.moveTo(tx, 512); g.lineTo(tx + (r() - 0.5) * 10, 230); g.stroke();
+        for (let b = 0; b < 26; b++) { const a = -Math.PI / 2 + (r() - 0.5) * 2.0, l = 50 + r() * 110, by = 220 + r() * 90; g.lineWidth = 1 + r() * 3; g.beginPath(); g.moveTo(tx, by); const ex = tx + Math.cos(a) * l, ey = by + Math.sin(a) * l; g.quadraticCurveTo(tx + Math.cos(a) * l * 0.5 + (r() - 0.5) * 20, by + Math.sin(a) * l * 0.6, ex, ey); g.stroke(); } }
+      g.fillStyle = '#5a5048'; g.fillRect(1010, 40, 10, 472); g.fillRect(960, 70, 110, 7); g.strokeStyle = '#2a2826'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, 90); g.quadraticCurveTo(500, 130, 1015, 73); g.quadraticCurveTo(1500, 120, 2048, 90); g.stroke(); }, true);
+    const M = (c) => new THREE.MeshBasicMaterial({ color: c, fog: false }), zz = 0.002;
+    const ring = (r0, r1, y, c) => { const m = new THREE.Mesh(new THREE.RingGeometry(r0, r1, 64, 1).rotateX(-Math.PI / 2), M(c)); m.position.y = y; grp.add(m); };
+    ring(3.4, 7.2, zz, 0x5c5c5e); ring(7.2, 7.45, 0.15, 0xb4b0a8);
+    { const cf = new THREE.Mesh(new THREE.CylinderGeometry(7.2, 7.2, 0.15, 64, 1, true), M(0x9a968e)); cf.position.y = 0.075; grp.add(cf); }
+    ring(7.45, 8.9, 0.15, 0xaaa69e); for (let k = 0; k < 48; k++) { const a = k / 48 * Math.PI * 2, j = new THREE.Mesh(new THREE.PlaneGeometry(1.45, 0.03).rotateX(-Math.PI / 2), M(0x8a867e)); j.position.set(Math.cos(a) * 8.17, 0.152, Math.sin(a) * 8.17); j.rotation.y = -a; grp.add(j); }
+    ring(8.9, 9.6, 0.14, 0x6e6a4e); ring(9.6, 30, 0.13, 0x8a867c);
+    return grp; })();
   const doorRig = new THREE.Group(); scene.add(doorRig); let hinge = null, glow = null;
   function buildDoor(type) {
     while (doorRig.children.length) doorRig.remove(doorRig.children[0]);
