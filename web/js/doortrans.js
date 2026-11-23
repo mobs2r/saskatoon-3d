@@ -33,7 +33,8 @@ export function buildDoorTrans() {
       const m = new THREE.Mesh(new THREE.CylinderGeometry(rad, rad, h, 64, 1, true), new THREE.MeshBasicMaterial({ map: t, side: THREE.BackSide, fog: false, transparent: tr, alphaTest: tr ? 0.4 : 0, depthWrite: !tr })); m.position.y = y0 + h / 2; grp.add(m); return m; };
     layer(30, 30, -1, (g, w, h) => { const sk = g.createLinearGradient(0, 0, 0, h); sk.addColorStop(0, '#c2c9d2'); sk.addColorStop(0.55, '#dadde1'); sk.addColorStop(1, '#e2e3e3'); g.fillStyle = sk; g.fillRect(0, 0, w, h);
       g.fillStyle = 'rgba(255,255,255,.18)'; for (let k = 0; k < 40; k++) { g.beginPath(); g.ellipse(r() * w, 40 + r() * 200, 80 + r() * 160, 14 + r() * 20, 0, 0, 7); g.fill(); }
-      g.fillStyle = '#a9acb0'; for (let x = 0; x < w;) { const bw = 30 + r() * 90, bh = 20 + r() * 50; g.fillRect(x, 420 - bh, bw, bh + 92); if (r() < 0.15) g.fillRect(x + bw / 2, 420 - bh - 30, 4, 30); x += bw; } }, false);
+      for (let k = 0; k < 140; k++) { const x = r() * w, rw = 30 + r() * 60, rh = 14 + r() * 26; g.fillStyle = `rgba(${150 + r() * 20 | 0},${148 + r() * 16 | 0},${140 + r() * 14 | 0},.9)`; g.beginPath(); g.ellipse(x, 462 - rh * 0.5, rw, rh, 0, 0, 7); g.fill(); }   // m24 r4: far hazy elm canopy line (low), not grey blocks
+      g.fillStyle = '#a6a49c'; g.fillRect(0, 460, w, 52); }, false);
     const front = (g, w, h) => { for (let x = 0; x < w;) { const bw = 150 + r() * 200, bh = 150 + r() * 160, col = ['#a86a54', '#b47a5e', '#c8b89a', '#b0aca4', '#9c7462', '#d0c4a8'][Math.floor(r() * 6)], top = 470 - bh;
         g.fillStyle = col; g.fillRect(x, top, bw, bh + 42); g.fillStyle = 'rgba(0,0,0,.08)'; for (let by = top + 4; by < 470; by += 7) g.fillRect(x, by, bw, 1);
         g.fillStyle = 'rgba(70,60,52,.9)'; g.fillRect(x - 2, top - 8, bw + 4, 10); g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect(x, top + 2, bw, 3);
@@ -42,11 +43,43 @@ export function buildDoorTrans() {
           g.fillStyle = '#e8e2d4'; g.fillRect(wx + 9, wy, 2, 30); g.fillRect(wx, wy + 14, 20, 2); g.fillStyle = 'rgba(40,36,32,.5)'; g.fillRect(wx - 4, wy + 33, 28, 4); if (r() < 0.3) { g.fillStyle = '#c8b8a0'; g.fillRect(wx, wy, 8, 30); } }
         g.fillStyle = '#3a4048'; g.fillRect(x + bw * 0.15, 420, bw * 0.7, 50); g.fillStyle = 'rgba(200,214,226,.3)'; g.fillRect(x + bw * 0.15, 420, bw * 0.7, 14); g.fillStyle = '#5a3a2e'; g.fillRect(x + bw * 0.45, 418, 20, 52);
         x += bw + (r() < 0.4 ? 30 + r() * 60 : 0); } };
-    { const N = 10, A = 16, side = 2 * A * Math.tan(Math.PI / N) + 0.02, PH = 15;   // m24 r3: flat facade panels on a decagon (apothem 16 m) instead of one bowed cylinder; each panel its own canvas
-      for (let k = 0; k < N; k++) { const c = document.createElement('canvas'); c.width = 712; c.height = 1024; const g = c.getContext('2d'); g.setTransform(2, 0, 0, 2, 0, 0); front(g, 356, 512);
-        const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; const a = (k + 0.5) / N * Math.PI * 2;
-        const m = new THREE.Mesh(new THREE.PlaneGeometry(side, PH), new THREE.MeshBasicMaterial({ map: t, fog: false, transparent: true, alphaTest: 0.4, depthWrite: false })); m.position.set(Math.sin(a) * A, -0.2 + PH / 2, Math.cos(a) * A); m.rotation.y = a + Math.PI; grp.add(m); } }
-    layer(9.5, 10, 0, (g, w, h) => { g.clearRect(0, 0, w, h); g.strokeStyle = '#4a4038'; for (let k = 0; k < 7; k++) { const tx = 120 + k * 290 + r() * 80; g.lineWidth = 12; g.beginPath(); g.moveTo(tx, 512); g.lineTo(tx + (r() - 0.5) * 10, 230); g.stroke();
+    // m24 r4: location-accurate Nutana fronts. 'houses' (9th & Dufferin, Dufferin Ave): 1.5-2 storey wood/stucco houses, gables, porches;
+    // 'shops' (9th St E by Broadway): 1-2 storey brick/stucco shops with parapets, awnings, sign bands. One building per flat panel, gaps at
+    // the panel corners (so the decagon kinks fall in side yards / lane gaps, not across a facade). Panels jitter in depth for parallax.
+    { const N = 10, A = 16, side = 2 * A * Math.tan(Math.PI / N) + 0.02, PH = 15, U = 512 / PH;   // U = canvas units per metre
+      const SID = ['#a8aaa6', '#8e9294', '#8a9a7a', '#6e8064', '#e2d8bc', '#d8ccaa', '#9eaab4', '#dcdad2', '#c8b494', '#b8a890', '#7a8a8e', '#c4bca8'], ROOF = ['#4a4a4e', '#5c4a40', '#3e4a42', '#6a6058', '#585a5e'], BRK = ['#9a5040', '#8a4a3a', '#a86a54', '#b8a890', '#c8bca0', '#7a4a3e'];
+      const win = (g, x, y, w, h, trim) => { g.fillStyle = trim; g.fillRect(x - 3, y - 3, w + 6, h + 6); g.fillStyle = r() < 0.1 ? '#e8d8a0' : '#48525e'; g.fillRect(x, y, w, h); g.fillStyle = 'rgba(210,220,230,.35)'; g.fillRect(x, y, w, h * 0.28); g.fillStyle = trim; g.fillRect(x + w / 2 - 1, y, 2, h); if (r() < 0.35) { g.fillStyle = '#d8ccb4'; g.fillRect(x, y, w * 0.3, h); } };
+      const house = (g, W) => { const base = 506, hw = (6.6 + r() * 2.0) * U, x0 = (W - hw) / 2, st = r() < 0.55 ? 2 : 1.5, eave = base - (st === 2 ? 5.6 : 3.9) * U - 0.5 * U, peak = eave - (2.2 + r() * 1.2) * U;
+        const sc = SID[Math.floor(r() * SID.length)], rc = ROOF[Math.floor(r() * ROOF.length)], trim = r() < 0.7 ? '#ece8de' : '#5a4a3e', stucco = r() < 0.3;
+        g.fillStyle = '#6a645a'; g.fillRect(x0 + 4, base - 0.7 * U, hw - 8, 0.7 * U);   // foundation
+        g.fillStyle = sc; g.fillRect(x0, eave, hw, base - 0.7 * U - eave); if (!stucco) { g.fillStyle = 'rgba(0,0,0,.10)'; for (let y = eave + 4; y < base - 0.7 * U; y += 6) g.fillRect(x0, y, hw, 1); } else { g.fillStyle = 'rgba(255,255,255,.06)'; for (let k = 0; k < 300; k++) g.fillRect(x0 + r() * hw, eave + r() * (base - eave - 0.7 * U), 2, 2); }
+        g.fillStyle = sc; g.beginPath(); g.moveTo(x0 + 8, eave); g.lineTo(x0 + hw / 2, peak + 6); g.lineTo(x0 + hw - 8, eave); g.fill();   // gable end facing the street
+        g.strokeStyle = rc; g.lineWidth = 9; g.beginPath(); g.moveTo(x0 - 10, eave + 6); g.lineTo(x0 + hw / 2, peak); g.lineTo(x0 + hw + 10, eave + 6); g.stroke(); g.strokeStyle = trim; g.lineWidth = 2; g.stroke();
+        if (st === 2 || r() < 0.6) win(g, x0 + hw / 2 - 0.45 * U, (peak + eave) / 2 + 0.2 * U - (st === 2 ? 0 : 0.2 * U), 0.9 * U, 1.1 * U, trim);   // attic / half-storey window
+        if (st === 2) for (const fx of [0.28, 0.72]) win(g, x0 + hw * fx - 0.5 * U, eave + 0.7 * U, 1.0 * U, 1.3 * U, trim);
+        const pw = hw * (0.55 + r() * 0.35), px = r() < 0.5 ? x0 + 6 : x0 + hw - pw - 6, pt = base - 3.0 * U, pc = r() < 0.5 ? trim : rc;   // front porch: roof, posts, rail, steps
+        for (const fx of [0.22, 0.7]) if (fx * hw < px - x0 || fx * hw > px - x0 + pw) win(g, x0 + hw * fx - 0.55 * U, base - 2.9 * U, 1.1 * U, 1.4 * U, trim);
+        g.fillStyle = 'rgba(20,20,22,.35)'; g.fillRect(px, pt, pw, base - pt); win(g, px + pw * 0.62, base - 2.6 * U, 0.85 * U, 1.0 * U, trim); g.fillStyle = '#5a3a2e'; g.fillRect(px + pw * 0.2, base - 2.3 * U, 0.85 * U, 2.0 * U - 0.7 * U + 0.7 * U - 0.3 * U);
+        g.fillStyle = pc; g.fillRect(px - 6, pt - 10, pw + 12, 12); g.fillStyle = rc; g.beginPath(); g.moveTo(px - 10, pt - 8); g.lineTo(px + pw / 2, pt - 34); g.lineTo(px + pw + 10, pt - 8); g.fill();
+        g.fillStyle = trim; for (const fx of [0, 0.5, 1]) g.fillRect(px + fx * (pw - 6), pt, 6, base - 0.5 * U - pt); g.fillRect(px, base - 1.4 * U, pw, 3); for (let x = px; x < px + pw; x += 7) g.fillRect(x, base - 1.4 * U, 2, 0.9 * U);
+        g.fillStyle = '#9a968c'; for (let k = 0; k < 3; k++) g.fillRect(px + pw * 0.15 - k * 4, base - 0.5 * U + k * 0.17 * U, 1.1 * U + k * 8, 0.17 * U);
+        if (r() < 0.6) { g.fillStyle = '#6a6460'; g.fillRect(x0 + hw * (r() < 0.5 ? 0.18 : 0.78), peak + 0.4 * U, 0.5 * U, 1.6 * U); } };   // brick chimney
+      const shops = (g, W) => { const base = 506; let x = 6; while (x < W - 60) { const sw = Math.min(W - 6 - x, (4.5 + r() * 3.5) * U), two = r() < 0.5, top = base - (two ? 7.2 : 4.4) * U - r() * 0.6 * U, bc = BRK[Math.floor(r() * BRK.length)];
+          g.fillStyle = bc; g.fillRect(x, top, sw, base - top); g.fillStyle = 'rgba(0,0,0,.09)'; for (let y = top + 3; y < base; y += 5) g.fillRect(x, y, sw, 1); g.fillStyle = 'rgba(60,50,44,.9)'; g.fillRect(x - 2, top - 6, sw + 4, 8);   // parapet cap
+          const sb = base - 3.4 * U; g.fillStyle = ['#2e3a46', '#5a2a26', '#2a3a2e', '#e2d8bc', '#3a3a3e'][Math.floor(r() * 5)]; g.fillRect(x + 6, sb - 0.9 * U, sw - 12, 0.8 * U);   // blank sign band
+          g.fillStyle = '#3a4450'; g.fillRect(x + 10, sb + 0.4 * U, sw - 20, 2.4 * U); g.fillStyle = 'rgba(200,214,226,.3)'; g.fillRect(x + 10, sb + 0.4 * U, sw - 20, 0.7 * U); g.fillStyle = '#5a3a2e'; g.fillRect(x + sw * 0.62, sb + 0.5 * U, 0.9 * U, 2.6 * U);
+          if (r() < 0.6) { g.fillStyle = ['#7a2a26', '#2a4a6a', '#3e5a3a', '#a89a70'][Math.floor(r() * 4)]; g.beginPath(); g.moveTo(x + 8, sb + 0.1 * U); g.lineTo(x + sw - 8, sb + 0.1 * U); g.lineTo(x + sw - 2, sb + 1.0 * U); g.lineTo(x + 2, sb + 1.0 * U); g.fill(); }   // awning
+          if (two) for (let wx = x + 0.6 * U; wx < x + sw - 1.4 * U; wx += 1.7 * U) win(g, wx, top + 0.9 * U, 1.0 * U, 1.4 * U, '#d8d0c0');
+          x += sw + (r() < 0.3 ? 0.4 * U : 0); } };
+      const panels = [], cache = {};
+      for (let k = 0; k < N; k++) { const a = (k + 0.5) / N * Math.PI * 2, A2 = A + (k % 3 - 1) * 0.9, sd = 2 * A2 * Math.tan(Math.PI / N) + 0.02;
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(sd, PH), new THREE.MeshBasicMaterial({ fog: false, transparent: true, alphaTest: 0.4, depthWrite: false })); m.position.set(Math.sin(a) * A2, -0.2 + PH / 2, Math.cos(a) * A2); m.rotation.y = a + Math.PI; m.renderOrder = -A2; grp.add(m); panels.push(m); }
+      grp.userData.setKind = (kind, id = '') => { const key = kind + id; if (grp.userData.key === key) return; grp.userData.kind = kind; grp.userData.key = key; if (grp.userData.near) grp.userData.near.rotation.y = 0.33 + 'abc'.indexOf(id) * 1.7;
+        if (!cache[key]) { q = (kind === 'shops' ? 913 : 377) + 'abc'.indexOf(id) * 4111; cache[key] = panels.map(() => { const c = document.createElement('canvas'); c.width = 712; c.height = 1024; const g = c.getContext('2d'); g.setTransform(2, 0, 0, 2, 0, 0); (kind === 'shops' ? shops : house)(g, 356);
+          const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; }); }
+        panels.forEach((m, k) => { m.material.map = cache[key][k]; m.material.needsUpdate = true; }); };
+      grp.userData.setKind('houses'); }
+    grp.userData.near = layer(9.5, 10, 0, (g, w, h) => { g.clearRect(0, 0, w, h); g.strokeStyle = '#4a4038'; for (let k = 0; k < 7; k++) { const tx = 120 + k * 290 + r() * 80; g.lineWidth = 12; g.beginPath(); g.moveTo(tx, 512); g.lineTo(tx + (r() - 0.5) * 10, 230); g.stroke();
         for (let b = 0; b < 26; b++) { const a = -Math.PI / 2 + (r() - 0.5) * 2.0, l = 50 + r() * 110, by = 220 + r() * 90; g.lineWidth = 1 + r() * 3; g.beginPath(); g.moveTo(tx, by); const ex = tx + Math.cos(a) * l, ey = by + Math.sin(a) * l; g.quadraticCurveTo(tx + Math.cos(a) * l * 0.5 + (r() - 0.5) * 20, by + Math.sin(a) * l * 0.6, ex, ey); g.stroke(); } }
       g.fillStyle = '#5a5048'; g.fillRect(1010, 40, 10, 472); g.fillRect(960, 70, 110, 7); g.strokeStyle = '#2a2826'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, 90); g.quadraticCurveTo(500, 130, 1015, 73); g.quadraticCurveTo(1500, 120, 2048, 90); g.stroke(); }, true);
     const M = (c) => new THREE.MeshBasicMaterial({ color: c, fog: false }), zz = 0.002;
@@ -56,6 +89,9 @@ export function buildDoorTrans() {
     ring(7.45, 8.9, 0.15, 0xaaa69e); for (let k = 0; k < 48; k++) { const a = k / 48 * Math.PI * 2, j = new THREE.Mesh(new THREE.PlaneGeometry(1.45, 0.03).rotateX(-Math.PI / 2), M(0x8a867e)); j.position.set(Math.cos(a) * 8.17, 0.152, Math.sin(a) * 8.17); j.rotation.y = -a; grp.add(j); }
     ring(8.9, 9.6, 0.14, 0x6e6a4e); ring(9.6, 30, 0.13, 0x8a867c);
     return grp; })();
+  const mhKind = () => { const S = window.__SEW, P = window.__G?.player, O = S?.def?.O; if (!S?.MANHOLES || !P) return ['houses', '']; let best = null, bd = 1e9;   // which manhole: street spot (going down) or pocket ladder (coming up)
+    for (const m of S.MANHOLES) for (const [x, y] of [[m.x, m.y], O ? [O.x + m.u, O.y + m.v] : [1e9, 1e9]]) { const d = Math.hypot(P.p.x - x, P.p.y - y); if (d < bd) { bd = d; best = m; } }
+    return [best?.id === 'a' ? 'shops' : 'houses', best?.id || '']; };
   const doorRig = new THREE.Group(); scene.add(doorRig); let hinge = null, glow = null;
   function buildDoor(type) {
     while (doorRig.children.length) doorRig.remove(doorRig.children[0]);
@@ -160,7 +196,7 @@ export function buildDoorTrans() {
   const api = {
     scene, cam, st, get active() { return st.active; }, DUR,
     play(type, name, swap, done) { if (st.active) return false; Object.assign(st, { active: true, t: 0, type: DOOR_TYPES.includes(type) ? type : 'wood', swap, done, swapped: false }); st.plays++; buildDoor(st.type);
-      { const day = (st.type === 'manhole' || st.type === 'manhole_up') && (window.__DAY?.n ?? 0) < 0.5; dayBack.visible = day; scene.background.set(day ? 0xb4bcc6 : 0x000000); scene.fog.color.set(day ? 0x9aa0a6 : 0x000000); scene.fog.far = day ? 40 : 13; scene.userData.pts.visible = !day; for (const r of scene.userData.aurM || []) r.visible = !day; }   // m24 polish 2 label.textContent = name || ''; label.style.opacity = name ? 1 : 0;
+      { const day = (st.type === 'manhole' || st.type === 'manhole_up') && (window.__DAY?.n ?? 0) < 0.5; dayBack.visible = day; if (day) { const [k, id] = mhKind(); dayBack.userData.setKind(k, id); } scene.background.set(day ? 0xb4bcc6 : 0x000000); scene.fog.color.set(day ? 0x9aa0a6 : 0x000000); scene.fog.far = day ? 40 : 13; scene.userData.pts.visible = !day; for (const r of scene.userData.aurM || []) r.visible = !day; }   // m24 polish 2 label.textContent = name || ''; label.style.opacity = name ? 1 : 0;
       latch(0.35); creak(0.45, 1.6); window.__DOORPLAYS = (window.__DOORPLAYS || 0) + 1; return true; },
     // fixed step from the game loop (dt seconds); always runs to the end — there is no skip (t371u)
     update(dt, aspect) {
@@ -172,11 +208,11 @@ export function buildDoorTrans() {
       if (MH) { const down = st.type === 'manhole', hands = doorRig.userData.hands || [], RS = 0.56;
         // down: look at the cover, it swings away, step over the hole, turn to the rungs and climb down hand over hand.
         // up: climb hand over hand toward the daylight disc, the cover swings up and you look out at the street.
-        if (hinge) hinge.rotation.z = down ? -ease((t - 0.35) / 0.8) * 1.9 : -ease((t - 1.55) / 0.6) * 1.9;
+        if (hinge) hinge.rotation.z = down ? -ease((t - 0.35) / 0.8) * 1.9 : -ease((t - 1.1) / 0.5) * 1.9;   // m24 r4: lid fully open before the head comes up through the rim
         let y, look; const climb = down ? ease((t - 1.15) / 1.15) : ease(t / 1.95);
         if (down) { const over = ease((t - 0.85) / 0.45); y = 1.65 - 0.95 * over - 4.6 * climb; const pitch = ease((t - 0.95) / 0.45);
           cam.position.set(0, y, 0.85 * (1 - over) + 0.16 * over); look = [0, y - 2.2 * (1 - pitch) - 0.25 * pitch, -RS * pitch - 0.3 * (1 - pitch)]; }
-        else { const a = ease((t - 1.4) / 0.3), up = ease((t - 1.65) / 0.5); y = -4.9 + 4.85 * climb + 1.5 * up; cam.position.set(0, y, 0.16 + 0.6 * up); look = [0, y + 0.25 * (1 - a) + 2.5 * a * (1 - up) + 0.05 * up, -RS * (1 - a) - 0.1 * a * (1 - up) - 6 * up]; }   // m24 polish 2: glance up at the open lid, then head clears the rim and levels onto the street backdrop
+        else { const a = ease((t - 1.45) / 0.25), up = ease((t - 1.6) / 0.45); y = -4.9 + 4.85 * climb + 1.5 * up; cam.position.set(0, y, 0.16 + 0.6 * up); look = [0, y + 0.25 * (1 - a) + 1.1 * a * (1 - up) - 0.15 * up, -RS * (1 - a) - 0.45 * a * (1 - up) - 6 * up]; }   // m24 r4: shallower glance (less inward lean on the fronts), ends a touch below level   // m24 polish 2: glance up at the open lid, then head clears the rim and levels onto the street backdrop
         cam.lookAt(look[0], look[1], look[2]);
         const inShaft = down ? t > 1.0 : t < 1.9, ph = climb * 14;
         hands.forEach((h, k) => { h.visible = false; if (!inShaft || true) return; const f = (ph + k * 0.5) % 1, yt = y - 0.2 + (k ? 0.16 : 0), rung = -0.25 - Math.max(0, Math.round((-0.25 - yt) / 0.32)) * 0.32, lift = f < 0.35 ? Math.sin(f / 0.35 * Math.PI) * 0.06 : 0;
