@@ -33,7 +33,9 @@ export function buildDoorTrans() {
       const m = new THREE.Mesh(new THREE.CylinderGeometry(rad, rad, h, 64, 1, true), new THREE.MeshBasicMaterial({ map: t, side: THREE.BackSide, fog: false, transparent: tr, alphaTest: tr ? 0.4 : 0, depthWrite: !tr })); m.position.y = y0 + h / 2; grp.add(m); return m; };
     layer(30, 30, -1, (g, w, h) => { const sk = g.createLinearGradient(0, 0, 0, h); sk.addColorStop(0, '#c2c9d2'); sk.addColorStop(0.55, '#dadde1'); sk.addColorStop(1, '#e2e3e3'); g.fillStyle = sk; g.fillRect(0, 0, w, h);
       g.fillStyle = 'rgba(255,255,255,.18)'; for (let k = 0; k < 40; k++) { g.beginPath(); g.ellipse(r() * w, 40 + r() * 200, 80 + r() * 160, 14 + r() * 20, 0, 0, 7); g.fill(); }
-      for (let k = 0; k < 140; k++) { const x = r() * w, rw = 30 + r() * 60, rh = 14 + r() * 26; g.fillStyle = `rgba(${150 + r() * 20 | 0},${148 + r() * 16 | 0},${140 + r() * 14 | 0},.9)`; g.beginPath(); g.ellipse(x, 462 - rh * 0.5, rw, rh, 0, 0, 7); g.fill(); }   // m24 r4: far hazy elm canopy line (low), not grey blocks
+      { const br = (x, y, a, l, wd, d) => { if (d > 5 || l < 3) return; const ex = x + Math.cos(a) * l, ey = y + Math.sin(a) * l; g.lineWidth = wd; g.beginPath(); g.moveTo(x, y); g.lineTo(ex, ey); g.stroke(); const n = d < 2 ? 3 : 2; for (let i = 0; i < n; i++) br(ex, ey, a + (r() - 0.5) * 1.3, l * (0.62 + r() * 0.18), wd * 0.62, d + 1); };   // m24 sun: far elm silhouettes (trunk + forked crowns), hazy, not hill blobs
+        for (let k = 0; k < 46; k++) { const x = k * (w / 46) + r() * 30, hgt = 22 + r() * 26, v = 150 + r() * 18 | 0; g.strokeStyle = `rgba(${v},${v - 2},${v - 8},.85)`; g.lineCap = 'round'; br(x, 462, -Math.PI / 2 + (r() - 0.5) * 0.2, hgt * 0.45, 3, 0); }
+        g.lineCap = 'butt'; }
       g.fillStyle = '#a6a49c'; g.fillRect(0, 460, w, 52); }, false);
     const front = (g, w, h) => { for (let x = 0; x < w;) { const bw = 150 + r() * 200, bh = 150 + r() * 160, col = ['#a86a54', '#b47a5e', '#c8b89a', '#b0aca4', '#9c7462', '#d0c4a8'][Math.floor(r() * 6)], top = 470 - bh;
         g.fillStyle = col; g.fillRect(x, top, bw, bh + 42); g.fillStyle = 'rgba(0,0,0,.08)'; for (let by = top + 4; by < 470; by += 7) g.fillRect(x, by, bw, 1);
@@ -63,23 +65,43 @@ export function buildDoorTrans() {
         g.fillStyle = pc; g.fillRect(px - 6, pt - 10, pw + 12, 12); g.fillStyle = rc; g.beginPath(); g.moveTo(px - 10, pt - 8); g.lineTo(px + pw / 2, pt - 34); g.lineTo(px + pw + 10, pt - 8); g.fill();
         g.fillStyle = trim; for (const fx of [0, 0.5, 1]) g.fillRect(px + fx * (pw - 6), pt, 6, base - 0.5 * U - pt); g.fillRect(px, base - 1.4 * U, pw, 3); for (let x = px; x < px + pw; x += 7) g.fillRect(x, base - 1.4 * U, 2, 0.9 * U);
         g.fillStyle = '#9a968c'; for (let k = 0; k < 3; k++) g.fillRect(px + pw * 0.15 - k * 4, base - 0.5 * U + k * 0.17 * U, 1.1 * U + k * 8, 0.17 * U);
-        if (r() < 0.6) { g.fillStyle = '#6a6460'; g.fillRect(x0 + hw * (r() < 0.5 ? 0.18 : 0.78), peak + 0.4 * U, 0.5 * U, 1.6 * U); } };   // brick chimney
-      const shops = (g, W) => { const base = 506; let x = 6; while (x < W - 60) { const sw = Math.min(W - 6 - x, (4.5 + r() * 3.5) * U), two = r() < 0.5, top = base - (two ? 7.2 : 4.4) * U - r() * 0.6 * U, bc = BRK[Math.floor(r() * BRK.length)];
+        if (r() < 0.6) { g.fillStyle = '#6a6460'; g.fillRect(x0 + hw * (r() < 0.5 ? 0.18 : 0.78), peak + 0.4 * U, 0.5 * U, 1.6 * U); }   // brick chimney
+        return { kind: 'h', x0, hw, eave, peak, px, pw, pt, base }; };
+      const SIGNS = ['BAKERY', 'BARBER', 'CAFE', 'USED BOOKS', 'PIZZA', 'FLOWERS', 'VIDEO RENTAL', 'SHOE REPAIR', 'HARDWARE', 'DELI', 'TAILOR', 'PAWN', 'RECORDS', 'DRY CLEANERS', 'GIFTS', 'OPTICAL'];
+      let SH = [];
+      const shops = (g, W) => { const base = 506; let x = 6; SH = []; while (x < W - 60) { const sw = Math.min(W - 6 - x, (4.5 + r() * 3.5) * U), two = r() < 0.5, top = base - (two ? 7.2 : 4.4) * U - r() * 0.6 * U, bc = BRK[Math.floor(r() * BRK.length)];
           g.fillStyle = bc; g.fillRect(x, top, sw, base - top); g.fillStyle = 'rgba(0,0,0,.09)'; for (let y = top + 3; y < base; y += 5) g.fillRect(x, y, sw, 1); g.fillStyle = 'rgba(60,50,44,.9)'; g.fillRect(x - 2, top - 6, sw + 4, 8);   // parapet cap
-          const sb = base - 3.4 * U; g.fillStyle = ['#2e3a46', '#5a2a26', '#2a3a2e', '#e2d8bc', '#3a3a3e'][Math.floor(r() * 5)]; g.fillRect(x + 6, sb - 0.9 * U, sw - 12, 0.8 * U);   // blank sign band
+          const sb = base - 3.4 * U, sbc = ['#2e3a46', '#5a2a26', '#2a3a2e', '#e2d8bc', '#3a3a3e'][Math.floor(r() * 5)]; g.fillStyle = sbc; g.fillRect(x + 6, sb - 0.9 * U, sw - 12, 0.8 * U);   // sign band
+          { const nm = SIGNS[Math.floor(r() * SIGNS.length)]; g.fillStyle = sbc === '#e2d8bc' ? '#5a2a26' : '#ece6d4'; let fs = 0.5 * U; g.font = `bold ${fs}px Questrial, sans-serif`; while (g.measureText(nm).width > sw - 24 && fs > 8) { fs -= 1; g.font = `bold ${fs}px Questrial, sans-serif`; } g.textAlign = 'center'; g.fillText(nm, x + sw / 2, sb - 0.32 * U); g.textAlign = 'left'; }   // m24 sun: generic 2009 storefront words (no real business names)
+          SH.push({ x, sw, top, sb });
           g.fillStyle = '#3a4450'; g.fillRect(x + 10, sb + 0.4 * U, sw - 20, 2.4 * U); g.fillStyle = 'rgba(200,214,226,.3)'; g.fillRect(x + 10, sb + 0.4 * U, sw - 20, 0.7 * U); g.fillStyle = '#5a3a2e'; g.fillRect(x + sw * 0.62, sb + 0.5 * U, 0.9 * U, 2.6 * U);
           if (r() < 0.6) { g.fillStyle = ['#7a2a26', '#2a4a6a', '#3e5a3a', '#a89a70'][Math.floor(r() * 4)]; g.beginPath(); g.moveTo(x + 8, sb + 0.1 * U); g.lineTo(x + sw - 8, sb + 0.1 * U); g.lineTo(x + sw - 2, sb + 1.0 * U); g.lineTo(x + 2, sb + 1.0 * U); g.fill(); }   // awning
           if (two) for (let wx = x + 0.6 * U; wx < x + sw - 1.4 * U; wx += 1.7 * U) win(g, wx, top + 0.9 * U, 1.0 * U, 1.4 * U, '#d8d0c0');
-          x += sw + (r() < 0.3 ? 0.4 * U : 0); } };
+          x += sw + (r() < 0.3 ? 0.4 * U : 0); } return { kind: 's', list: SH, base }; };
       const panels = [], cache = {};
+      // m24 sun pass: low south sun from behind the climb-out view (scene +z, a touch east). Facades facing it get a warm wash and
+      // painted cast shadows (eaves, porch roofs, awnings, parapets) falling down-left; the ones turned away get a cool dim.
+      const SUNA = 0.35, SX = Math.sin(SUNA), SZ = Math.cos(SUNA);
+      const light = (g, G, k) => { const a = (k + 0.5) / N * Math.PI * 2, lit = Math.max(0, -Math.sin(a) * SX - Math.cos(a) * SZ), sh = 'rgba(30,36,58,.30)';
+        g.save(); g.globalCompositeOperation = 'source-atop';
+        if (lit > 0.2) { const dx = -0.9 * U * (0.4 + SX);   // shadow offset (down-left)
+          g.fillStyle = sh;
+          if (G.kind === 'h') { g.beginPath(); g.moveTo(G.x0 - 10, G.eave + 6); g.lineTo(G.x0 + G.hw + 10, G.eave + 6); g.lineTo(G.x0 + G.hw + 10 + dx, G.eave + 6 + 0.8 * U); g.lineTo(G.x0 - 10 + dx, G.eave + 6 + 0.8 * U); g.fill();   // eave
+            g.beginPath(); g.moveTo(G.px - 6, G.pt + 2); g.lineTo(G.px + G.pw + 6, G.pt + 2); g.lineTo(G.px + G.pw + 6 + dx, G.pt + 1.3 * U); g.lineTo(G.px - 6 + dx, G.pt + 1.3 * U); g.fill();   // porch roof
+            for (const fx of [0, 0.5, 1]) { const x = G.px + fx * (G.pw - 6); g.beginPath(); g.moveTo(x + 6, G.pt); g.lineTo(x + 6 + 0.25 * U, G.pt); g.lineTo(x + 6 + 0.25 * U + dx * 0.3, G.base - 0.5 * U); g.lineTo(x + 6 + dx * 0.3, G.base - 0.5 * U); g.fill(); } }   // post shadows on the porch wall
+          else for (const o of G.list) { g.fillRect(o.x - 2, o.top + 2, o.sw + 4, 0.35 * U); g.beginPath(); g.moveTo(o.x + 2, o.sb + 1.0 * U); g.lineTo(o.x + o.sw - 2, o.sb + 1.0 * U); g.lineTo(o.x + o.sw - 2 + dx, o.sb + 2.0 * U); g.lineTo(o.x + 2 + dx, o.sb + 2.0 * U); g.fill(); }   // parapet + awning shadows
+          const wg = g.createLinearGradient(0, 0, 356, 0); wg.addColorStop(0, `rgba(255,214,150,${0.10 + 0.16 * lit})`); wg.addColorStop(1, `rgba(255,224,170,${0.04 + 0.10 * lit})`); g.fillStyle = wg; g.globalCompositeOperation = 'source-atop'; g.fillRect(0, 0, 356, 512); }   // warm sunlit wash
+        else { g.fillStyle = `rgba(48,58,84,${0.16 - 0.1 * lit})`; g.fillRect(0, 0, 356, 512); }   // turned away: cool skylight only
+        g.restore(); };
       for (let k = 0; k < N; k++) { const a = (k + 0.5) / N * Math.PI * 2, A2 = A + (k % 3 - 1) * 0.9, sd = 2 * A2 * Math.tan(Math.PI / N) + 0.02;
         const m = new THREE.Mesh(new THREE.PlaneGeometry(sd, PH), new THREE.MeshBasicMaterial({ fog: false, transparent: true, alphaTest: 0.4, depthWrite: false })); m.position.set(Math.sin(a) * A2, -0.2 + PH / 2, Math.cos(a) * A2); m.rotation.y = a + Math.PI; m.renderOrder = -A2; grp.add(m); panels.push(m); }
-      grp.userData.setKind = (kind, id = '') => { const key = kind + id; if (grp.userData.key === key) return; grp.userData.kind = kind; grp.userData.key = key; if (grp.userData.near) grp.userData.near.rotation.y = 0.33 + 'abc'.indexOf(id) * 1.7;
-        if (!cache[key]) { q = (kind === 'shops' ? 913 : 377) + 'abc'.indexOf(id) * 4111; cache[key] = panels.map(() => { const c = document.createElement('canvas'); c.width = 712; c.height = 1024; const g = c.getContext('2d'); g.setTransform(2, 0, 0, 2, 0, 0); (kind === 'shops' ? shops : house)(g, 356);
+      grp.userData.setKind = (kind, id = '') => { const key = kind + id; if (grp.userData.key === key) return; grp.userData.kind = kind; grp.userData.key = key; if (grp.userData.near) { grp.userData.near.rotation.y = 0.33 + 'abc'.indexOf(id) * 1.7; grp.userData.sunFx?.(grp.userData.near.rotation.y); }
+        if (!cache[key]) { q = (kind === 'shops' ? 913 : 377) + 'abc'.indexOf(id) * 4111; cache[key] = panels.map((pm, k) => { const c = document.createElement('canvas'); c.width = 712; c.height = 1024; const g = c.getContext('2d'); g.setTransform(2, 0, 0, 2, 0, 0); const G = (kind === 'shops' ? shops : house)(g, 356); light(g, G, k);
           const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; }); }
         panels.forEach((m, k) => { m.material.map = cache[key][k]; m.material.needsUpdate = true; }); };
       grp.userData.setKind('houses'); }
-    grp.userData.near = layer(9.5, 10, 0, (g, w, h) => { g.clearRect(0, 0, w, h); g.strokeStyle = '#4a4038'; for (let k = 0; k < 7; k++) { const tx = 120 + k * 290 + r() * 80; g.lineWidth = 12; g.beginPath(); g.moveTo(tx, 512); g.lineTo(tx + (r() - 0.5) * 10, 230); g.stroke();
+    const TREES = [];
+    grp.userData.near = layer(9.5, 10, 0, (g, w, h) => { g.clearRect(0, 0, w, h); g.strokeStyle = '#4a4038'; for (let k = 0; k < 7; k++) { const tx = 120 + k * 290 + r() * 80; TREES.push(tx); g.lineWidth = 12; g.beginPath(); g.moveTo(tx, 512); g.lineTo(tx + (r() - 0.5) * 10, 230); g.stroke();
         for (let b = 0; b < 26; b++) { const a = -Math.PI / 2 + (r() - 0.5) * 2.0, l = 50 + r() * 110, by = 220 + r() * 90; g.lineWidth = 1 + r() * 3; g.beginPath(); g.moveTo(tx, by); const ex = tx + Math.cos(a) * l, ey = by + Math.sin(a) * l; g.quadraticCurveTo(tx + Math.cos(a) * l * 0.5 + (r() - 0.5) * 20, by + Math.sin(a) * l * 0.6, ex, ey); g.stroke(); } }
       g.fillStyle = '#5a5048'; g.fillRect(1010, 40, 10, 472); g.fillRect(960, 70, 110, 7); g.strokeStyle = '#2a2826'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, 90); g.quadraticCurveTo(500, 130, 1015, 73); g.quadraticCurveTo(1500, 120, 2048, 90); g.stroke(); }, true);
     const M = (c) => new THREE.MeshBasicMaterial({ color: c, fog: false }), zz = 0.002;
@@ -88,6 +110,25 @@ export function buildDoorTrans() {
     { const cf = new THREE.Mesh(new THREE.CylinderGeometry(7.2, 7.2, 0.15, 64, 1, true), M(0x9a968e)); cf.position.y = 0.075; grp.add(cf); }
     ring(7.45, 8.9, 0.15, 0xaaa69e); for (let k = 0; k < 48; k++) { const a = k / 48 * Math.PI * 2, j = new THREE.Mesh(new THREE.PlaneGeometry(1.45, 0.03).rotateX(-Math.PI / 2), M(0x8a867e)); j.position.set(Math.cos(a) * 8.17, 0.152, Math.sin(a) * 8.17); j.rotation.y = -a; grp.add(j); }
     ring(8.9, 9.6, 0.14, 0x6e6a4e); ring(9.6, 30, 0.13, 0x8a867c);
+    // m24 sun pass: long low-sun shadows of the near elms + pole across road/sidewalk, and warm light shafts slanting through the crowns
+    { const SUNA = 0.35, SX = Math.sin(SUNA), SZ = Math.cos(SUNA), EL = 18 * Math.PI / 180, T = Math.tan(EL), fx = new THREE.Group(); grp.add(fx);
+      const shM = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -2 });
+      const dec = new THREE.Mesh(new THREE.PlaneGeometry(64, 64).rotateX(-Math.PI / 2), shM); dec.position.y = 0.156; dec.renderOrder = 2; grp.add(dec);
+      const shaftT = (() => { const c = document.createElement('canvas'); c.width = 64; c.height = 256; const g = c.getContext('2d'); const lg = g.createLinearGradient(0, 0, 0, 256); lg.addColorStop(0, 'rgba(255,226,170,0)'); lg.addColorStop(0.3, 'rgba(255,226,170,.9)'); lg.addColorStop(0.8, 'rgba(255,220,160,.6)'); lg.addColorStop(1, 'rgba(255,220,160,0)'); g.fillStyle = lg; g.fillRect(0, 0, 64, 256);
+        const hg = g.createLinearGradient(0, 0, 64, 0); hg.addColorStop(0, 'rgba(0,0,0,1)'); hg.addColorStop(0.5, 'rgba(0,0,0,0)'); hg.addColorStop(1, 'rgba(0,0,0,1)'); g.globalCompositeOperation = 'destination-out'; g.fillStyle = hg; g.fillRect(0, 0, 64, 256); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+      const shaftM = new THREE.MeshBasicMaterial({ map: shaftT, transparent: true, opacity: 0.13, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
+      const D = new THREE.Vector3(-SX * Math.cos(EL), -Math.sin(EL), -SZ * Math.cos(EL)).normalize(), qa = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), D.clone().negate());
+      grp.userData.sunFx = (phi) => { for (const o of [...fx.children]) { fx.remove(o); o.geometry.dispose(); }
+        const c = document.createElement('canvas'); c.width = c.height = 1024; const g = c.getContext('2d'), P = (x, z) => [(x + 32) / 64 * 1024, (z + 32) / 64 * 1024]; let q2 = 991 + Math.round(phi * 100); const rr = () => (q2 = (q2 * 16807) % 2147483647) / 2147483647;
+        const at = (tx) => { const th = tx / 2048 * Math.PI * 2 + phi; return [Math.sin(th) * 9.5, Math.cos(th) * 9.5]; };
+        g.strokeStyle = 'rgba(22,26,44,.34)'; g.lineCap = 'round';
+        for (const tx of [...TREES, 1015]) { const [x, z] = at(tx), pole = tx === 1015, hT = pole ? 9.5 : 5.5, L = hT / T, [ax, ay] = P(x, z), [bx, by] = P(x - SX * L, z - SZ * L);
+          g.lineWidth = (pole ? 0.2 : 0.4) * 16; g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke();
+          if (!pole) { g.lineWidth = 1.6; for (let k = 0; k < 40; k++) { const t0 = 0.75 + rr() * 0.7, a = Math.atan2(-SZ, -SX) + (rr() - 0.5) * 1.6, l = (1.5 + rr() * 4) * 16, [cx, cy] = P(x - SX * L * t0, z - SZ * L * t0); g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.cos(a) * l, cy + Math.sin(a) * l); g.stroke(); } }
+          else { g.lineWidth = 0.12 * 16; const [ex, ey] = P(x - SX * L + SZ * 1.7, z - SZ * L - SX * 1.7), [fx2, fy2] = P(x - SX * L - SZ * 1.7, z - SZ * L + SX * 1.7); g.beginPath(); g.moveTo(ex, ey); g.lineTo(fx2, fy2); g.stroke(); } }   // crossarm
+        const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; if (shM.map) shM.map.dispose(); shM.map = t; shM.needsUpdate = true;
+        for (const tx of TREES) { const [x, z] = at(tx); if (z > 2) continue; for (let k = 0; k < 2; k++) { const ctr = new THREE.Vector3(x + (rr() - 0.5) * 2, 6.5 + rr() * 1.5, z + (rr() - 0.5) * 2).addScaledVector(D, 6);
+          for (const rot of [0, Math.PI / 2]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(0.7 + rr() * 0.8, 15), shaftM); m.position.copy(ctr); m.quaternion.copy(qa); m.rotateY(rot + rr()); m.renderOrder = 3; fx.add(m); } } } }; }
     return grp; })();
   const mhKind = () => { const S = window.__SEW, P = window.__G?.player, O = S?.def?.O; if (!S?.MANHOLES || !P) return ['houses', '']; let best = null, bd = 1e9;   // which manhole: street spot (going down) or pocket ladder (coming up)
     for (const m of S.MANHOLES) for (const [x, y] of [[m.x, m.y], O ? [O.x + m.u, O.y + m.v] : [1e9, 1e9]]) { const d = Math.hypot(P.p.x - x, P.p.y - y); if (d < bd) { bd = d; best = m; } }

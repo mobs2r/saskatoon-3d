@@ -31,7 +31,7 @@ export async function installCensus({ scene, life, ground, renderer, camera }) {
   // characters come out of the zombie budget (largest cells first, never below 0)
   const chars = () => (life?.npcs?.filter(g => !g.userData.dead).length || 0) + (life?.hordes || []).reduce((s, h) => s + h.ag.length, 0);
   { let cut = chars(); const big = [...cells.values()].sort((a, b) => b.n - a.n); for (let i = 0; cut > 0; i = (i + 1) % big.length) { if (big[i].n > 1) { big[i].n--; big[i].n0--; cut--; } } }
-  const grp = new THREE.Group(); grp.name = 'census'; scene.add(grp);
+  const grp = new THREE.Group(); grp.name = 'census'; grp.userData.noCast = true; scene.add(grp);   // m24 sun: crowd receives sun shadows, never casts (perf)
   const geoA = life?.hordeGeo || boxZombie(), mA = shambleMat(), mB = shambleMat();
   const A = new THREE.InstancedMesh(geoA, mA, CAP_A), B = new THREE.InstancedMesh(boxZombie(), mB, CAP_B);
   for (const im of [A, B]) { im.frustumCulled = false; im.count = 0; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); grp.add(im); }

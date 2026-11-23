@@ -16,6 +16,9 @@ export const PSX = {
     // up to 8 nearest point lights (fire barrels, lanterns, flashlight pools), world space: xyz + radius / rgb (daynight.js)
     uPL: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, -1e5, 0, 0.001)) },
     uPLc: { value: Array.from({ length: 8 }, () => new THREE.Vector3(0, 0, 0)) },
+    // m24 sun pass (sun.js): shadow cascade + broken-overcast cloud mask on the sun term
+    uShadowMap: { value: null }, uShadowM: { value: new THREE.Matrix4() }, uShadowOn: { value: 0 }, uShadowTexel: { value: new THREE.Vector2(1 / 2048, 1 / 2048) },
+    uShadowTint: { value: new THREE.Color(0.90, 0.95, 1.07) }, uDepthPass: { value: 0 }, uCloud: { value: 0.55 },
   },
 };
 
@@ -26,6 +29,7 @@ const VERT_HEAD = /* glsl */`
 uniform vec2 uSnap; uniform vec3 uSunDirV; uniform vec3 uUpV; uniform vec3 uSunCol; uniform vec3 uSky; uniform vec3 uGround; uniform vec2 uFog; uniform float uTime;
 uniform vec2 uUvScale; uniform float uWave; uniform vec4 uPL[8]; uniform vec3 uPLc[8];
 varying vec3 vUvw; varying vec3 vLight; varying float vFog; varying vec3 vWorld; varying float vUpN; varying float vCamD;
+uniform mat4 uShadowM; varying vec3 vSunL; varying vec4 vShadowC;
 #ifdef USE_CELL
 attribute float cell; varying float vCell;
 #endif
@@ -58,7 +62,8 @@ void main(){
   #ifdef FOLIAGE
     sun = 0.6; hemi = 0.8;
   #endif
-  vLight = mix(uGround, uSky, hemi) + uSunCol * sun;
+  vLight = mix(uGround, uSky, hemi) + uSunCol * sun; vSunL = uSunCol * sun;
+  { vec3 wn = normalize((vec4(n, 0.0) * viewMatrix).xyz); vShadowC = uShadowM * vec4(vWorld + wn * 0.22, 1.0); }   // normal-offset (no acne at the low Nov sun)
   for (int i = 0; i < 8; i++) { float dd = distance(vWorld, uPL[i].xyz) / uPL[i].w; float a = clamp(1.0 - dd, 0.0, 1.0); vLight += uPLc[i] * a * a * (0.55 + 0.45 * hemi); }
   // vertex snapping to a low-res grid
   vec4 p = gl_Position;
@@ -89,6 +94,21 @@ uniform sampler2D map; uniform vec3 tint; uniform float uAlphaTest; uniform vec3
 uniform vec2 uAtlas; // cells per row/col
 varying vec3 vUvw; varying vec3 vLight; varying float vFog; varying vec3 vWorld; varying float vUpN; varying float vCamD;
 #include <color_pars_fragment>
+uniform sampler2D uShadowMap; uniform float uShadowOn; uniform vec2 uShadowTexel; uniform vec3 uShadowTint; uniform float uDepthPass; uniform float uCloud;
+varying vec3 vSunL; varying vec4 vShadowC;
+float psxHash2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float psxNoise2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(psxHash2(i),psxHash2(i+vec2(1,0)),f.x), mix(psxHash2(i+vec2(0,1)),psxHash2(i+vec2(1,1)),f.x), f.y); }
+vec3 sunLight(vec3 L){
+  if (uShadowOn < 0.5) return L;
+  float sh = 1.0; vec3 s = vShadowC.xyz / vShadowC.w;
+  if (s.x > 0.0 && s.x < 1.0 && s.y > 0.0 && s.y < 1.0 && s.z < 1.0) { float acc = 0.0;
+    for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) acc += step(s.z - 0.0009, texture2D(uShadowMap, s.xy + vec2(float(i), float(j)) * uShadowTexel * 1.25).r);
+    vec2 e = abs(s.xy - 0.5) * 2.0; sh = mix(acc / 9.0, 1.0, smoothstep(0.82, 1.0, max(e.x, e.y))); }
+  vec2 cw = vWorld.xz * 0.0045 + vec2(uTime * 0.006, uTime * 0.0025);   // broken overcast: slow cloud patches dim the sun (never a clear blue day)
+  float cl = smoothstep(0.30, 0.72, psxNoise2(cw) * 0.7 + psxNoise2(cw * 2.7 + 3.1) * 0.3); float sunK = mix(1.0 - uCloud, 1.0, cl) * sh;
+  vec3 amb = L - vSunL; return amb * mix(uShadowTint, vec3(1.0), sunK * 0.6) + vSunL * sunK;
+}
+
 #ifdef USE_CELL
 varying float vCell;
 #endif
@@ -109,6 +129,7 @@ void main(){
     vec4 t = texture2D(map, uv);
   #endif
   if (t.a < uAlphaTest) discard;
+  if (uDepthPass > 0.5) { gl_FragColor = vec4(1.0); return; }
   #ifdef FOLIAGE
     if (vCamD < 3.2) discard;        // don't let branch cards fill the screen when the camera is in a tree
   #endif
@@ -127,11 +148,11 @@ void main(){
     #endif
     col *= vColor.rgb;
   #endif
-  col *= vLight;
+  vec3 Ls = sunLight(vLight); col *= Ls;
   #ifdef SNOW
     // very light dusting only on up-facing surfaces (roofs), patchy
     float sn = smoothstep(0.75, 0.95, vUpN) * smoothstep(0.62, 0.8, vnoise(vWorld.xz * 0.35) * 0.7 + vnoise(vWorld.xz * 1.7) * 0.3) * uSnow;
-    col = mix(col, vec3(0.86, 0.88, 0.92) * vLight * 1.1, sn);
+    col = mix(col, vec3(0.86, 0.88, 0.92) * Ls * 1.1, sn);
   #endif
   col = mix(col, uFogCol, vFog);
   #ifdef BLEND
@@ -233,6 +254,22 @@ export function terrainMaterial(T, meta) {
     fragmentShader: /* glsl */`
       uniform sampler2D gm, tGrass, tLeaves, tSnow, tDirt, tConc, tAsph, tRock; uniform vec4 uRegion; uniform vec3 uFogCol; uniform float uSnowAmt; uniform sampler2D uFarm; uniform vec4 uFarmR; uniform float uFarmOn;
       varying vec3 vUvw; varying vec3 vLight; varying float vFog; varying vec3 vWorld; varying float vUpN;
+      uniform float uTime;
+      uniform sampler2D uShadowMap; uniform float uShadowOn; uniform vec2 uShadowTexel; uniform vec3 uShadowTint; uniform float uDepthPass; uniform float uCloud;
+      varying vec3 vSunL; varying vec4 vShadowC;
+      float psxHash2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float psxNoise2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(psxHash2(i),psxHash2(i+vec2(1,0)),f.x), mix(psxHash2(i+vec2(0,1)),psxHash2(i+vec2(1,1)),f.x), f.y); }
+      vec3 sunLight(vec3 L){
+        if (uShadowOn < 0.5) return L;
+        float sh = 1.0; vec3 s = vShadowC.xyz / vShadowC.w;
+        if (s.x > 0.0 && s.x < 1.0 && s.y > 0.0 && s.y < 1.0 && s.z < 1.0) { float acc = 0.0;
+          for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) acc += step(s.z - 0.0009, texture2D(uShadowMap, s.xy + vec2(float(i), float(j)) * uShadowTexel * 1.25).r);
+          vec2 e = abs(s.xy - 0.5) * 2.0; sh = mix(acc / 9.0, 1.0, smoothstep(0.82, 1.0, max(e.x, e.y))); }
+        vec2 cw = vWorld.xz * 0.0045 + vec2(uTime * 0.006, uTime * 0.0025);   // broken overcast: slow cloud patches dim the sun (never a clear blue day)
+        float cl = smoothstep(0.30, 0.72, psxNoise2(cw) * 0.7 + psxNoise2(cw * 2.7 + 3.1) * 0.3); float sunK = mix(1.0 - uCloud, 1.0, cl) * sh;
+        vec3 amb = L - vSunL; return amb * mix(uShadowTint, vec3(1.0), sunK * 0.6) + vSunL * sunK;
+      }
+      
       float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
         return mix(mix(hash(i),hash(i+vec2(1,0)),f.x), mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x), f.y); }
@@ -319,7 +356,7 @@ export function terrainMaterial(T, meta) {
         // sparse dusting: only strongest patches, broken up at fine scale
         float sn = smoothstep(0.55, 0.95, m.b) * smoothstep(0.55, 0.75, vnoise(wxy * 1.3)) * uSnowAmt;
         base = mix(base, texture2D(tSnow, uv).rgb, sn);
-        vec3 col = base * vLight;
+        vec3 col = base * sunLight(vLight);
         col = mix(col, uFogCol, vFog);
         gl_FragColor = vec4(col, 1.0);
       }`,

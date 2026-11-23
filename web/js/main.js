@@ -76,6 +76,7 @@ import { buildExpo } from './expo.js';
 import { buildListings } from './listings.js';
 import { buildSewers } from './sewers.js';
 import { installFuel } from './fuel.js';
+import { installSun } from './sun.js';
 import { buildEsko } from './esso.js';
 import { installCensus } from './census.js';
 import { prepRiverLanding, buildRiverLanding } from './riverlanding.js';
@@ -148,9 +149,9 @@ async function main() {
   const rt = new THREE.WebGLRenderTarget(16, 16, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true });
   // post: early-2000s compact digicam look — warm/yellow cast, lifted blacks, soft bloom, mild vignette, slight chromatic softness. No dithering.
   const post = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
-    uniforms: { t: { value: rt.texture }, px: { value: new THREE.Vector2(1 / 320, 1 / 240) }, uGrade: { value: Q.get('grade') === '0' ? 0 : 1 }, uNight: { value: 0 }, uTime: { value: 0 }, uGrain: { value: POSTOPT.grain }, uVig: { value: POSTOPT.vig }, uDither: { value: POSTOPT.dither } }, depthTest: false, depthWrite: false,
+    uniforms: { t: { value: rt.texture }, px: { value: new THREE.Vector2(1 / 320, 1 / 240) }, uGrade: { value: Q.get('grade') === '0' ? 0 : 1 }, uNight: { value: 0 }, uTime: { value: 0 }, uGrain: { value: POSTOPT.grain }, uVig: { value: POSTOPT.vig }, uDither: { value: POSTOPT.dither }, uDepth: { value: null }, uSunS: { value: new THREE.Vector3(0.5, 0.5, 0) } }, depthTest: false, depthWrite: false,
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-    fragmentShader: `uniform sampler2D t; uniform vec2 px; uniform float uGrade; uniform float uNight; uniform float uTime, uGrain, uVig, uDither; varying vec2 vUv;
+    fragmentShader: `uniform sampler2D t; uniform sampler2D uDepth; uniform vec3 uSunS; uniform vec2 px; uniform float uGrade; uniform float uNight; uniform float uTime, uGrain, uVig, uDither; varying vec2 vUv;
       float bayer2(vec2 a){ a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }
       float bayer4(vec2 a){ return bayer2(0.5 * a) * 0.25 + bayer2(a) - 0.5; }
       float h12(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
@@ -165,6 +166,10 @@ async function main() {
         vec3 bl = vec3(0.0); float wsum = 0.0;
         for (int i = -2; i <= 2; i++) for (int j = -2; j <= 2; j++) { if (abs(float(i)) + abs(float(j)) > 3.0) continue; vec2 o = vec2(float(i), float(j)) * px * 2.5; vec3 s = texture2D(t, vUv + o).rgb; float w = 1.0 / (1.0 + float(i*i + j*j)); bl += max(s - 0.78, 0.0) * w; wsum += w; }
         c += bl / wsum * 0.9;   // M10: toned down (sun read as a blown-out halo)
+        if (uSunS.z > 0.001) { vec2 sd = (vUv - uSunS.xy) * vec2(px.y / px.x, 1.0); float rd = length(sd), acc = 0.0;   // m24 sun pass: crepuscular shafts = radial march toward the sun over the sky mask (depth past ~1.5 km); 14 taps, skipped far from the sun (perf)
+          if (rd < 1.6) { vec2 dl = (uSunS.xy - vUv) / 14.0; vec2 q = vUv + dl * h12(gl_FragCoord.xy); float w = 1.0;
+            for (int i = 0; i < 14; i++) { q += dl; float sk = step(0.99983, texture2D(uDepth, clamp(q, 0.0, 1.0)).r); acc += sk * w; w *= 0.89; } acc *= 1.22; }
+          c += vec3(1.0, 0.84, 0.60) * (acc / 9.0 * 0.16 * exp(-rd * 1.6) + exp(-rd * 7.0) * 0.16 + exp(-rd * 22.0) * 0.18) * uSunS.z; }
         // M12 (user t387u 'resident evil og / silent hill og'): cold, desaturated PS1 survival-horror grade. Day stays bright overcast
         // (lifted mids), shadows sink deeper, faint green-grey cast; optional film grain + vignette; 4x4 ordered dither into 5-bit colour.
         float l = dot(c, vec3(0.299, 0.587, 0.114));
@@ -432,6 +437,7 @@ async function main() {
   // on board: Skate cam — low and close behind the board, follows the board heading; mouse look is a temporary offset.
   const cam = { yaw: Math.PI / 2, pitch: 0.18, dist: 4.2, off: 0, lastLook: -10, cur: null };
   const sunDir = new THREE.Vector3(-0.55, 0.32, 0.45).normalize();   // low November sun from the south-west, behind cloud
+  const _sv = new THREE.Vector3(); let SUN = null; try { SUN = installSun({ renderer, scene, camera, sunDir, Q }); } catch (e) { console.warn('sun', e); }   // m24 sun pass: shadow cascade (sun.js)
   const clock = new THREE.Clock(); let frames = 0;
   if (FIXED) clock.getDelta = function () { this.elapsedTime += 1 / FPS; return 1 / FPS; };   // virtual clock: animation time follows frames, not wall time
   const fixedCam = setupShot(SHOT, player, cam, S, ground, PH);
@@ -578,6 +584,7 @@ async function main() {
     scene.updateMatrixWorld(true); CHUNK = chunkStatic(scene, { skip: [o => (inGrp(o, ['eastside']) && !inGrp(o, ['eastcoast'])) || inGrp(o, ['cars', 'traffic', 'npcs', 'player'])] }); if (window.__QA) window.__QA.CHUNK = CHUNK; } catch (e) { console.warn('chunker', e); }
   window.__SETPIECES = { INT, VIC, MQ };
   let EYES = null; try { EYES = new EyeFX({ camera, rt }); EYES.lists = [() => MS?.zombies || [], () => LIFE?.zombies || []]; EYES.hordes = () => LIFE?.hordes || []; EYES.hordeEye = LIFE?.hordeGeo?.userData?.eye; EYES.resize(IW, IH); window.__EYES = EYES; } catch (e) { console.warn('eyes', e); }
+  post.material.uniforms.uDepth.value = rt.depthTexture || null;   // m24 sun pass: god-ray sky mask
   try { if (EYES && renderer.compileAsync) renderer.compileAsync(EYES.scene, camera).catch(() => {}); } catch (e) { console.warn('eyes prewarm', e); }   // m24 r2: the 2 Broadway first-visit programs = EyeFX ribbon + glow (own scene, first drawn when lit eyes appear)
   let EGG = null; try { EGG = new Easter({ scene, ground, player, missions: MS }); window.__EGG = EGG; } catch (e) { console.warn('easter', e); }
   let VEH = null; try { VEH = new VehicleManager({ scene, ground, col, player, input, cars: CARS }); window.__VEH = VEH; } catch (e) { console.warn('vehicle', e); }
@@ -670,7 +677,9 @@ async function main() {
     DAY.update(ui.paused ? 0 : dt, clock.elapsedTime, camera); window.__FOGOVR?.(PSX.uniforms); scene.fog.color.copy(PSX.uniforms.uFogCol.value); scene.fog.near = PSX.uniforms.uFog.value.x; scene.fog.far = PSX.uniforms.uFog.value.y * 1.1; CHUNK?.update(camera, PSX.uniforms.uFog.value.y * 1.1); CARS?.userData.cull?.(camera, PSX.uniforms.uFog.value.y * 1.1); GH?.update(dt, cam.yaw); PSX.uniforms.uTime.value = clock.elapsedTime; CARS?.userData.update(clock.elapsedTime);
     updateRigs(SHOT ? 1 / 30 : dt, camera); camera.updateMatrixWorld(); EYES?.update(SHOT ? 1 / 30 : dt, player);
     if (DT?.active && !window.__NORENDER) { renderer.setRenderTarget(null); renderer.render(DT.scene, DT.cam); if (window.__INT) window.__INT.fade.style.opacity = String(DT.fade()); if (DT.st.t + 0.06 >= DT.DUR && window.__INT) setTimeout(() => window.__INT.fade.style.opacity = '0', 40); }
-    else if (!window.__NORENDER) { post.material.uniforms.uTime.value = performance.now() / 1000; renderer.setRenderTarget(rt); renderer.render(scene, camera); renderer.setRenderTarget(null); renderer.render(postScene, postCam); EYES?.render(renderer); }   // __NORENDER: trailer preview fast-forward   // eyes after the grade: never yellowed or fogged
+    else if (!window.__NORENDER) { try { if (window.__NOSUN) PSX.uniforms.uShadowOn.value = 0; else SUN?.update(SHOT ? 1 / 30 : dt); } catch (e) { console.warn('sun', e); SUN = null; }
+      { const su = post.material.uniforms.uSunS.value, D = window.__DAY; _sv.copy(camera.position).addScaledVector(sunDir, 2000).project(camera); const on = _sv.z < 1 && post.material.uniforms.uDepth.value && !window.__INT?.inside && camera.position.z < 20000;
+        const ux = _sv.x * 0.5 + 0.5, uy = _sv.y * 0.5 + 0.5, edge = 1 - Math.min(1, Math.max(0, Math.max(-ux, ux - 1, -uy, uy - 1) / 0.45)); su.set(ux, uy, on && !window.__NORAYS ? edge * (1 - (D?.n || 0)) * Math.min(1, Math.max(0, ((D?.sunAlt ?? 0) - 1) / 6)) * 0.85 : 0); } post.material.uniforms.uTime.value = performance.now() / 1000; renderer.setRenderTarget(rt); renderer.render(scene, camera); renderer.setRenderTarget(null); renderer.render(postScene, postCam); EYES?.render(renderer); }   // __NORENDER: trailer preview fast-forward   // eyes after the grade: never yellowed or fogged
     hud(player, ui, PH, input);
     if (SHOT && frames === (fixedCam?.frames || 40)) window.__shotReady = true;
   }

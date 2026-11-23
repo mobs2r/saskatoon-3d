@@ -22,7 +22,7 @@ export function makeDay({ PSX, sky, post, Q, sunDir, save }) {
   // light, ~6 h before dark) instead of 15:00 / the saved clock (which often resumed at dusk or night). ?resumeclock restores the old behaviour.
   const start = Q.has('night') ? 23 : Q.has('time') ? parseFloat(Q.get('time')) : (Q.has('resumeclock') && save && save.clock != null ? save.clock : 11.0);
   // M11: brighter day — lift the overcast sky/ground fill and the sun a little (night colours untouched, they lerp to N)
-  D.uSky.multiplyScalar(1.14); D.uGround.multiplyScalar(1.22); D.uSunCol.multiplyScalar(1.22); D.uFogCol.set(0.66, 0.70, 0.765);   /* M12: Silent Hill haze — pale neutral grey fog (bright overcast day, not brown) */
+  D.uSky.multiplyScalar(1.0); D.uGround.multiplyScalar(1.08); D.uSunCol.setRGB(0.95, 0.82, 0.61);   /* m24 sun pass: warm low sun carries more of the light (shadows read), ambient a touch lower; average stays bright */ D.uFogCol.set(0.66, 0.70, 0.765);   /* M12: Silent Hill haze — pale neutral grey fog (bright overcast day, not brown) */
   const api = { h: start, phase: save?.moonPhase ?? 0.6, rate: Q.has('timelock') ? 0 : 1 / 60, n: 0, dusk: 0, sunAlt: 0, moonAlt: 0,
     sun: new THREE.Vector3(), moon: new THREE.Vector3(), lights: [], _pl: [],
     set(h) { api.h = ((h % 24) + 24) % 24; api.apply(); },

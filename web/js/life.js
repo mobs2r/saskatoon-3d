@@ -217,7 +217,7 @@ export class Life {
     const base = tmp ? mergeGeos(geos) : bakeZombie(); this.hordeGeo = base;   // rigged build: one posed player-model zombie, instanced
     const mk = (name, pts, w, count, spill, msg) => {
       const L = []; let tot = 0; for (let i = 0; i < pts.length - 1; i++) { const d = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]); L.push(d); tot += d; }
-      const im = new THREE.InstancedMesh(base, new THREE.MeshBasicMaterial({ vertexColors: true }), count); im.frustumCulled = false; this.grp.add(im);
+      const im = new THREE.InstancedMesh(base, new THREE.MeshBasicMaterial({ vertexColors: true }), count); im.frustumCulled = false; im.userData.noCast = true; this.grp.add(im);
       const ag = []; const col = new THREE.Color();
       for (let k = 0; k < count; k++) {
         let d = Math.random() * tot, i = 0; while (i < L.length - 1 && d > L[i]) { d -= L[i]; i++; } const a = pts[i], b = pts[i + 1], t = d / L[i];
