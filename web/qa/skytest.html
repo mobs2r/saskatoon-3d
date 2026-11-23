@@ -1,0 +1,11 @@
+<!doctype html><html><head><script type="importmap">{"imports":{"three":"../vendor/three/three.module.js","three/addons/":"../vendor/three/addons/"}}</script></head><body style="margin:0">
+<script type="module">
+// m25 sky QA: renders only buildSky() with a low November sun; ?yaw=deg&pitch=deg&t=seconds
+import * as THREE from 'three'; import { buildSky } from '../js/world.js';
+const q = new URLSearchParams(location.search), R = new THREE.WebGLRenderer(); R.setSize(960, 540); document.body.appendChild(R.domElement);
+const sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera(70, 960 / 540, 1, 9000), T = { sky: new THREE.Texture() };
+const S = buildSky(T); sc.add(S); const U = S.material.uniforms; U.uFogC.value.setRGB(0.78, 0.80, 0.82); U.uTime.value = +(q.get('t') || 100); U.uNight.value = +(q.get('night') || 0); U.uDusk.value = +(q.get('dusk') || 0);
+const alt = +(q.get('alt') || 16) * Math.PI / 180, az = 0; U.uSunD.value.set(Math.sin(az) * Math.cos(alt), Math.sin(alt), Math.cos(az) * Math.cos(alt));
+const yaw = +(q.get('yaw') || 0) * Math.PI / 180, pitch = +(q.get('pitch') || 10) * Math.PI / 180;
+cam.lookAt(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)); R.render(sc, cam); window.__done = true;
+</script></body></html>

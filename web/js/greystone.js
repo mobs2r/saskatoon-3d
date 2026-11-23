@@ -8,7 +8,7 @@ import { logo063, stripe063, bucketPylon } from './brand063.js';
 export const GREY_CARS = [   // nose-in at the store front (a = -90 faces south) + the shop's service van
   ...[[2268.5, 'silver', 'civic'], [2271.4, 'black', 'sunfire'], [2277.2, 'navy', 'caravan'], [2280.1, 'white', 'civic'], [2286.0, 'champagne', 'sunfire'], [2291.8, 'maroon', 'f150']]
     .map(([x, c, m]) => ({ m, x, y: -114.6, a: -90, c })),
-  { m: 'caravan', x: 2262.8, y: -97.0, a: 0, c: 'yellow' }];   // m22: moved into the ref frame (was 2240.2,-124 behind the shop)
+];   // m25: the shop's yellow van is now a modelled step van (buildGreystone below), not a parked caravan
 export function buildGreystone({ scene, ground, col, T }) {
   const K = new Kit({ col, ground, name: 'greystone' }), gz = (x, y) => ground.at(x, y), grp = new THREE.Group(); grp.name = 'greystone';
   // lot: terrain-following asphalt (3 rects so it never runs under the mall's north arm), 0.1 m over the ground
@@ -28,14 +28,14 @@ export function buildGreystone({ scene, ground, col, T }) {
   const fy = -117.75, fz = gz(2281, fy - 0.5);
   const brick = mat({ map: T.brick || T.concrete, tint: 0x9a5a44 });
   K.box(2281, fy + 0.2, fz, 30, 0.4, 0.7, brick);                          // knee wall
-  for (const x of [2266.3, 2281, 2295.7]) K.box(x, fy + 0.25, fz, 0.9, 0.5, 5.9, brick);   // m22: to the raised 6.0 m roof
+  for (const x of [2266.3, 2281, 2295.7]) K.box(x, fy + 0.25, fz, 0.9, 0.5, 4.7, brick);   // m25: strip back down to 4.8 m (ref: low store)
   K.plane(2273.6, fy + 0.46, fz + 2.0, 13.8, 2.6, basic(0x23292c), Math.PI); K.plane(2288.4, fy + 0.46, fz + 2.0, 13.8, 2.6, basic(0x23292c), Math.PI);   // glass (m22: 2.6 m tall)
   const s063 = stripe063(2048, 128, 'COFFEE · PIZZA · BIG GULCH · ATM');   // m23: 0.63 (user's 7-Eleven parody brand) stripe band (replaced the old placeholder text sign)
-  K.box(2281, fy + 0.45, fz + 3.4, 30.6, 0.9, 2.5, mat(0x5a4636));   // m22: tall dark-brown fascia band (ref), 3.4..5.9 m
-  K.box(2281, fy + 0.95, fz + 3.3, 30.6, 0.12, 0.12, mat(0x2a2420));   // drip edge
-  K.plane(2281, fy + 0.92, fz + 4.65, 28, 1.75, new THREE.MeshBasicMaterial({ map: s063, fog: true }), Math.PI);
+  K.box(2281, fy + 0.45, fz + 2.9, 30.6, 0.9, 1.95, mat(0x5a4636));   // dark-brown fascia band (ref), m25: 2.9..4.85 m
+  K.box(2281, fy + 0.95, fz + 2.8, 30.6, 0.12, 0.12, mat(0x2a2420));   // drip edge
+  K.plane(2281, fy + 0.92, fz + 3.9, 28, 1.45, new THREE.MeshBasicMaterial({ map: s063, fog: true }), Math.PI);
   const lgM = new THREE.MeshBasicMaterial({ map: logo063(), fog: true });
-  K.plane(2290.5, fy + 0.98, fz + 4.7, 2.4, 2.4, lgM, Math.PI);   // logo badge proud of the band (viewer's left end, as on the Broadway 0.63)
+  K.plane(2290.5, fy + 0.98, fz + 3.9, 1.9, 1.9, lgM, Math.PI);   // logo badge proud of the band (viewer's left end, as on the Broadway 0.63)
   { const dm = basic(0x141618); K.plane(2276.5, fy + 0.5, fz + 1.75, 2.0, 2.3, dm, Math.PI);   // double glass door with the 0.63 decals
     for (const x of [2276.0, 2277.0]) K.plane(x, fy + 0.53, fz + 1.75, 0.5, 0.5, lgM, Math.PI); }
   { const bx = 2277.5, by = -96.5; grp.add(bucketPylon(new THREE.Vector3(bx, gz(bx, by), -by), { h: 7.5 }).grp); }   // spinning 0.63 bucket pylon at the lot front (ref: pylon ~35 deg left of the 180 view)
@@ -52,6 +52,35 @@ export function buildGreystone({ scene, ground, col, T }) {
     K.box(2255.85, ny + 0.95, nz + 3.4, 14.4, 0.12, 0.12, red);
     for (const x of [2252.0, 2257.2]) K.plane(x, ny + 0.06, nz + 1.9, 4.0, 3.8, door, Math.PI);
     K.plane(2261.2, ny + 0.06, nz + 1.5, 2.4, 2.2, basic(0x23292c), Math.PI); }
+  // m25 A-OK front polish (2009 ref): arched barrel-roof gable standing above the strip, ribbed, red base stripe, tire display + picnic table
+  { const ny = -111.45, nz = gz(2256, ny + 0.6), cx = 2255.85, W = 14.4, z0 = nz + 4.85, rise = 2.3;
+    const sh = new THREE.Shape(); sh.moveTo(-W / 2, 0); for (let i = 0; i <= 20; i++) { const t = i / 20, x = -W / 2 + W * t; sh.lineTo(x, rise * Math.sin(Math.PI * t)); } sh.lineTo(-W / 2, 0);
+    const ag = new THREE.ShapeGeometry(sh); ag.rotateY(Math.PI); ag.translate(cx, z0, -(ny + 0.88)); K.geo(ag, mat(0xd8d6d0));
+    const bg = new THREE.ShapeGeometry(sh); bg.translate(cx, z0, -(ny + 0.80)); K.geo(bg, mat(0xb8b6b0));   // back face
+    for (let i = 1; i < 8; i++) { const t = i / 8, x = cx - W / 2 + W * t, hh = rise * Math.sin(Math.PI * t); K.box(x, ny + 0.92, z0, 0.14, 0.08, hh, mat(0xa8a8a4)); }   // ribs
+    for (let i = 0; i < 20; i++) { const t0 = i / 20, t1 = (i + 1) / 20, x0 = cx - W / 2 + W * t0, x1 = cx - W / 2 + W * t1, h0 = rise * Math.sin(Math.PI * t0), h1 = rise * Math.sin(Math.PI * t1);   // red trim along the arch
+      K.beam([x0, ny + 0.95, z0 + h0], [x1, ny + 0.95, z0 + h1], 0.16, red); }
+    K.box(cx, ny + 0.5, z0 - 0.05, W + 0.2, 0.5, 0.12, red);   // eave line under the arch
+    K.box(cx, ny + 0.55, nz, W, 0.2, 0.5, red);   // red base stripe
+    const tire = mat(0x1a1a1c), rim = mat(0x9a9ea2);   // tire display rack by the office door + stacked tires
+    for (let k = 0; k < 4; k++) for (let j = 0; j < 3; j++) { K.cyl(2259.2 + k * 0.7, ny + 1.0, nz + 0.12 + j * 0.25, 0.34, 0.22, tire, { seg: 12 }); }
+    K.box(2260.2, ny + 1.0, nz, 3.0, 0.6, 0.1, mat(0x5a5a5c));
+    for (let k = 0; k < 3; k++) K.cyl(2263.6, ny + 1.6, nz + k * 0.24, 0.36, 0.23, tire, { seg: 12 });
+    const wood = mat(0x8a6a48);   // picnic table on the grass strip (ref: beside the van)
+    { const tx = 2266.8, ty = -100.6, tz = gz(tx, ty); K.box(tx, ty, tz + 0.72, 1.8, 0.8, 0.06, wood); for (const dy of [-0.65, 0.65]) K.box(tx, ty + dy, tz + 0.42, 1.8, 0.28, 0.05, wood);
+      for (const dx of [-0.7, 0.7]) K.box(tx + dx, ty, tz, 0.08, 1.5, 0.42, wood); for (const dx of [-0.7, 0.7]) K.box(tx + dx, ty, tz, 0.08, 0.1, 0.72, wood); } }
+  // m25: the shop's yellow step van (ref: boxy Grumman-style walk-in van with the A-OK logo), replaces the caravan stand-in
+  { const vx = 2262.8, vy = -97.0, vz = gz(vx, vy), yel = mat(0xe8c41a), blk = mat(0x161618), gl = basic(0x2a3238), L = 6.2, Wv = 2.3;
+    K.box(vx - 0.6, vy, vz + 0.55, 4.9, Wv, 2.45, yel, { c: true });          // walk-in box body
+    K.box(vx + 2.35, vy, vz + 0.55, 1.4, Wv - 0.04, 1.75, yel);                // cab
+    K.box(vx + 3.2, vy, vz + 0.55, 0.45, Wv - 0.3, 0.75, yel);                 // short nose
+    K.plane(vx + 3.06, vy, vz + 1.85, 0.02 + Wv - 0.3, 0.75, gl, Math.PI / 2); // windshield
+    for (const sd of [-1, 1]) K.plane(vx + 2.4, vy + sd * (Wv / 2 + 0.01), vz + 1.75, 0.9, 0.6, gl, sd > 0 ? 0 : Math.PI);   // cab side windows
+    K.box(vx + 3.45, vy, vz + 0.45, 0.12, Wv - 0.1, 0.28, mat(0xb8bcc0));      // bumper
+    for (const [dx, sd] of [[-2.0, -1], [-2.0, 1], [2.3, -1], [2.3, 1]]) K.cyl(vx + dx, vy + sd * (Wv / 2 - 0.12), vz + 0.27, 0.42, 0.3, blk, { rx: Math.PI / 2, seg: 12 });
+    const vs = signTex(512, 160, '#e8c41a', [{ t: 'A-OK', size: 66, color: '#c82020', y: 62 }, { t: 'TIRE & AUTO SERVICE', size: 34, color: '#1c3a8a', y: 122 }], { grime: 40 });
+    const vm = new THREE.MeshBasicMaterial({ map: vs, fog: true });
+    K.plane(vx - 0.6, vy - Wv / 2 - 0.02, vz + 2.0, 3.6, 1.1, vm, 0); K.plane(vx - 0.6, vy + Wv / 2 + 0.02, vz + 2.0, 3.6, 1.1, vm, Math.PI); }
   for (const y of [-120.5, -131.0, -141.5]) K.plane(ex + 0.05, y, ez + 1.8, 4.2, 3.6, door, Math.PI / 2);
   // pylons: A-OK (red/white, BATTERIES strip) by the lot entrance; plaza pylon by Grosvenor
   const dark = mat(0x2a2a2c), steel = mat(0x8a8e90);

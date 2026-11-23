@@ -768,13 +768,27 @@ export function buildSky(T) {
         /* M12 (user t386/t387u: brighter overcast November day, Silent Hill haze): procedural cloud deck instead of the dark sky.png dome.
            Layered fbm on a flat cloud plane: pale grey-white base, darker rolling underbellies, a brighter sun patch; melts into the fog
            colour at the horizon so the fog wall and the sky are one haze. */
-        vec2 cp = d.xz / (max(d.y, 0.0) + 0.12); float cl = fbm(cp * 0.9 + vec2(uTime * 0.004, 0.0)), cl2 = fbm(cp * 2.7 - vec2(0.0, uTime * 0.006));
-        float sdu = max(dot(d, uSunD), 0.0);
-        vec3 c = mix(vec3(0.64, 0.68, 0.74), vec3(0.88, 0.89, 0.91), smoothstep(0.25, 0.75, cl)) * (0.94 + 0.12 * cl2);   // m24: brighter, faintly blue overcast (2009 refs sky L~190, b>r)
-        c += vec3(0.10, 0.10, 0.09) * pow(sdu, 6.0);
-        c = mix(uFogC, c, smoothstep(0.0, 0.32, max(d.y, 0.0)));
-        float sd = max(dot(d, uSunD), 0.0);
-        c += vec3(1.0, 0.95, 0.82) * (pow(sd, 2400.0) * 0.32 + pow(sd, 90.0) * 0.05) * smoothstep(-0.05, 0.03, uSunD.y);   // sun through thin cloud
+        /* m25 sky (user t421u 'next step & beyond'): late-November graded sky + stratocumulus deck with gaps and sunlit edges, so the
+           low sun disc, halo and post rays read against it. Warm pale gold near the sun, steel blue-grey aloft, cooler opposite. */
+        vec2 cp = d.xz / (max(d.y, 0.0) + 0.10); float sdu = max(dot(d, uSunD), 0.0); float up = smoothstep(0.0, 0.40, max(d.y, 0.0));
+        vec2 hz0 = normalize(d.xz + 1e-4), sz0 = normalize(uSunD.xz + 1e-4); float toS = dot(hz0, sz0) * 0.5 + 0.5;
+        vec3 sky = mix(vec3(0.74, 0.77, 0.80), vec3(0.42, 0.52, 0.66), up);                          // pale horizon -> steel blue aloft
+        sky = mix(sky * vec3(0.93, 0.97, 1.04), sky, toS);                                           // cooler opposite the sun
+        sky = mix(sky, vec3(0.96, 0.86, 0.66), pow(sdu, 10.0) * 0.6);               // warm pale gold around the low sun
+        vec2 dr = vec2(uTime * 0.0035, uTime * 0.0012), so = normalize(uSunD.xz + 1e-4) * 0.22;
+        float f1 = fbm(cp * 1.6 + dr), f2 = fbm(cp * 4.2 - dr * 1.7 + 4.2), fs = fbm((cp + so) * 1.6 + dr);
+        float cov = smoothstep(0.36, 0.56, f1 * 0.7 + f2 * 0.3) * (1.0 - smoothstep(0.0, 0.55, uNight));   // user t422u: the deck clears as night falls, so stars + aurora are never covered                                    // stratocumulus cells with gaps
+        float thick = smoothstep(0.46, 0.72, f1 * 0.8 + f2 * 0.2);                                                     // darker, denser cores
+        vec3 cloud = mix(vec3(0.72, 0.73, 0.76), vec3(0.42, 0.44, 0.50), thick) * (0.90 + 0.16 * f2);
+        float edge = clamp((f1 - fs) * 4.0, 0.0, 1.0) * (1.0 - thick);                                // side facing the sun = silver lining
+        cloud += vec3(1.0, 0.90, 0.70) * edge * (0.18 + 0.75 * pow(sdu, 4.0));
+        cloud += vec3(0.95, 0.85, 0.66) * pow(sdu, 8.0) * 0.22 * (1.0 - thick);                      // backlit thin cloud glows warm near the sun
+        vec3 c = mix(sky, cloud, cov * (0.70 + 0.30 * up));                                          // deck thins toward the horizon haze
+        c = mix(uFogC, c, smoothstep(0.0, 0.07, max(d.y, 0.0)));
+        float sd = sdu, vis = smoothstep(-0.05, 0.03, uSunD.y), thru = 1.0 - cov * mix(0.35, 0.85, thick);
+        c += vec3(1.0, 0.96, 0.86) * smoothstep(0.99989, 0.99994, sd) * 1.2 * thru * vis;            // sun disc (crisp in gaps, softened behind cloud)
+        c += vec3(1.0, 0.86, 0.62) * (pow(sd, 900.0) * 0.40 + pow(sd, 60.0) * 0.12) * mix(1.0, thru, 0.5) * vis;   // halo
+        c = min(c, vec3(1.0));
         vec2 hz = normalize(d.xz + 1e-4), sz = normalize(uSunD.xz + 1e-4);
         c = mix(c, vec3(0.92, 0.55, 0.38), uDusk * exp(-max(d.y, 0.0) * 7.0) * (0.25 + 0.75 * max(dot(hz, sz), 0.0)) * 0.7);   // dusk/dawn glow toward the sun
         if (uNight > 0.001) {
@@ -806,7 +820,7 @@ export function buildSky(T) {
             c = mix(c, vec3(0.92, 0.93, 0.88) * mare, lit * mix(0.35, 1.0, uNight)); } }
         c += vec3(0.6, 0.65, 0.7) * pow(max(md, 0.0), 300.0) * 0.25 * uNight * sin(uPhase * 3.14159);
         // Silent-Hill haze: the horizon dissolves into the world fog; overhead stays clear (stars/aurora read at night)
-        float hz2 = 1.0 - smoothstep(-0.02, mix(0.38, 0.22, uNight), d.y);
+        float hz2 = 1.0 - smoothstep(-0.02, mix(0.15, 0.22, uNight), d.y);   // m25: thinner day haze so the low sun + graded sky read
         c = mix(c, uFogC, hz2);
         gl_FragColor = vec4(c, 1.0); }`,
   });

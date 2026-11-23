@@ -71,7 +71,7 @@ export function buildDoorTrans() {
         g.fillStyle = trim; for (const fx of [0, 0.5, 1]) g.fillRect(px + fx * (pw - 6), pt, 6, base - 0.5 * U - pt); g.fillRect(px, base - 1.4 * U, pw, 3); for (let x = px; x < px + pw; x += 7) g.fillRect(x, base - 1.4 * U, 2, 0.9 * U);
         g.fillStyle = '#9a968c'; for (let k = 0; k < 3; k++) g.fillRect(px + pw * 0.15 - k * 4, base - 0.5 * U + k * 0.17 * U, 1.1 * U + k * 8, 0.17 * U);
         if (r() < 0.6) { g.fillStyle = '#6a6460'; g.fillRect(x0 + hw * (r() < 0.5 ? 0.18 : 0.78), peak + 0.4 * U, 0.5 * U, 1.6 * U); }   // brick chimney
-        return { kind: 'h', x0, hw, eave, peak, px, pw, pt, base }; };
+        return { kind: 'h', x0, hw, eave, peak, px, pw, pt, base, pc, trim, rc, sc }; };
       const SIGNS = ['BAKERY', 'BARBER', 'CAFE', 'USED BOOKS', 'PIZZA', 'FLOWERS', 'VIDEO RENTAL', 'SHOE REPAIR', 'HARDWARE', 'DELI', 'TAILOR', 'PAWN', 'RECORDS', 'DRY CLEANERS', 'GIFTS', 'OPTICAL'];
       let SH = [];
       const shops = (g, W) => { const base = 506; let x = 6; SH = []; while (x < W - 60) { const sw = Math.min(W - 6 - x, (4.5 + r() * 3.5) * U), two = r() < 0.5, top = base - (two ? 7.2 : 4.4) * U - r() * 0.6 * U, bc = BRK[Math.floor(r() * BRK.length)];
@@ -98,12 +98,24 @@ export function buildDoorTrans() {
           const wg = g.createLinearGradient(0, 0, 356, 0); wg.addColorStop(0, `rgba(255,214,150,${0.10 + 0.16 * lit})`); wg.addColorStop(1, `rgba(255,224,170,${0.04 + 0.10 * lit})`); g.fillStyle = wg; g.globalCompositeOperation = 'source-atop'; g.fillRect(0, 0, 356, 512); }   // warm sunlit wash
         else { g.fillStyle = `rgba(48,58,84,${0.16 - 0.1 * lit})`; g.fillRect(0, 0, 356, 512); }   // turned away: cool skylight only
         g.restore(); };
+      // m25 (queue item 4): shallow 3D on the house fronts - a real porch roof slab + posts + steps projecting toward the street and an eave
+      // fascia proud of the wall, so the climb-out parallax shows depth (side walls would be edge-on from the manhole and never read).
+      const DM = {}, dmat = (c) => DM[c] || (DM[c] = new THREE.MeshBasicMaterial({ color: c, fog: false }));
+      const depth = (m, k, G) => { const old = m.userData.dep; if (old) { m.remove(old); old.traverse(o => o.geometry?.dispose()); m.userData.dep = null; }
+        if (!G || G.kind !== 'h') return; const sdw = m.geometry.parameters.width, lx = (px) => (px / 356 - 0.5) * sdw, ly = (py) => PH / 2 - py / 512 * PH, d = new THREE.Group();
+        const bx = (x0, x1, y0, y1, z0, z1, c) => { const b = new THREE.Mesh(new THREE.BoxGeometry(Math.abs(x1 - x0), Math.abs(y1 - y0), Math.abs(z1 - z0)), dmat(c)); b.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); d.add(b); };
+        const P0 = lx(G.px - 6), P1 = lx(G.px + G.pw + 6), Pt = ly(G.pt), Gb = ly(G.base), D = 1.7, shade = (c, f) => '#' + new THREE.Color(c).multiplyScalar(f).getHexString();
+        bx(P0, P1, Pt, Pt + 0.22, 0.02, D + 0.25, shade(G.pc, 0.8));                                   // porch roof slab
+        for (const f of [0, 0.5, 1]) { const x = P0 + 0.15 + f * (P1 - P0 - 0.3); bx(x - 0.08, x + 0.08, Gb + 0.25, Pt, D - 0.1, D + 0.06, G.trim); }   // posts
+        bx(P0, P1, Gb, Gb + 0.28, 0.02, D + 0.2, '#8a8478'); bx(P0 + 0.6, P1 - 0.6, Gb - 0.02, Gb + 0.14, D + 0.2, D + 0.75, '#9a9488');   // deck + step
+        bx(lx(G.x0 - 10), lx(G.x0 + G.hw + 10), ly(G.eave + 6) - 0.18, ly(G.eave + 6), 0.0, 0.35, shade(G.rc, 0.9));   // eave fascia proud of the wall
+        d.position.z = 0.01; m.add(d); m.userData.dep = d; };
       for (let k = 0; k < N; k++) { const a = (k + 0.5) / N * Math.PI * 2, A2 = A + (k % 3 - 1) * 0.9, sd = 2 * A2 * Math.tan(Math.PI / N) + 0.02;
         const m = new THREE.Mesh(new THREE.PlaneGeometry(sd, PH), new THREE.MeshBasicMaterial({ fog: false, transparent: true, alphaTest: 0.4, depthWrite: false })); m.position.set(Math.sin(a) * A2, -0.2 + PH / 2, Math.cos(a) * A2); m.rotation.y = a + Math.PI; m.renderOrder = -A2; grp.add(m); panels.push(m); }
       grp.userData.setKind = (kind, id = '') => { const key = kind + id; if (grp.userData.key === key) return; grp.userData.kind = kind; grp.userData.key = key; if (grp.userData.near) { grp.userData.near.rotation.y = 0.33 + 'abc'.indexOf(id) * 1.7; grp.userData.sunFx?.(grp.userData.near.rotation.y); }
         if (!cache[key]) { q = (kind === 'shops' ? 913 : 377) + 'abc'.indexOf(id) * 4111; cache[key] = panels.map((pm, k) => { const c = document.createElement('canvas'); c.width = 712; c.height = 1024; const g = c.getContext('2d'); g.setTransform(2, 0, 0, 2, 0, 0); const G = (kind === 'shops' ? shops : house)(g, 356); light(g, G, k);
-          const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; }); }
-        panels.forEach((m, k) => { m.material.map = cache[key][k]; m.material.needsUpdate = true; }); };
+          const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.userData.G = G; return t; }); }
+        panels.forEach((m, k) => { m.material.map = cache[key][k]; m.material.needsUpdate = true; depth(m, k, cache[key][k].userData.G); }); };
       grp.userData.setKind('houses'); }
     const TREES = [];
     grp.userData.near = layer(9.5, 10, 0, (g, w, h) => { g.clearRect(0, 0, w, h); g.strokeStyle = '#4a4038'; for (let k = 0; k < 7; k++) { const tx = 120 + k * 290 + r() * 80; TREES.push(tx); g.lineWidth = 12; g.beginPath(); g.moveTo(tx, 512); g.lineTo(tx + (r() - 0.5) * 10, 230); g.stroke();
