@@ -169,7 +169,8 @@ async function main() {
         if (uSunS.z > 0.001) { vec2 sd = (vUv - uSunS.xy) * vec2(px.y / px.x, 1.0); float rd = length(sd), acc = 0.0;   // m24 sun pass: crepuscular shafts = radial march toward the sun over the sky mask (depth past ~1.5 km); 14 taps, skipped far from the sun (perf)
           if (rd < 1.6) { vec2 dl = (uSunS.xy - vUv) / 14.0; vec2 q = vUv + dl * h12(gl_FragCoord.xy); float w = 1.0;
             for (int i = 0; i < 14; i++) { q += dl; float sk = step(0.99983, texture2D(uDepth, clamp(q, 0.0, 1.0)).r); acc += sk * w; w *= 0.89; } acc *= 1.22; }
-          c += vec3(1.0, 0.84, 0.60) * (acc / 9.0 * 0.16 * exp(-rd * 1.6) + exp(-rd * 7.0) * 0.16 + exp(-rd * 22.0) * 0.18) * uSunS.z; }
+          float skyHere = step(0.99983, texture2D(uDepth, vUv).r);   // m24 sun v2: stronger shafts + a sun disc/halo that buildings and trees occlude
+          c += vec3(1.0, 0.84, 0.60) * (acc / 9.0 * 0.36 * exp(-rd * 1.4) + exp(-rd * 6.0) * 0.20 + skyHere * (exp(-rd * 18.0) * 0.30 + smoothstep(0.032, 0.022, rd) * 0.55)) * uSunS.z; }
         // M12 (user t387u 'resident evil og / silent hill og'): cold, desaturated PS1 survival-horror grade. Day stays bright overcast
         // (lifted mids), shadows sink deeper, faint green-grey cast; optional film grain + vignette; 4x4 ordered dither into 5-bit colour.
         float l = dot(c, vec3(0.299, 0.587, 0.114));
@@ -514,7 +515,7 @@ async function main() {
   let DT = null; try { DT = buildDoorTrans(); window.__DOORT = DT; const Q = (window.__DOORQ ||= []); for (const d of Q) DT.addDoor(d); Q.push = (...a) => { for (const d of a) DT.addDoor(d); return DT.doors.length; }; } catch (e) { console.warn('doortrans', e); }
   let MS = null; try { MS = new Missions({ scene, camera, player, ground, col }); window.__MS = MS; } catch (e) { console.warn('missions', e); }
   try { initShooter({ input, player }); } catch (e) { console.warn('shooter', e); }
-  const DAY = makeDay({ PSX, sky: SKY, post, Q, sunDir, save: MS?.S }); window.__DAY = DAY; if (window.__pinFog) { DAY.fogPinned = true; PSX.uniforms.uFog.value.set(...window.__pinFog); } for (const L of (PH?.litLights || [])) DAY.addLight({ ...L, k: () => DAY.n || 0 }); for (const L of (PH?.garLights || [])) DAY.addLight({ ...L, k: L.night ? () => DAY.n || 0 : () => 1 });
+  const DAY = makeDay({ PSX, sky: SKY, post, Q, sunDir, save: MS?.S }); window.__DAY = DAY; if (window.__QA) window.__QA.post = post; if (window.__pinFog) { DAY.fogPinned = true; PSX.uniforms.uFog.value.set(...window.__pinFog); } for (const L of (PH?.litLights || [])) DAY.addLight({ ...L, k: () => DAY.n || 0 }); for (const L of (PH?.garLights || [])) DAY.addLight({ ...L, k: L.night ? () => DAY.n || 0 : () => 1 });
   for (const L of (PH?.unitx?.LAMPS || []).slice(0, 4)) DAY.addLight({ pos: L.p, col: L.c.clone().multiplyScalar(0.8), r: L.rad, k: () => (PH.state.inside ? 1 : 0) });
   if (PH?.unitx) addEventListener('keydown', (e) => { if (e.code !== 'KeyT' || e.repeat || !PH.state.inside) return; const bd = PH.unitx.bed; if (Math.hypot(player.p.x - bd.x, player.p.y - bd.y) > 1.9) return; e.stopImmediatePropagation(); sleepInUnit(); }, true);
   function sleepInUnit() { if (PH._sleeping) return; PH._sleeping = true; let f = document.getElementById('sleepfade'); if (!f) { f = document.createElement('div'); f.id = 'sleepfade'; f.style.cssText = 'position:fixed;inset:0;background:#000;opacity:0;transition:opacity 1.2s;pointer-events:none;z-index:50;display:flex;align-items:center;justify-content:center;color:#d8d0c0;font:600 28px Questrial,sans-serif;letter-spacing:4px'; document.body.appendChild(f); }

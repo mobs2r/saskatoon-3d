@@ -18,7 +18,7 @@ export const PSX = {
     uPLc: { value: Array.from({ length: 8 }, () => new THREE.Vector3(0, 0, 0)) },
     // m24 sun pass (sun.js): shadow cascade + broken-overcast cloud mask on the sun term
     uShadowMap: { value: null }, uShadowM: { value: new THREE.Matrix4() }, uShadowOn: { value: 0 }, uShadowTexel: { value: new THREE.Vector2(1 / 2048, 1 / 2048) },
-    uShadowTint: { value: new THREE.Color(0.90, 0.95, 1.07) }, uDepthPass: { value: 0 }, uCloud: { value: 0.55 },
+    uShadowTint: { value: new THREE.Color(0.86, 0.93, 1.12) }, uDepthPass: { value: 0 }, uCloud: { value: 0.45 },
   },
 };
 
@@ -105,8 +105,8 @@ vec3 sunLight(vec3 L){
     for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) acc += step(s.z - 0.0009, texture2D(uShadowMap, s.xy + vec2(float(i), float(j)) * uShadowTexel * 1.25).r);
     vec2 e = abs(s.xy - 0.5) * 2.0; sh = mix(acc / 9.0, 1.0, smoothstep(0.82, 1.0, max(e.x, e.y))); }
   vec2 cw = vWorld.xz * 0.0045 + vec2(uTime * 0.006, uTime * 0.0025);   // broken overcast: slow cloud patches dim the sun (never a clear blue day)
-  float cl = smoothstep(0.30, 0.72, psxNoise2(cw) * 0.7 + psxNoise2(cw * 2.7 + 3.1) * 0.3); float sunK = mix(1.0 - uCloud, 1.0, cl) * sh;
-  vec3 amb = L - vSunL; return amb * mix(uShadowTint, vec3(1.0), sunK * 0.6) + vSunL * sunK;
+  float cl = smoothstep(0.16, 0.46, psxNoise2(cw) * 0.7 + psxNoise2(cw * 2.7 + 3.1) * 0.3); float sunK = mix(1.0 - uCloud, 1.0, cl) * sh;   // m24 sun v2: sun breaks through most of the time; drifting cloud shadows
+  vec3 amb = L - vSunL; vec3 lit = amb * mix(uShadowTint * 0.70, vec3(1.05, 1.0, 0.93), sunK) + vSunL * sunK; return lit / (1.0 + max(lit - 1.15, 0.0) * 0.9);   // soft knee: sun-facing brick no longer blows out   // shade = cooler + darker ambient even on flat ground (low sun barely lights it)
 }
 
 #ifdef USE_CELL
@@ -266,8 +266,8 @@ export function terrainMaterial(T, meta) {
           for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) acc += step(s.z - 0.0009, texture2D(uShadowMap, s.xy + vec2(float(i), float(j)) * uShadowTexel * 1.25).r);
           vec2 e = abs(s.xy - 0.5) * 2.0; sh = mix(acc / 9.0, 1.0, smoothstep(0.82, 1.0, max(e.x, e.y))); }
         vec2 cw = vWorld.xz * 0.0045 + vec2(uTime * 0.006, uTime * 0.0025);   // broken overcast: slow cloud patches dim the sun (never a clear blue day)
-        float cl = smoothstep(0.30, 0.72, psxNoise2(cw) * 0.7 + psxNoise2(cw * 2.7 + 3.1) * 0.3); float sunK = mix(1.0 - uCloud, 1.0, cl) * sh;
-        vec3 amb = L - vSunL; return amb * mix(uShadowTint, vec3(1.0), sunK * 0.6) + vSunL * sunK;
+        float cl = smoothstep(0.16, 0.46, psxNoise2(cw) * 0.7 + psxNoise2(cw * 2.7 + 3.1) * 0.3); float sunK = mix(1.0 - uCloud, 1.0, cl) * sh;   // m24 sun v2: sun breaks through most of the time; drifting cloud shadows
+        vec3 amb = L - vSunL; vec3 lit = amb * mix(uShadowTint * 0.70, vec3(1.05, 1.0, 0.93), sunK) + vSunL * sunK; return lit / (1.0 + max(lit - 1.15, 0.0) * 0.9);   // soft knee: sun-facing brick no longer blows out   // shade = cooler + darker ambient even on flat ground (low sun barely lights it)
       }
       
       float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }

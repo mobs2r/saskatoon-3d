@@ -33,10 +33,15 @@ export function buildDoorTrans() {
       const m = new THREE.Mesh(new THREE.CylinderGeometry(rad, rad, h, 64, 1, true), new THREE.MeshBasicMaterial({ map: t, side: THREE.BackSide, fog: false, transparent: tr, alphaTest: tr ? 0.4 : 0, depthWrite: !tr })); m.position.y = y0 + h / 2; grp.add(m); return m; };
     layer(30, 30, -1, (g, w, h) => { const sk = g.createLinearGradient(0, 0, 0, h); sk.addColorStop(0, '#c2c9d2'); sk.addColorStop(0.55, '#dadde1'); sk.addColorStop(1, '#e2e3e3'); g.fillStyle = sk; g.fillRect(0, 0, w, h);
       g.fillStyle = 'rgba(255,255,255,.18)'; for (let k = 0; k < 40; k++) { g.beginPath(); g.ellipse(r() * w, 40 + r() * 200, 80 + r() * 160, 14 + r() * 20, 0, 0, 7); g.fill(); }
+      { let x = -20; while (x < w) { const hw = 60 + r() * 70, hh = 18 + r() * 16, pk = 10 + r() * 14, v = 132 + r() * 22 | 0, tn = r() * 10 - 5 | 0, base = 478;   // m24 sun v2: hazy far rooflines + yards fill the old flat grey band behind the tree line
+          g.fillStyle = `rgb(${v + tn},${v},${v - 6 - tn})`; g.fillRect(x, base - hh, hw, 40 + hh); g.fillStyle = `rgb(${v - 26},${v - 28},${v - 30})`; g.beginPath(); g.moveTo(x - 4, base - hh); g.lineTo(x + hw / 2, base - hh - pk); g.lineTo(x + hw + 4, base - hh); g.fill();
+          g.fillStyle = `rgba(${v - 40},${v - 42},${v - 44},.7)`; for (let k = 0; k < 2; k++) g.fillRect(x + hw * (0.2 + k * 0.45), base - hh * 0.7, hw * 0.16, hh * 0.32); x += hw + 6 + r() * 40; }
+        const yd = g.createLinearGradient(0, 474, 0, 512); yd.addColorStop(0, '#9a9a8c'); yd.addColorStop(1, '#8a8a7c'); g.fillStyle = yd; g.fillRect(0, 476, w, 36);
+        for (let k = 0; k < 60; k++) { const v = 118 + r() * 20 | 0; g.fillStyle = `rgba(${v - 6},${v},${v - 14},.75)`; g.beginPath(); g.ellipse(r() * w, 478 + r() * 6, 10 + r() * 22, 4 + r() * 5, 0, 0, 7); g.fill(); } }   // hedges / spruces at the yard line
       { const br = (x, y, a, l, wd, d) => { if (d > 5 || l < 3) return; const ex = x + Math.cos(a) * l, ey = y + Math.sin(a) * l; g.lineWidth = wd; g.beginPath(); g.moveTo(x, y); g.lineTo(ex, ey); g.stroke(); const n = d < 2 ? 3 : 2; for (let i = 0; i < n; i++) br(ex, ey, a + (r() - 0.5) * 1.3, l * (0.62 + r() * 0.18), wd * 0.62, d + 1); };   // m24 sun: far elm silhouettes (trunk + forked crowns), hazy, not hill blobs
-        for (let k = 0; k < 46; k++) { const x = k * (w / 46) + r() * 30, hgt = 22 + r() * 26, v = 150 + r() * 18 | 0; g.strokeStyle = `rgba(${v},${v - 2},${v - 8},.85)`; g.lineCap = 'round'; br(x, 462, -Math.PI / 2 + (r() - 0.5) * 0.2, hgt * 0.45, 3, 0); }
+        for (let k = 0; k < 46; k++) { const x = k * (w / 46) + r() * 30, hgt = 34 + r() * 34, v = 150 + r() * 18 | 0; g.strokeStyle = `rgba(${v - 30},${v - 32},${v - 38},.9)`; g.lineCap = 'round'; br(x, 480, -Math.PI / 2 + (r() - 0.5) * 0.2, hgt * 0.45, 3, 0); }
         g.lineCap = 'butt'; }
-      g.fillStyle = '#a6a49c'; g.fillRect(0, 460, w, 52); }, false);
+      }, false);
     const front = (g, w, h) => { for (let x = 0; x < w;) { const bw = 150 + r() * 200, bh = 150 + r() * 160, col = ['#a86a54', '#b47a5e', '#c8b89a', '#b0aca4', '#9c7462', '#d0c4a8'][Math.floor(r() * 6)], top = 470 - bh;
         g.fillStyle = col; g.fillRect(x, top, bw, bh + 42); g.fillStyle = 'rgba(0,0,0,.08)'; for (let by = top + 4; by < 470; by += 7) g.fillRect(x, by, bw, 1);
         g.fillStyle = 'rgba(70,60,52,.9)'; g.fillRect(x - 2, top - 8, bw + 4, 10); g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect(x, top + 2, bw, 3);
