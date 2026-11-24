@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import { weaponInfo, weaponOf } from './gtahud.js';
 import { SK } from './player.js';
 import { swordMesh } from './swordmesh.js';
+import { PROP_KEYS, propHeld } from './props.js';
 import { applySkin, heldSkin } from './skins.js';
 
 const M = {}; const mat = (c) => M[c] ??= new THREE.MeshBasicMaterial({ color: c });
@@ -56,11 +57,12 @@ export function makeGun(key) {
   else if (key === 'machete') { part(g, cyl(0.016, 0.13), 0x1a1a1a, 0, 0, 0.0); part(g, box(0.006, 0.055, 0.46), 0xb8bcc0, 0, 0.01, 0.3); mz = 0.55; long = true; }
   else if (key === 'golf') { part(g, cyl(0.008, 1.0), 0x9a9aa2, 0, 0, 0.45); part(g, box(0.04, 0.06, 0.1), 0x2a2a2a, 0, -0.03, 0.96); mz = 1.0; long = true; }
   else if (key === 'sword') { const sw = swordMesh(); sw.rotation.x = -Math.PI / 2; sw.position.z = 1.0; g.add(sw); mz = 1.0; long = true; }
+  else if (PROP_KEYS.has(key)) { g.add(propHeld(key)); mz = 1.2; long = true; }   // m27 street junk (props.js)
   else if (key === 'melee') { part(g, cyl(0.014, 1.35), 0xc8a26a, 0, 0, 0.55); part(g, box(0.02, 0.09, 0.3), 0x1a1a1a, 0, -0.03, 1.27, 0, 0, 0); mz = 1.3; long = true; }
   else { part(g, box(0.03, 0.035, 0.18), BL, 0, 0.045, 0.06); part(g, box(0.026, 0.1, 0.036), GR, 0, -0.01, -0.012, -0.25); mz = 0.16; }
   const fs = long ? 0.34 : 0.22, fl = new THREE.Mesh(new THREE.PlaneGeometry(fs, fs), new THREE.MeshBasicMaterial({ map: flashTex(), color: 0xffe0a0, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));   // M6b: star-burst texture (was a flat square)
   const fl2 = fl.clone(); fl2.rotation.y = Math.PI / 2; fl.add(fl2); fl.position.set(0, 0.06, mz + 0.08); fl.visible = false; g.add(fl);
-  const MEL = /^(sword|melee|hockey|bat|crowbar|machete|golf)$/.test(key); g.userData = { mz, fg, long, fl, key: MEL ? 'melee' : key, v: key, silent: key === 'bow' }; g.traverse(o => { o.frustumCulled = false; }); return g;
+  const MEL = /^(sword|melee|hockey|bat|crowbar|machete|golf)$/.test(key) || PROP_KEYS.has(key); g.userData = { mz, fg, long, fl, key: MEL ? 'melee' : key, v: key, silent: key === 'bow' }; g.traverse(o => { o.frustumCulled = false; }); return g;
 }
 
 // muzzle flash: hot core + 5 ragged spikes, soft falloff (one shared canvas texture)
@@ -161,6 +163,8 @@ export function buildPlayerFx({ player: P, input, scene, cam, camState }) {
     if (reloading) gd.addScaledVector(L, 0.3).addScaledVector(D, -0.12);   // M10b: tilt in to load (was a muzzle-down hang)
     gd.normalize(); cur.scale.setScalar(U.key === 'melee' ? 1.0 : 1.22); cur.position.copy(hp); /* M10b: guns read bigger at PS2 distance */ if (gripOn) cur.position.lerp(grip, ka); cur.position.addScaledVector(gd, -recoil * 0.05); cur.up.set(0, 1, 0); cur.lookAt(tmp2.copy(cur.position).add(gd));
     if (melee) cur.position.addScaledVector(gd, -0.45);
+    if (melee && wi?.heavy && now - swingT >= 0.32) { gd = tmp.copy(F).multiplyScalar(0.25).addScaledVector(D, -0.05).normalize(); cur.position.copy(wp(B.spine_03, new THREE.Vector3())).addScaledVector(F, 0.1).addScaledVector(D, 0.15); cur.lookAt(tmp2.copy(cur.position).add(gd)); cur.position.addScaledVector(gd, -0.45);   // m27: two-handed carry
+      cur.updateMatrixWorld(true); const T = new THREE.Vector3(0, 0, 0.75).applyMatrix4(cur.matrixWorld); for (const [ua, la, ha] of [[B.upperarm_l, B.lowerarm_l, B.hand_l], [B.upperarm_r, B.lowerarm_r, B.hand_r]]) { const sh = wp(ua, new THREE.Vector3()); aim(ua, la, tmp.copy(T).sub(sh), 0.9); const el = wp(la, new THREE.Vector3()); aim(la, ha, tmp.copy(T).sub(el), 0.9); } }
     // support hand: foregrip on long guns, cupping the pistol, working Frost's bolt, or at the mag while reloading
     if (!melee && (ka > 0.01 || U.long)) { cur.updateMatrixWorld(true); const T = new THREE.Vector3(0, 0.0, bolting ? -0.02 : reloading ? 0.05 : (U.long ? U.fg : -0.01)).applyMatrix4(cur.matrixWorld); if (bolting) T.addScaledVector(R, 0.06).y += 0.04;
       const kL = Math.max(ka, U.long ? 0.8 : 0), sh = wp(B.upperarm_l, new THREE.Vector3()); aim(B.upperarm_l, B.lowerarm_l, tmp.copy(T).sub(sh).addScaledVector(D, 0.12), kL); const el = wp(B.lowerarm_l, new THREE.Vector3()); aim(B.lowerarm_l, B.hand_l, tmp.copy(T).sub(el), kL); }

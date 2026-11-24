@@ -3,7 +3,7 @@
 // sparse streets, horde "soft walls" on the Broadway and University bridges, player health, and Fallout-style provocation:
 // survivors are friendly until you hit them (or until your Lane Watch rep drops to Hostile), then guards shoot and civilians run.
 import * as THREE from 'three';
-import { npcReady, makeRigged, bakeZombie, boneProp } from './npc.js';
+import { npcReady, makeRigged, bakeZombie, boneProp, reactHit, reacting } from './npc.js';
 import { V } from './world.js';
 import { psxMaterial, tex } from './psx.js';
 import { initGore, sever, limbOfHit } from './gore.js';
@@ -129,6 +129,7 @@ const ZOMBIE_DEFENCE_ONLY = new Set(['marquee']);
 export class Life {
   constructor({ scene, S, ground, col, player, missions, camera }) {
     Object.assign(this, { scene, S, ground, col, player, MS: missions, camera });
+    addEventListener('exhibit-shot', (e) => { if (e.detail?.melee) return; const W = window.__weaponInfo?.(player) || {}; this.noise(player.p.x, player.p.y, W.silent ? 10 : W.big ? 75 : 50); });   // m27: gunfire carries
     this.zombies = []; this.npcs = []; this.hordes = []; this.fires = []; this.lanterns = []; this.armor = 0; this.hp = 100; this.lastHurt = -99; this.t = 0; this.spawnT = 0; this.dead = false; this.warnT = 0;
     this.grp = new THREE.Group(); scene.add(this.grp);
     setTurf(S); this.SV = missions.S; this.SV.scrap ??= 0; this.SV.inv ??= {}; if (this.SV.cash == null) { this.SV.cash = (this.SV.scrap || 0) * 20; this.SV.scrap = 0; } this.armor = this.SV.armor || 0;   // scrap → cash ($20 per scrap, once)
@@ -311,7 +312,7 @@ export class Life {
     if (this.dead || this.godT > this.t) return; const ab = Math.min(this.armor, n); this.armor -= ab; n -= ab; this.SV.armor = this.armor; this.lastHurt = this.t;
     document.body.classList.add('hurt'); setTimeout(() => document.body.classList.remove('hurt'), 160);
     if (this.downed) { this.downed.dmg += n; if (n >= 1 && Math.random() < 0.3) this.MS.pop(`-${n} ${why || ''}`.trim(), '#ff5040'); if (this.downed.dmg > 45) this.endStand(why); return; }
-    this.hp -= n; this.MS.pop(`-${n} ${why || ''}`.trim(), '#ff5040'); window.__CRIP?.hit(n, why, limb);
+    this.player.flinch?.(n >= 30); this.hp -= n; this.MS.pop(`-${n} ${why || ''}`.trim(), '#ff5040'); window.__CRIP?.hit(n, why, limb);
     if (this.hp <= 0) { if (this.canStand(why)) this.startStand(why); else this.die(why); }
   }
   // FINAL STAND (M3): at 0 HP on foot you go down instead of dying — sat on the ground, still shooting. Kill anything in the next
@@ -344,7 +345,7 @@ export class Life {
     const killed = u.hp <= 0; this.repHit(killed ? -25 : -10, fac);
     if (killed) { this.revive(); u.dead = true; ragdollStart(n, this.player.p.x, this.player.p.y, melee ? 0.6 : 1); this.dropLoot?.(n); this.MS.pop(fac === 'clowns' ? 'KILLER CLOWN DOWN' : fac === 'marquee' ? 'YOU KILLED AN OMERTA MEMBER' : fac === 'midway' ? 'YOU KILLED A FURRY' : u.role === 'civ' || u.role === 'vendor' ? 'YOU KILLED A SURVIVOR' : 'YOU KILLED A LANE WATCH GUARD', '#ff5040'); }
     for (const m of this.npcs) { const w = m.userData; if (w.dead || (w.faction || 'lanewatch') !== fac) continue; if (Math.hypot(w.x - u.x, w.y - u.y) < 28) { if (w.role === 'guard' || w.role === 'patrol') w.hostile = true; else w.fleeT = 18; } }
-    if (!killed) { if (u.role === 'guard' || u.role === 'patrol') u.hostile = true; else u.fleeT = 18; }
+    if (!killed) { if (u.role === 'guard' || u.role === 'patrol') u.hostile = true; else u.fleeT = 18; reactHit(n, this.player.p.x, this.player.p.y, melee ? 0.7 : 0.45, limbOfHit(hit) === 'head'); }
   }
   repHit(v, fac = 'lanewatch') { if (fac === 'clowns') return; const S = this.SV, F = FACTIONS[fac] || FACTIONS.lanewatch; S.rep[fac] = Math.max(-100, Math.min(100, (S.rep[fac] || 0) + v)); Save.save(S); this.MS.pop(`${F.name} ${v} → ${S.rep[fac]} (${repTier(S.rep[fac])})`, F.color); }
   // per faction: Killer Clowns always shoot on sight; everyone else once your standing with them drops to -25 (the Omerta then
@@ -398,6 +399,19 @@ export class Life {
     const it = order.find(v => S.inv[v.item] > 0); if (!it || this.hp >= 100) return;
     S.inv[it.item]--; this.hp = Math.min(100, this.hp + it.heal); Save.save(S); this.MS.pop(`${it.item} +${it.heal} HP`, '#80e080');
   }
+  // m27 (t424u Dead Rising): NOISE draws the dead. Gunshots (silenced guns barely), thrown junk smashing, a running engine, and at night
+  // headlights; zombies that can't see you walk to the latest noise in earshot. this.noise(x, y, r) is also used by props.js.
+  noise(x, y, r = 30) { (this.noises ||= []).push({ x, y, r, t: this.t }); if (this.noises.length > 12) this.noises.shift(); }
+  hearNoise(u) { let best = null, bd = 1e9; for (const n of this.noises || []) { if (this.t - n.t > 7) continue; const d = Math.hypot(n.x - u.x, n.y - u.y); if (d < n.r && d < bd) { bd = d; best = n; } } return best; }
+  // GRAB (Dead Rising): a zombie that reaches you on foot latches on; mash any key / button to shake it off before it bites
+  startGrab(z) { const P = this.player, u = z.userData; this.grabbed = { z, t: 0, need: 7 + Math.round(3 * this.night()), dur: 1.7 }; P.grabbed = true; P.mash = 0; P.grabYaw = Math.atan2(u.y - P.p.y, u.x - P.p.x); u.atkT = 1.8; u.grabbing = true;
+    this.MS.pop('GRABBED! — MASH ANY KEY TO SHAKE IT OFF', '#ff5040'); sfx('moan', 1); window.__GRABUI?.(true, 0); }
+  stepGrab(dt) { const G = this.grabbed, P = this.player; if (!G) return; const u = G.z.userData; G.t += dt; const k = Math.min(1, (P.mash || 0) / G.need); window.__GRABUI?.(true, k, 1 - G.t / G.dur);
+    const end = (won) => { P.grabbed = false; u.grabbing = false; u.atkT = 0; this.grabbed = null; window.__GRABUI?.(false); this.grabCd = this.t + 2.5;
+      if (won) { reactHit(G.z, P.p.x, P.p.y, 1.1); this.MS.pop('SHOOK IT OFF!', '#ffd040'); sfx('thud'); }
+      else { u.biteT = 1.6; this.hurt(Math.round(18 * (1 + 0.5 * this.night())), 'Bitten!'); reactHit(G.z, P.p.x, P.p.y, 0.6); } };
+    if (u.dead || this.dead || P.driving) { P.grabbed = false; u.grabbing = false; this.grabbed = null; window.__GRABUI?.(false); return; }
+    if (P.mash >= G.need) end(true); else if (G.t >= G.dur) end(false); }
   // ---------------- per frame ----------------
   update(dt) {
     this.t += dt; const P = this.player, t = this.t; if (P.coffeeT > 0) P.coffeeT -= dt; this.stepDrops();
@@ -413,7 +427,13 @@ export class Life {
       if (u.dead) { ragdollStep(z, dt, this.ground, this.col); if (u.deadT > 8) { window.__CENSUS?.gone(z); this.scene.remove(z); this.zombies.splice(i, 1); } continue; }
       const dx = P.p.x - u.x, dy = P.p.y - u.y, d = Math.hypot(dx, dy);
       if (d > 110) { window.__CENSUS?.gone(z); this.scene.remove(z); this.zombies.splice(i, 1); continue; }
-      const nb = this.night(); let mx = 0, my = 0, sp = u.speed * (1 + 0.4 * nb); const aggro = u.aggro * (1 + 0.25 * nb);   // night: 1.4x speed, 1.25x aggro range
+      if (reacting(u) || u.grabbing) {   // m27: flinch / knocked flat / latched on: the reaction owns the body (shove slides with collisions, no bites)
+        if (u.kb && !u.grabbing) { const f = Math.max(0, 1 - dt * (u.kdT > 0 ? 3.2 : 7)), q = { x: u.x + u.kb.x * dt, y: u.y + u.kb.y * dt }; this.col.resolve(q, 0.3, this.ground.at(q.x, q.y), 0.4); u.x = q.x; u.y = q.y; u.kb.x *= f; u.kb.y *= f; }
+        if (u.grabbing) { const P2 = this.player, a = Math.atan2(P2.p.y - u.y, P2.p.x - u.x); z.rotation.y = a; const dd = Math.hypot(P2.p.x - u.x, P2.p.y - u.y); if (dd > 0.75) { u.x += Math.cos(a) * (dd - 0.75); u.y += Math.sin(a) * (dd - 0.75); } }
+        else if (u.face != null) z.rotation.y = u.face;
+        z.position.copy(V(u.x, u.y, this.ground.at(u.x, u.y))); u.biteT = Math.max(u.biteT, 0.35); continue; }
+      const nb = this.night(); let mx = 0, my = 0, sp = u.speed * (1 + 0.4 * nb) * (u.rig?.limp ? 0.8 : 1) * (u.rig?.lurch ? 1.45 : 1); const aggro = u.aggro * (1 + 0.25 * nb) * (u.alertT > 0 ? 1.5 : 1);   // night: 1.4x speed, 1.25x aggro range; m27 limpers slower, lurchers faster, alerted dead see further
+      if (u.alertT > 0) u.alertT -= dt;
       const safe = tomAt(P.p.x, P.p.y);   // Vlad Norton's sanctuary: the dead don't aggro on anyone inside it
       // the dead hunt ALL humans: the player first, otherwise the nearest living NPC (any faction) — except inside Klaus Veen's club
       if (!(d < aggro && !blocking && !this.dead && !safe) && !window.__CLUB) { u.preyT = (u.preyT || 0) - dt; if (u.preyT <= 0) { u.preyT = 0.8; u.prey = null; let bd = aggro * 0.85; for (const m of this.npcs) { const w = m.userData; if (w.dead || w.static || w.zombie || factionOf(w) === 'clowns' || w.zAbs != null) continue; const e = Math.hypot(w.x - u.x, w.y - u.y); if (e < bd) { bd = e; u.prey = m; } } }
@@ -422,6 +442,7 @@ export class Life {
       if (d < aggro && !blocking && !this.dead && !safe) { mx = dx / d; my = dy / d;
         // around corners: follow the nav-grid flow field (nav.js) instead of walking into the wall; line of sight re-checked 4x/s
         const NAV = window.__NAV; if (NAV && d > 1.2) { u.losT = (u.losT || 0) - dt; if (u.losT <= 0) { u.losT = 0.25 + Math.random() * 0.1; u.los = NAV.clear(u.x, u.y, P.p.x, P.p.y, this.ground.at(u.x, u.y)); } if (!u.los) { const f = NAV.dir(u.x, u.y); if (f) { mx = f.x; my = f.y; } } } if (Math.random() < dt * 0.15) sfx('moan', Math.max(0.2, 1 - d / 20)); }
+      else if (!(mx || my) && (u.heard = this.hearNoise(u))) { const ex = u.heard.x - u.x, ey = u.heard.y - u.y, e = Math.hypot(ex, ey) || 1; if (e > 1.5) { mx = ex / e; my = ey / e; sp *= 0.85; } u.alertT = 4; }   // m27: walk to the noise
       else if (!(mx || my)) { u.wt -= dt; if (u.wt <= 0) { u.wt = 3 + Math.random() * 5; const a = Math.random() * 6.28; u.wx = Math.cos(a); u.wy = Math.sin(a); } mx = u.wx; my = u.wy; sp *= 0.3; }
       const p = { x: u.x + mx * sp * dt, y: u.y + my * sp * dt }; this.col.resolve(p, 0.3, this.ground.at(p.x, p.y), 0.4);
       const th = tomAt(u.x, u.y);
@@ -434,8 +455,13 @@ export class Life {
       u.biteT -= dt;
       if (P.driving) { if (d < 2.2 && Math.abs(P.carV || 0) > 3) { this.killZombie(z, 'player', { x: u.x - Math.cos(P.yaw) * 2, y: u.y - Math.sin(P.yaw) * 2 }, 2.6); this.MS.pop('ROADKILL'); } }
       else if (P.mode === 'skate' && d < 1.3 && (P.v > 5.5 || (P.sub === 'air' && (P.vz || 0) < -1.5))) { this.killZombie(z, 'player', { x: P.p.x - Math.cos(P.yaw), y: P.p.y - Math.sin(P.yaw) }, 2.0); this.MS.pop(P.sub === 'air' ? 'BOARD STOMP' : 'BOARD SLAM'); }
-      else if (d < 0.95 && u.biteT <= 0 && P.sub !== 'air' && !blocking) { u.biteT = (u.lost?.armL && u.lost?.armR) ? 2.4 : 1.3; this.hurt(Math.round((u.crawl ? 12 : 20) * (1 + 0.5 * nb)), u.crawl ? 'Bitten on the ankle!' : 'Bitten!', u.crawl ? 'leg' : null); if (P.mode === 'skate' && P.bail) P.bail('Grabbed!'); }
+      else if (d < 0.95 && u.biteT <= 0 && P.sub !== 'air' && !blocking && P.mode === 'walk' && !u.crawl && !this.grabbed && !(this.grabCd > this.t) && !this.downed && !P.hang) this.startGrab(z);   // m27 Dead Rising grab
+      else if (d < 0.95 && u.biteT <= 0 && P.sub !== 'air' && !blocking && !this.grabbed) { u.atkT = 0.9; u.biteT = (u.lost?.armL && u.lost?.armR) ? 2.4 : 1.3; this.hurt(Math.round((u.crawl ? 12 : 20) * (1 + 0.5 * nb)), u.crawl ? 'Bitten on the ankle!' : 'Bitten!', u.crawl ? 'leg' : null); if (P.mode === 'skate' && P.bail) P.bail('Grabbed!'); }
     }
+    this.stepGrab(dt);
+    // m27: crowd density for the layered groan bed (ambience.js), engine noise + night headlights draw the dead
+    this.densT = (this.densT || 0) - dt; if (this.densT <= 0) { this.densT = 0.5; let n = 0, nn = 0; for (const z of this.zombies) { const w = z.userData; if (w.dead) continue; const e = Math.hypot(w.x - P.p.x, w.y - P.p.y); if (e < 30) n++; if (e < 12) nn++; } window.__ZDENS = { n, near: nn, hordes: this.hordes.some(h => h.ag.length && this.hordeDist(h, P.p.x, P.p.y).d < 90) };
+      const va = window.__VEH?.active; if (P.driving && va && Math.abs(P.carV || 0) > 1) { this.noise(va.x ?? P.p.x, va.y ?? P.p.y, 22); if (this.night() > 0.5) this.noise((va.x ?? P.p.x) + Math.cos(P.yaw) * 18, (va.y ?? P.p.y) + Math.sin(P.yaw) * 18, 26); } }
     // hordes
     for (const h of this.hordes) {
       const near = h.ag.length && Math.hypot(h.ag[0].x - P.p.x, h.ag[0].y - P.p.y) < 600; if (near) this.setHorde(h, t);

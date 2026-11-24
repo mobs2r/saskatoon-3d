@@ -62,7 +62,8 @@ export function buildBus({ scene, S, ground, T, col, DAY, player, MS, life }) {
     K.box(cx + rx * 0.3, cy + ry * 0.3, z + 0.45, 2.4, 0.45, 0.08, wood, { a: a.a, top: true });
     const px = cx - Math.cos(a.a) * 3.0, py = cy - Math.sin(a.a) * 3.0; K.cyl(px, py, z, 0.05, 2.8, steel, { c: true }); K.plane(px - rx * 0.06, py - ry * 0.06, z + 2.4, 0.5, 1.0, mat({ map: signT }), Math.atan2(-rx, ry)); K.plane(px + rx * 0.06, py + ry * 0.06, z + 2.4, 0.5, 1.0, mat({ map: signT }), Math.atan2(rx, -ry));
     if (hub) for (let u = -6; u <= 6; u += 1.6) { const hx = cx + rx * 3.2 + Math.cos(a.a) * u, hy = cy + ry * 3.2 + Math.sin(a.a) * u; K.box(hx, hy, ground.at(hx, hy), 1.5, 0.7, 0.9, mat({ map: T.fabric, tint: 0x9a8a60 }), { a: a.a, c: true }); }
-    stops.push({ name, s, x: cx, y: cy, hub: !!hub }); }
+    stops.push({ name, s, x: cx, y: cy, hub: !!hub, a: a.a, rx, ry }); }
+  window.__BUSSTOPS = stops;   // m27: ambpeds.js puts people waiting at the East-side stops
   K.build(scene);
   // ---- the bus ----
   const g = new THREE.Group(); g.name = 'tranzit'; scene.add(g);

@@ -11,6 +11,10 @@ import { carveTunnel, buildTunnel, tunnelRails, TUNNEL_REPLACES, TUNNEL, inTunne
 import { buildTomHortons, TOM_REPLACES } from './tomhortons.js';
 import { buildMilitary, militaryRails, militaryCars, bridgeFns } from './military.js';
 import { buildClutter } from './clutter.js';
+import { buildProps as buildJunk } from './props.js';
+import { buildAmbience } from './ambience.js';
+import { buildAmbPeds } from './ambpeds.js';
+import { buildLeaves } from './leaves.js';
 import { cleanFences } from './fencefix.js';
 import { tomAt } from './tomhortons.js';
 import { buildPelican, PELICAN_CARS, PELICAN_LOT } from './pelican.js';
@@ -580,6 +584,12 @@ async function main() {
   if (EASTD) buildPitches({ scene, ground, T, col }).then(r => { window.__PITCHES = r; }).catch(e => console.warn('pitches', e));   // M10e east lawns (OSM sports grounds, east bank)
   if (EASTD) try { window.__FARMS = buildFarms({ scene, ground, T, col, treeCards, E: EASTD }); } catch (e) { console.warn('farms', e); }   // M8b north farmland
   try { const BUS = buildBus({ scene, S, ground, T, col, DAY, player, MS, life: LIFE }); window.__BUS = BUS; if (BUS) (window.__TICKS ||= []).push(dt => BUS.update(dt)); } catch (e) { console.warn('bus', e); }
+  // m27 (user t424u: Rockstar / Dead Rising pass): make-everything-a-weapon street junk, the procedural city soundscape, survivors doing
+  // ordinary things, wind-blown leaves (off the lanes). ?noamb skips the soundscape + leaves, ?noprops the junk (perf A/B)
+  let PROPSM = null; if (!Q.has('noprops')) try { PROPSM = buildJunk({ scene, S, ground, col, player, life: LIFE, MS }); (window.__TICKS ||= []).push(dt => PROPSM.update(dt)); } catch (e) { console.warn('props', e); }
+  if (!Q.has('noamb')) { try { const AMB = buildAmbience({ S, player, camera, life: LIFE }); (window.__TICKS ||= []).push(dt => AMB.update(dt)); } catch (e) { console.warn('ambience', e); }
+    try { const LV = buildLeaves({ scene, ground, player, inLane: PROPSM?.inLane }); (window.__TICKS ||= []).push(dt => LV.update(dt)); } catch (e) { console.warn('leaves', e); } }
+  try { const AP = buildAmbPeds({ scene, life: LIFE, makePerson, col, ground }); if (AP) (window.__TICKS ||= []).push(dt => AP.update(dt)); } catch (e) { console.warn('ambpeds', e); }
   try { const JOBS = installFactionJobs({ MS, life: LIFE, ground }); window.__JOBS = JOBS; MS?.gate?.(); } catch (e) { console.warn('factionjobs', e); }   // t359u: six faction jobs
   installSideQuests({ MS, life: LIFE }).then(d => { window.__SQ = d; MS?.gate?.(); }).catch(e => console.warn('sidequests', e));   // M13: eight East-side side quests
   // M6c: split the merged city-sized static meshes into culled 220 m chunks + fog-distance cull (was ~9 M tris every frame)

@@ -2,7 +2,7 @@
 // per-mission local leaderboards (shape matches a future online board: {missionId, score, time, date, name}).
 import { SFX } from './sfx.js';
 import * as THREE from 'three';
-import { npcReady, makeRigged } from './npc.js';
+import { npcReady, makeRigged, reactHit } from './npc.js';
 import { useRound, heldCond, wearHeld } from './gtahud.js';
 import { condSpread, condDmg } from './weapons.js';
 import { ITEMS } from './items.js';
@@ -196,7 +196,7 @@ export class Missions {
     if (o.userData.npc && !o.userData.zombie) { const n = o.userData.npc, melee = n.position.distanceTo(pp) < 2.6 && P.mode === 'walk'; L.attackNpc(n, melee, hits[0]); return; }
     const z = o.userData.zombie, d = z.position.distanceTo(pp), amb = !!z.userData.ambient, MEL = d < 2.6 && P.mode === 'walk' ? (cnd > 0 ? meleeOf(P.weapon()) : meleeOf('')) : null;   // broken = a shove   // t364u/t365u melee balance (items.js MELEE)
     const FR = /frost/i.test(P.weapon() || '');   // Frost's Rifle: most powerful gun in the game — one-shot kills, no lameshot rule, 4 dmg on bosses
-    if (z.userData.bossHp > 1) { z.userData.bossHp -= FR ? 4 : MEL ? MEL.boss : Math.max(1, Math.round((Wi.dmg || 2) / 2 * condDmg(cnd))); z.userData.stagger = 0.35; if (z.userData.bossHp > 0) { this.pop(`${z.userData.bossName || 'BOSS'} — ${Math.max(0, z.userData.bossHp)} HP`, '#ff8040'); return; } }
+    if (z.userData.bossHp > 1) { z.userData.bossHp -= FR ? 4 : MEL ? MEL.boss : Math.max(1, Math.round((Wi.dmg || 2) / 2 * condDmg(cnd))); z.userData.stagger = 0.35; if (z.userData.rig && z.userData.bossHp > 0) reactHit(z, P.p.x, P.p.y, MEL ? 0.8 : 0.4); if (z.userData.bossHp > 0) { this.pop(`${z.userData.bossName || 'BOSS'} — ${Math.max(0, z.userData.bossHp)} HP`, '#ff8040'); return; } }
     if (z.userData.gator) { z.userData.dead = true; z.userData.onKill?.(); P.score += 200; this.pop('GATOR DOWN +200', '#9ad86a'); return; }   // m24: sewer gators are animals, not the dead: no limb/trick-shot rules
     // limb hits (M3): free-roam / ambient dead lose an arm or a leg instead of dropping (legs → crawler). A maim isn't a kill: no
     // lameshot penalty, and trick shots still pay. Big guns can take the head clean off (that one is a kill).
@@ -204,12 +204,13 @@ export class Missions {
       const big = FR || !!Wi.big;
       if (lb && /arm|leg/.test(lb) && nl < 2 && Math.random() < (FR ? 0.3 : 0.6) && sever(z, lb, P.p, { power: big ? 2 : 1 })) {
         const tr = this.trickActive() || this.t - this.lastTrick < 0.75, pts = tr ? 100 * Math.max(1, P.comboMult) : 0; if (A) A.score += pts; else P.score += pts;
-        this.pop(`${lb.startsWith('leg') ? 'LEG OFF — CRAWLER' : 'ARM OFF'}${pts ? ' +' + pts : ''}`, '#ff7050'); return; }
+        if (!lb.startsWith('leg')) reactHit(z, P.p.x, P.p.y, big ? 0.9 : 0.6); this.pop(`${lb.startsWith('leg') ? 'LEG OFF — CRAWLER' : 'ARM OFF'}${pts ? ' +' + pts : ''}`, '#ff7050'); return; }
       if (lb === 'head' && big && Math.random() < 0.7) sever(z, 'head', P.p, { power: 2 }); }
     const award = (label, pts) => { if (z.userData.gator) { z.userData.dead = true; z.userData.onKill?.(); P.score += pts; this.pop(`GATOR DOWN +${pts}`, '#9ad86a'); return; } if (A && !amb) this.kill(z, label, pts); else { L.killZombie(z, 'player'); if (A) A.score += pts; else P.score += pts; this.pop(`${label} +${pts}`); } };
     // melee gore: the hockey stick POPS heads (head hit or a running swing always, otherwise MEL.pop); the Swordsman's Sword beheads or
     // takes limbs. Blood colour follows the victim (gore.js: zombies brown-red, killer clowns pink + green).
     const popped = MEL ? this.meleeGore(z, limbOfHit(hits[0]), MEL) : null;
+    if (d < 2.6 && P.mode === 'walk' && !popped && MEL?.ko != null && Math.random() > MEL.ko) { const kd = Math.random() < (MEL.kd ?? 0.5); reactHit(z, P.p.x, P.p.y, kd ? 1.1 : 0.7, limbOfHit(hits[0]) === 'head'); window.__PROPS?.hitFx?.(z, MEL, kd); return; }   // m27: junk weapons (props.js) stagger / floor more than they kill
     if (d < 2.6 && P.mode === 'walk') { if (popped) award(popped === 'HEAD POP' ? 'HEAD POP!' : popped, popped === 'HEAD POP' || popped === 'BEHEADED' ? 400 : 300); else award('ZOMBIE CLICK', 250); return; }        // hockey-stick clear, up close on foot
     if (z.userData.melee) { this.pop('Up close, on foot — hockey stick!'); return; }
     const grace = this.t - this.lastTrick < 0.75;
@@ -218,7 +219,7 @@ export class Missions {
     if (P.mode === 'skate' && (Wi.long || /\(2H\)|AR|LMG/.test(W)) && P.sub !== 'air' && Math.random() < 0.33) { this.pop('Wobbly stance — shot went wide', '#ff9040'); return; }
     if (FR && !(this.trickActive() || grace)) { award('FROST SHOT', 300); return; }
     if (A?.d.anyShot && !(this.trickActive() || grace)) { award('HIT', 150); return; }   // missions with no trick-shot rule
-    if (!(this.trickActive() || grace) && (window.__DAY?.n || 0) > 0.5 && !z.userData.hit1 && Math.random() < 0.5) { z.userData.hit1 = true; this.pop('NIGHT WALKER — hit it again', '#ff9040'); return; }   // night: ~1.5x health
+    if (!(this.trickActive() || grace) && (window.__DAY?.n || 0) > 0.5 && !z.userData.hit1 && Math.random() < 0.5) { z.userData.hit1 = true; reactHit(z, P.p.x, P.p.y, 0.5, limbOfHit(hits[0]) === 'head'); this.pop('NIGHT WALKER — hit it again', '#ff9040'); return; }   // night: ~1.5x health
     if (this.trickActive() || grace) { const mult = Math.max(1, P.comboMult); award(`TRICK SHOT ×${mult}`, 400 * mult); if (A) A.tshots++; }
     else if (A) { A.score -= 500; A.lames++; if (amb) L.killZombie(z, 'player'); else this.kill(z, 'LAMESHOT −500', 0); this.pop('LAMESHOT −500', '#ff5040'); if (A.score <= A.d.failScore) this.fail('Too many lameshots. "We don\'t do that here." — Darlene'); }
     else { P.score -= 500; L.killZombie(z, 'player'); this.pop('LAMESHOT −500 (skate score)', '#ff5040'); }

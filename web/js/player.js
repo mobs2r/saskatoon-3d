@@ -26,7 +26,10 @@ export async function loadPlayer(T) {
   const root = ch.scene; const mat = psxMaterial({ map: T.fabric, vertexColors: true, skinSafe: true });
   root.traverse(o => { if (o.isSkinnedMesh || o.isMesh) { o.material = mat; o.frustumCulled = false; } });
   const keep = ['Idle_Loop', 'Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop', 'Crouch_Idle_Loop', 'Jump_Loop', 'Jump_Start', 'Jump_Land', 'Death01', 'Roll',
-    'ClimbUp_1m', 'NinjaJump_Start', 'NinjaJump_Idle_Loop', 'NinjaJump_Land', 'Idle_Rail_Loop'];
+    'ClimbUp_1m', 'NinjaJump_Start', 'NinjaJump_Idle_Loop', 'NinjaJump_Land', 'Idle_Rail_Loop',
+    // m27 (t424u Rockstar / Dead Rising pass): reactions, contextual one-shots, idle variety, the dead's own shamble, ambient activities
+    'Hit_Chest', 'Hit_Head', 'Hit_Knockback', 'LayToIdle', 'PickUp_Table', 'OverhandThrow', 'Walk_Carry_Loop', 'Interact', 'Consume', 'Idle_TalkingPhone_Loop', 'Idle_FoldArms_Loop',
+    'Idle_Torch_Loop', 'Idle_Talking_Loop', 'Idle_No_Loop', 'Sitting_Idle_Loop', 'Zombie_Idle_Loop', 'Zombie_Walk_Fwd_Loop', 'Zombie_Scratch', 'Push_Loop', 'Yes'];
   const clips = {};
   for (const c of [...ual.animations, ...ual2.animations]) {
     if (!keep.includes(c.name) || clips[c.name]) continue;
@@ -97,7 +100,7 @@ export class Player {
     }
     this.mixer = new THREE.AnimationMixer(this.model); this.actions = {};
     for (const [n, c] of Object.entries(model.clips)) this.actions[n] = this.mixer.clipAction(c);
-    for (const n of ['Jump_Start', 'Jump_Land', 'Death01', 'ClimbUp_1m', 'NinjaJump_Start', 'NinjaJump_Land', 'Roll']) if (this.actions[n]) { this.actions[n].setLoop(THREE.LoopOnce); this.actions[n].clampWhenFinished = true; }
+    for (const n of ['Jump_Start', 'Jump_Land', 'Death01', 'ClimbUp_1m', 'NinjaJump_Start', 'NinjaJump_Land', 'Roll', 'Hit_Chest', 'Hit_Head', 'Hit_Knockback', 'LayToIdle', 'PickUp_Table', 'OverhandThrow', 'Interact', 'Consume', 'Zombie_Scratch', 'Yes']) if (this.actions[n]) { this.actions[n].setLoop(THREE.LoopOnce); this.actions[n].clampWhenFinished = true; }
     this.cur = null; this.play('Idle_Loop');
     this.p = { x: 0, y: 0 }; this.z = 0; this.vz = 0; this.yaw = 0; this.v = 0;    // yaw: heading (0 = +x east, CCW)
     this.hv = { x: 0, y: 0 };                                                       // on-foot horizontal velocity
@@ -142,6 +145,7 @@ export class Player {
   // explicit slot select (1/2 keys, D-pad): no-op if already active
   selectSlot(slot) { if (this.activeSlot === slot) { window.__slotFlash?.(this); return; } this.swapSlots(); }
   onKey(c) {
+    if (this.grabbed) { this.mash = (this.mash || 0) + 1; return; }   // m27 grab: every press is a shake
     if (c === 'KeyE' && ['ground', 'manual'].includes(this.sub)) {
       if (this.mode === 'walk') { if (!this.hasBoard()) { this.pop('No board in either slot (Tab)'); return; } this.mode = 'skate'; this.sub = 'ground'; this.v = Math.hypot(this.hv.x, this.hv.y); }
       else { this.mode = 'walk'; this.sub = 'ground'; this.hv = { x: Math.cos(this.yaw) * Math.min(this.v, 2), y: Math.sin(this.yaw) * Math.min(this.v, 2) }; this.v = 0; this.endCombo(true); }
@@ -335,13 +339,16 @@ export class Player {
 
   // ---------------- main update ----------------
   update(dt, camYaw) {
-    const W = this.W, ax = this.axis;
+    const W = this.W, ax = this.axis; this.camYaw = camYaw;
     const fwd = Math.max(0, ax.y), back = Math.max(0, -ax.y), left = Math.max(0, -ax.x), right = Math.max(0, ax.x);
     if (this.msgT > 0) this.msgT -= dt; if (this.lastLineT > 0) this.lastLineT -= dt; if (this.landLock > 0) this.landLock -= dt;
     for (const p of this.pops) p.life -= dt; this.pops = this.pops.filter(p => p.life > 0);
     const x0 = this.p.x, y0 = this.p.y;
     if (this.downed) { this.hv.x = this.hv.y = 0; this.v = 0; if (this.mode !== 'walk') { this.mode = 'walk'; } this.sub = 'ground'; this.play('Idle_Loop', 0.2); this.speed = 0;
       { let d = camYaw - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); this.yaw += d * Math.min(1, dt * 3); } return this.sync(dt); }   // final stand: sat down, swivel to aim
+    if (this.grabbed) {   // m27 Dead Rising grab: rooted, shoving the zombie off (life.js counts the mashes)
+      this.hv.x = this.hv.y = 0; let d = (this.grabYaw ?? this.yaw) - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); this.yaw += d * Math.min(1, dt * 12);
+      if (this.mode !== 'walk') { this.mode = 'walk'; this.sub = 'ground'; this.v = 0; } const a = this.play('Push_Loop', 0.1); if (this.cur) this.cur.timeScale = 1.9; this.speed = 0; this.idleT = 0; return this.sync(dt); }
     if (this.sub === 'bail') {
       this.bailT -= dt; this.p.x += this.bv.x * dt; this.p.y += this.bv.y * dt; this.bv.x *= 0.92; this.bv.y *= 0.92; W.col.resolve(this.p, 0.35, this.z); this.z = W.surface(this.p.x, this.p.y, this.z + 0.4);
       if (this.bailT <= 0) { this.sub = 'ground'; this.play('Idle_Loop'); }
@@ -379,7 +386,11 @@ export class Player {
       const s = W.surface(this.p.x, this.p.y, this.z + 0.45);
       if (s < this.z - 0.45) { this.sub = 'air'; this.vz = 0; this.fallFrom = this.z; this.play('Jump_Loop', 0.15); }
       else { this.z += (s - this.z) * Math.min(1, dt * 20); if (Math.abs(s - this.z) < 0.02) this.z = s; this.fallFrom = this.z;
-        if (this.landLock > 0) {} else if (sp > 0.3) this.play(run && sp > 3 ? 'Jog_Fwd_Loop' : 'Walk_Loop'); else this.play('Idle_Loop'); }
+        if (sp > 0.3 || AIM || FP) this.idleT = 0; else this.idleT = (this.idleT || 0) + dt;
+        if (this.landLock > 0) {} else if (sp > 0.3) { const a = this.play(this.heldProp?.heavy ? 'Walk_Carry_Loop' : run && sp > 3 ? 'Jog_Fwd_Loop' : 'Walk_Loop'); if (this.cur) this.cur.timeScale = run && sp > 3 ? Math.min(1.15, 0.7 + sp / 14) : Math.min(1.2, 0.55 + sp / 3.6); }   // m27: cadence follows the accel ramp
+        else if (Math.abs(this.yawRate || 0) > 2.4 && !AIM && !FP) { this.play('Walk_Loop', 0.12); if (this.cur) this.cur.timeScale = 0.75; }   // m27 turn-in-place: feet shuffle round
+        else if (this.idleT > 9 && !this.weapon() && !this.heldProp) this.play('Idle_FoldArms_Loop', 0.6);   // m27 bored idle
+        else this.play('Idle_Loop', 0.3); }
     } else {
       this.vz -= 14 * dt; this.z += this.vz * dt; this.fallFrom = Math.max(this.fallFrom ?? this.z, this.z);
       // catch a ledge while jumping/falling past it (Space held or moving into it)
@@ -511,12 +522,24 @@ export class Player {
     const spot = gr.kind === 'curb' ? 'curb' : gr.kind === 'rail' ? 'rail' : gr.kind === 'bench' ? 'bench' : 'ledge';
     this.addTrick(`${nm} (${spot})`, 120);
   }
+  // m27 contextual one-shots (pickup / throw / flinch): play once and hold the state machine off for its length
+  oneShot(name, lock, fade = 0.08) { const a = this.play(name, fade); if (a) { a.timeScale = 1; this.landLock = Math.max(this.landLock || 0, lock); } return a; }
+  flinch(heavy) { if (this.mode !== 'walk' || this.sub !== 'ground' || this.grabbed || this.downed || this.driving) return; this.oneShot(heavy ? 'Hit_Knockback' : Math.random() < 0.5 ? 'Hit_Chest' : 'Hit_Head', heavy ? 0.7 : 0.3, 0.05); }
   sync(dt) {
     this.mixer.update(dt);
+    { // m27 Rockstar weight: on foot the body leans into turns and pitches with acceleration; idle look-arounds + weight shift
+      const yr = this._py == null ? 0 : Math.atan2(Math.sin(this.yaw - this._py), Math.cos(this.yaw - this._py)) / Math.max(dt, 1e-3); this._py = this.yaw; this.yawRate = (this.yawRate || 0) * 0.8 + yr * 0.2;
+      const sp = Math.hypot(this.hv.x, this.hv.y), acc = this._psp == null ? 0 : (sp - this._psp) / Math.max(dt, 1e-3); this._psp = sp;
+      const foot = this.mode === 'walk' && this.sub === 'ground' && !this.fpMode && !window.__SHOOT?.aiming && !this.grabbed && !this.downed && !this.driving;
+      const tr = foot ? Math.max(-0.2, Math.min(0.2, -this.yawRate * sp * 0.03)) : 0, tp = foot ? Math.max(-0.1, Math.min(0.12, acc * 0.018 + sp * 0.012)) : 0;
+      this.footRoll = (this.footRoll || 0) + (tr - (this.footRoll || 0)) * Math.min(1, dt * 6); this.footPitch = (this.footPitch || 0) + (tp - (this.footPitch || 0)) * Math.min(1, dt * 5);
+      if (!this._bn) { this._bn = {}; this.model.traverse(o => { if (o.isBone && /^(neck_01|pelvis|spine_02)$/.test(o.name)) this._bn[o.name] = o; }); }
+      if (foot && (this.idleT || 0) > 2.5 && this._bn.neck_01) { const t = performance.now() / 1000, k = Math.min(1, ((this.idleT || 0) - 2.5) / 1.5); this._bn.neck_01.rotateY(Math.sin(t * 0.41) * Math.sin(t * 0.17 + 1) * 0.6 * k); this._bn.neck_01.rotateX(Math.sin(t * 0.29) * 0.08 * k); if (this._bn.pelvis) this._bn.pelvis.rotateZ(Math.sin(t * 0.23) * 0.04 * k); }
+    }
     const skate = this.mode === 'skate' && this.sub !== 'bail' && !this.downed;
     this.obj.position.copy(V(this.p.x, this.p.y, this.z + (skate ? 0.11 : 0)));
     const face = this.yaw + Math.PI / 2 + (skate ? -Math.PI / 2 + (this.slideVis || 0) : 0);   // sideways stance on the board
-    this.obj.rotation.order = 'YXZ'; this.obj.rotation.set(0, face, 0); if (skate) { this.obj.rotation.x = (this.lean || 0); this.landSquash = Math.max(0, (this.landSquash || 0) - dt * 4); this.obj.position.y -= (this.landSquash || 0) * 0.08; }
+    this.obj.rotation.order = 'YXZ'; this.obj.rotation.set(this.footPitch || 0, face, this.footRoll || 0); if (skate) { this.obj.rotation.x = (this.lean || 0); this.landSquash = Math.max(0, (this.landSquash || 0) - dt * 4); this.obj.position.y -= (this.landSquash || 0) * 0.08; }
     this.board.visible = this.mode === 'skate';
     this.backBoard.visible = this.mode === 'walk' && this.hasBoard();
     if (this.board.visible) {

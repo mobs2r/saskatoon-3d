@@ -4,7 +4,7 @@
 // Weapon icons: game-icons.net (CC BY 3.0: Lorc, Delapouite, John Colburn, Skoll, Sbed), recoloured white with an outline + drop shadow.
 import { zoneAt, CAMP } from './life.js';
 import { TOM_SITES, tomAt } from './tomhortons.js';
-import { GUNS, wearOf, condJam, isUnique } from './weapons.js';
+import { GUNS, wearOf, condJam, isUnique, PROPS } from './weapons.js';
 
 // ---------- weapons + ammo ----------
 const WT = [
@@ -17,6 +17,7 @@ const WT = [
 // melee held models (playerfx makeGun) by name
 const MELEE_MODEL = [[/sword/i, 'sword'], [/hockey/i, 'hockey'], [/bat\b/i, 'bat'], [/crowbar/i, 'crowbar'], [/machete/i, 'machete'], [/golf/i, 'golf']];
 export function weaponOf(name) { if (!name) return null;
+  const pr = PROPS[name]; if (pr) return { name, key: 'melee', icon: pr.icon, model: pr.key, prop: true, heavy: !!pr.heavy };
   const g = GUNS[name]; if (g) return { name, key: g.cal, icon: g.icon, clip: g.clip, res: g.cal === 'frost' ? 15 : g.clip * 3, model: g.model, big: !!g.big, auto: !!g.auto, dmg: g.dmg, spr: g.spr, long: !!g.long, silent: !!g.silent };
   for (const [re, key, icon, clip, res] of WT) if (re.test(name)) { const m = key === 'melee' ? (MELEE_MODEL.find(([r]) => r.test(name)) || [0, 'hockey'])[1] : key; return { name, key, icon, clip, res, model: m, big: /shotgun|rifle|frost|lmg|ar/.test(key) }; } return { name, key: 'misc', icon: 'pistol-gun', clip: 12, res: 60 }; }
 // the gun you shoot with; with no gun in either slot you fall back on Walt's .22 (bottomless reserve so missions never soft-lock)
@@ -30,6 +31,7 @@ export function heldSlot(P) { const a = P.loadout[P.activeSlot]; return a && !/s
 export function heldCond(P) { const n = P.weapon(); if (!n) return 100; P.cond ??= {}; const s = heldSlot(P); return P.cond[s] ??= 100; }
 export function wearHeld(P, k = 1, pop) { const n = P.weapon(); if (!n) return; P.cond ??= {}; const s = heldSlot(P), c0 = P.cond[s] ?? 100, c = Math.max(0, c0 - wearOf(n) * k);
   P.cond[s] = c; const SV = window.__MS?.S; if (SV) SV.lc = { ...P.cond };
+  if (c <= 0 && c0 > 0 && PROPS[n]) { window.__PROPS?.broke(P, s, n); return; }   // m27: junk doesn't get repaired, it breaks apart
   if (c <= 0 && c0 > 0) { (pop || ((t, cl) => window.__MS?.pop(t, cl)))(`${n} BROKE — repair it with a duplicate (Tab)${isUnique(n) ? ' or pay a vendor' : ''}`, '#ff5040'); window.__sfxBreak?.(); }
   else if (c < 25 && c0 >= 25) (pop || ((t, cl) => window.__MS?.pop(t, cl)))(`${n} is falling apart (${Math.round(c)}%)`, '#ff9040'); }
 window.__heldCond = heldCond; window.__wearHeld = wearHeld;

@@ -38,6 +38,27 @@ export const GUNS = {
 };
 // melee items carry wear too (per hit)
 export const MELEE_WEAR = { "Swordsman's Sword": 0.08, 'Hockey Stick': 0.6, 'Baseball Bat': 0.7, 'Machete': 0.5, 'Crowbar': 0.25, 'Golf Club': 1.2 };
+// m27 (t424u "make everything a weapon", Dead Rising): street junk you can pick up (X), swing, and throw (Z). Each has its own stats and
+// breaks for good when its condition runs out (wear = condition lost per hit; 100 = smashes on the first hit). mel.ko = chance a swing
+// kills outright (otherwise it staggers; kd = chance that stagger floors them); thr = thrown: ko / kd / fragile (shatters on impact).
+// heavy junk is carried two-handed (slower walk via its weight). Names: parody for businesses still operating (StarPhoenix, Canada Post).
+export const PROPS = {
+  'Traffic Cone': { key: 'cone', icon: 'p_cone', w: 1, h: 2, kg: 2.2, $: 2, wear: 13, mel: { cls: 'blunt', dmg: 1, boss: 1, ko: 0.12, kd: 0.25 }, thr: { ko: 0.05, kd: 0.5 }, desc: 'City of Saskatoon road cone. Hits like a pillow, but sometimes it ends up on their head.', quips: ['CONE ZONE!', 'BONK.', 'PYLON!'] },
+  'Trash Can': { key: 'trashcan', icon: 'p_trashcan', w: 2, h: 2, kg: 7, $: 4, wear: 10, heavy: true, mel: { cls: 'blunt', dmg: 2, boss: 1, ko: 0.45, kd: 0.85 }, thr: { ko: 0.3, kd: 1 }, desc: 'Galvanised steel bin, lid rattling. Loud, heavy, honest.', quips: ['CLANG!', 'TAKE OUT THE TRASH', 'GARBAGE DAY'] },
+  'Park Bench': { key: 'bench', icon: 'p_bench', w: 3, h: 2, kg: 34, $: 10, wear: 25, heavy: true, mel: { cls: 'blunt', dmg: 3, boss: 2, ko: 0.8, kd: 1 }, thr: { ko: 0.7, kd: 1 }, desc: 'A whole Broadway bench, memorial plaque and all. Two hands. Clears a sidewalk.', quips: ['HAVE A SEAT!', 'BENCHED!', 'IN LOVING MEMORY'] },
+  'Stop Sign': { key: 'stopsign', icon: 'p_sign', w: 1, h: 4, kg: 4.5, $: 6, wear: 9, mel: { cls: 'blunt', dmg: 2, boss: 1, ko: 0.6, kd: 0.6 }, thr: { ko: 0.4, kd: 0.8 }, desc: 'Octagon on a snapped post. Long reach. Full stop.', quips: ['STOP!', 'FULL STOP', 'YIELD? NO.'] },
+  'Folding Chair': { key: 'chair', icon: 'p_chair', w: 2, h: 2, kg: 3.5, $: 5, wear: 20, mel: { cls: 'blunt', dmg: 1, boss: 1, ko: 0.3, kd: 0.75 }, thr: { ko: 0.15, kd: 0.8 }, desc: 'Steel church-hall folding chair. A wrestling classic.', quips: ['CHAIR SHOT!', 'FROM THE TOP ROPE', 'SIT DOWN'] },
+  'Jones Soda Bottle': { key: 'bottle', icon: 'p_bottle', w: 1, h: 1, kg: 0.5, $: 1, wear: 100, mel: { cls: 'blunt', dmg: 1, boss: 1, ko: 0.2, kd: 0.2 }, thr: { ko: 0.1, kd: 0.3, fragile: true }, desc: 'Empty Jones Soda glass bottle, photo label still on. One good smash.', quips: ['SMASH!', 'CHEERS!', 'LAST CALL'] },
+  '2x4 Board': { key: 'board2x4', icon: 'p_board', w: 1, h: 4, kg: 2.4, $: 2, wear: 11, mel: { cls: 'blunt', dmg: 2, boss: 1, ko: 0.5, kd: 0.5 }, thr: { ko: 0.2, kd: 0.6 }, desc: 'Construction-grade SPF 2x4, nail still in one end.', quips: ['THWACK!', 'BOARD MEETING', 'TIMBER!'] },
+  'Community Mailbox': { key: 'mailbox', icon: 'p_mailbox', w: 2, h: 3, kg: 28, $: 8, wear: 25, heavy: true, mel: { cls: 'blunt', dmg: 3, boss: 2, ko: 0.75, kd: 1 }, thr: { ko: 0.6, kd: 1 }, desc: 'Canuck Post red street letterbox, ripped off its bolts. Return to sender.', quips: ['RETURN TO SENDER!', 'SPECIAL DELIVERY', 'POSTAGE DUE'] },
+  'Newspaper Box': { key: 'newsbox', icon: 'p_newsbox', w: 2, h: 2, kg: 16, $: 6, wear: 17, heavy: true, mel: { cls: 'blunt', dmg: 2, boss: 2, ko: 0.6, kd: 1 }, thr: { ko: 0.5, kd: 1 }, desc: 'StarFeenix coin box. Front page: OUTBREAK SPREADS EAST OF THE RIVER.', quips: ['EXTRA! EXTRA!', 'HEADLINE!', 'READ ALL ABOUT IT'] },
+  'Shopping Cart': { key: 'cart', icon: 'p_cart', w: 3, h: 3, kg: 15, $: 5, wear: 12, heavy: true, mel: { cls: 'blunt', dmg: 2, boss: 1, ko: 0.4, kd: 1 }, thr: { ko: 0.35, kd: 1 }, desc: 'A wobbly-wheeled cart from the 8th St grocery. Ram them.', quips: ['CLEAN UP, AISLE 8!', 'PRICE CHECK', 'RAMMED!'] },
+  'Acoustic Guitar': { key: 'guitar', icon: 'p_guitar', w: 1, h: 4, kg: 2.1, $: 30, wear: 34, mel: { cls: 'blunt', dmg: 2, boss: 1, ko: 0.35, kd: 0.6 }, thr: { ko: 0.2, kd: 0.6 }, desc: 'Cheap dreadnought from a Broadway busker. Plays one last chord on every head.', quips: ['TWANNG!', 'ENCORE!', 'ROCK OUT'] },
+  'Lamp Globe': { key: 'globe', icon: 'p_globe', w: 1, h: 1, kg: 1.4, $: 2, wear: 100, mel: { cls: 'blunt', dmg: 1, boss: 1, ko: 0.25, kd: 0.4 }, thr: { ko: 0.15, kd: 0.5, fragile: true }, desc: 'Frosted acorn globe off a Broadway lamp standard. Fragile. Satisfying.', quips: ['LIGHTS OUT!', 'POP!', 'SHATTER'] },
+  'Snow Shovel': { key: 'shovel', icon: 'p_shovel', w: 1, h: 4, kg: 1.8, $: 12, wear: 7, mel: { cls: 'blunt', dmg: 2, boss: 1, ko: 0.6, kd: 0.6, pop: 0.05 }, thr: { ko: 0.25, kd: 0.6 }, desc: 'Late November in Saskatoon: there is one on every porch. Flat-bladed. Ringing.', quips: ['SHOVELLED!', 'CLONNG!', 'WINTER IS COMING'] },
+  'Curling Broom': { key: 'broom', icon: 'p_broom', w: 1, h: 4, kg: 0.7, $: 15, wear: 20, mel: { cls: 'blunt', dmg: 1, boss: 1, ko: 0.08, kd: 0.2 }, thr: { ko: 0.05, kd: 0.3 }, desc: 'Brier-weekend synthetic broom. Useless. Glorious. HURRY HARD!', quips: ['HURRY HARD!', 'SWEEP! SWEEP!', 'HARD! HARD!'] },
+};
+for (const [n, p] of Object.entries(PROPS)) MELEE_WEAR[n] = p.wear;
 export const isUnique = (n) => !!(GUNS[n]?.unique || /Swordsman's Sword|Frost's Rifle/.test(n || ''));
 export const wearOf = (n) => GUNS[n]?.wear ?? MELEE_WEAR[n] ?? 0.5;
 // condition effects: below 60 % spread opens up (to 2.2x at 0), damage falls off (to 50 % at 0), and below 50 % guns jam (to 25 %/shot)

@@ -107,26 +107,51 @@ export function makeRigged(kind, o = {}) {
     if (!o.child && Math.random() < 0.18) add(head, new THREE.BoxGeometry(0.11, 0.07, 0.05), mat(R([0x2a1a10, 0x4a3020, 0x6a5a4a, 0x9a9a98])), [0, 1.585, 0.1]);
   }
   const mixer = new THREE.AnimationMixer(model), actions = {};
-  for (const n of ['Idle_Loop', 'Walk_Loop', 'Death01', 'Jog_Fwd_Loop']) if (BASE.clips[n]) actions[n] = mixer.clipAction(BASE.clips[n]);
-  if (actions.Death01) { actions.Death01.setLoop(THREE.LoopOnce); actions.Death01.clampWhenFinished = true; }
+  for (const n of ['Idle_Loop', 'Walk_Loop', 'Death01', 'Jog_Fwd_Loop', ...(kind === 'zombie' ? Z_CLIPS : C_CLIPS), ...HIT_CLIPS]) if (BASE.clips[n]) actions[n] = mixer.clipAction(BASE.clips[n]);
+  for (const n of ['Death01', ...ONCE]) if (actions[n]) { actions[n].setLoop(THREE.LoopOnce); actions[n].clampWhenFinished = true; }
   const dummy = () => new THREE.Object3D();
   g.userData = { legL: dummy(), legR: dummy(), armL: dummy(), armR: dummy(), torso: dummy(), head, eyeLocal, gun, ph: Math.random() * 6, rig: { kind, model, mixer, actions, bones, cur: null, last: null, frame: Math.floor(Math.random() * 3),
-    hunch: 0.3 + Math.random() * 0.25, arm: 1.05 + Math.random() * 0.35, armSkew: (Math.random() - 0.5) * 0.3, gait: 0.55 + Math.random() * 0.25, tilt: (Math.random() - 0.5) * 0.25 } };
+    hunch: 0.3 + Math.random() * 0.25, arm: 1.05 + Math.random() * 0.35, armSkew: (Math.random() - 0.5) * 0.3, gait: 0.55 + Math.random() * 0.25, tilt: (Math.random() - 0.5) * 0.25,
+    // m27 Dead Rising shamble variety: a third limp (one leg drags), a quarter carry one dead arm hanging, a few lurch fast; living idles vary
+    limp: Math.random() < 0.34 ? (Math.random() < 0.5 ? -1 : 1) * (0.25 + Math.random() * 0.3) : 0, deadArm: Math.random() < 0.25 ? (Math.random() < 0.5 ? 'l' : 'r') : null,
+    lurch: Math.random() < 0.12, idle: kind === 'zombie' ? 'Zombie_Idle_Loop' : o.idle || R(['Idle_Loop', 'Idle_Loop', 'Idle_Loop', 'Idle_FoldArms_Loop', 'Idle_Talking_Loop', 'Idle_TalkingPhone_Loop']) } };
   g.traverse(m => { if (m.isMesh) m.userData[kind === 'zombie' ? 'zombie' : 'npc'] = g; });
   play(g.userData.rig, 'Idle_Loop', 0); g.userData.rig.actions.Idle_Loop && (g.userData.rig.actions.Idle_Loop.time = Math.random() * 2);
   rigs.add(g); return g;
 }
+const Z_CLIPS = ['Zombie_Idle_Loop', 'Zombie_Walk_Fwd_Loop', 'Zombie_Scratch'], C_CLIPS = ['Idle_FoldArms_Loop', 'Idle_Talking_Loop', 'Idle_TalkingPhone_Loop', 'Idle_No_Loop', 'Sitting_Idle_Loop', 'Idle_Torch_Loop'];
+const HIT_CLIPS = ['Hit_Chest', 'Hit_Head', 'Hit_Knockback', 'LayToIdle'], ONCE = ['Zombie_Scratch', ...HIT_CLIPS];
+// m27 (t424u Rockstar-style reactions): a procedural hit reaction on any rigged person. power < 1: flinch (Hit_Chest / Hit_Head) with a
+// short shove; power >= 1: knocked flat (Hit_Knockback, then LayToIdle gets them back up). u.kb is the shove velocity (map m/s) that
+// life.js applies with collisions while the reaction plays (no movement / bites meanwhile).
+export function reactHit(g, fx, fy, power = 0.5, head = false) {
+  const u = g.userData; if (!u || u.dead) return; const dx = (u.x ?? g.position.x) - fx, dy = (u.y ?? -g.position.z) - fy, d = Math.hypot(dx, dy) || 1;
+  const kd = power >= 1, sp = kd ? 3.2 + power * 1.6 : 1.4 + power * 2.2;
+  u.kb = { x: dx / d * sp, y: dy / d * sp }; u.face = Math.atan2(-dy, -dx);
+  if (kd) { u.kdT = 2.25; u.hitT = 0; } else if (!(u.kdT > 0)) { u.hitT = head ? 0.43 : 0.36; u.hitClip = head ? 'Hit_Head' : 'Hit_Chest'; if (u.rig?.actions[u.hitClip]) u.rig.actions[u.hitClip].reset(); }
+  if (u.rig) { u.rig.cur = u.rig.cur === u.rig.actions.Hit_Knockback && kd ? null : u.rig.cur; }
+}
+export function reacting(u) { return u.kdT > 0 || u.hitT > 0; }
 function play(r, name, fade = 0.25) { const a = r.actions[name]; if (!a || r.cur === a) return; a.reset(); a.play(); if (r.cur && fade) { a.fadeIn(fade); r.cur.fadeOut(fade); } else if (r.cur) r.cur.stop(); r.cur = a; }
 
 const _q = new THREE.Quaternion(), _pq = new THREE.Quaternion(), _mq = new THREE.Quaternion(), _ax = new THREE.Vector3();
 export function rotModel(r, bone, ax, ang) { if (!bone) return; r.model.getWorldQuaternion(_mq); _ax.set(...ax).applyQuaternion(_mq); bone.parent.getWorldQuaternion(_pq); _ax.applyQuaternion(_pq.invert()); _q.setFromAxisAngle(_ax, ang); bone.quaternion.premultiply(_q); }
 function zombiePose(r, k = 1) {
-  const B = r.bones;
-  rotModel(r, B.spine_01, [1, 0, 0], r.hunch * 0.6 * k); rotModel(r, B.spine_03, [1, 0, 0], r.hunch * 0.5 * k); rotModel(r, B.spine_01, [0, 0, 1], r.tilt * k);
-  rotModel(r, B.neck_01, [1, 0, 0], -r.hunch * 0.7 * k);
-  rotModel(r, B.upperarm_l, [1, 0, 0], -r.arm * k); rotModel(r, B.upperarm_r, [1, 0, 0], -(r.arm + r.armSkew) * k);
-  rotModel(r, B.lowerarm_l, [1, 0, 0], -0.25 * k); rotModel(r, B.lowerarm_r, [1, 0, 0], -0.35 * k);
+  const B = r.bones, zc = r.cur && (r.cur === r.actions.Zombie_Walk_Fwd_Loop || r.cur === r.actions.Zombie_Idle_Loop), ak = zc ? 0.3 : 1;   // the UAL zombie clips already hunch + reach: only add the per-zombie variation
+  rotModel(r, B.spine_01, [1, 0, 0], r.hunch * 0.6 * k * (zc ? 0.4 : 1)); rotModel(r, B.spine_03, [1, 0, 0], r.hunch * 0.5 * k * (zc ? 0.4 : 1)); rotModel(r, B.spine_01, [0, 0, 1], r.tilt * k);
+  rotModel(r, B.neck_01, [1, 0, 0], -r.hunch * 0.7 * k * (zc ? 0.5 : 1));
+  const al = r.deadArm === 'l' ? (zc ? 1.0 : 0) : -(zc ? r.arm - 1.0 : r.arm) * ak, ar = r.deadArm === 'r' ? (zc ? 1.0 : 0) : -(zc ? r.arm - 1.0 + r.armSkew : r.arm + r.armSkew) * ak;   // dead arm: hangs at the side
+  rotModel(r, B.upperarm_l, [1, 0, 0], al * k); rotModel(r, B.upperarm_r, [1, 0, 0], ar * k);
+  rotModel(r, B.lowerarm_l, [1, 0, 0], (r.deadArm === 'l' ? 0.1 : -0.25) * k); rotModel(r, B.lowerarm_r, [1, 0, 0], (r.deadArm === 'r' ? 0.1 : -0.35) * k);
+  if (r.limp && r.cur === r.actions.Zombie_Walk_Fwd_Loop) {   // limp: the bad leg stays stiff and drags, the hips dip onto it every stride
+    const a = r.cur, ph = (a.time / (a.getClip().duration || 1)) * Math.PI * 2, bad = r.limp > 0 ? 'l' : 'r', L = Math.abs(r.limp);
+    rotModel(r, B['thigh_' + bad], [1, 0, 0], 0.25 * L * k); rotModel(r, B['calf_' + bad], [1, 0, 0], -0.5 * L * k);
+    rotModel(r, B.pelvis, [0, 0, 1], Math.sign(r.limp) * (0.12 + 0.1 * Math.sin(ph)) * L * k); rotModel(r, B.spine_02 || B.spine_01, [0, 0, 1], -Math.sign(r.limp) * 0.1 * L * k);
+  }
 }
+// m27: the living look around while idle (Rockstar idle variety): slow head yaw/pitch drift, the odd weight shift
+function lookAround(r, u, t) { const B = r.bones, s = u.ph || 0; rotModel(r, B.neck_01, [0, 1, 0], Math.sin(t * 0.37 + s) * Math.sin(t * 0.13 + s * 2) * 0.55); rotModel(r, B.neck_01, [1, 0, 0], Math.sin(t * 0.23 + s) * 0.08);
+  rotModel(r, B.pelvis, [0, 0, 1], Math.sin(t * 0.21 + s * 3) * 0.05); }
 
 // killer clowns: half-infected — a lighter hunch than the dead plus sudden shoulder/arm spasms
 function clownPose(r, u) {
@@ -179,16 +204,22 @@ export function updateRigs(dt, cam) {
     const lp = r.last || g.position.clone(); const sp = Math.hypot(g.position.x - lp.x, g.position.z - lp.z) / Math.max(dt, 1e-3); r.last = (r.last || new THREE.Vector3()).copy(g.position);
     r.spd = (r.spd ?? 0) * 0.85 + sp * 0.15;
     if (u.aimT > 0) u.aimT -= dt;
+    const Z = r.kind === 'zombie', A = r.actions;
+    if (u.kdT > 0) u.kdT -= dt; if (u.hitT > 0) u.hitT -= dt; if (u.atkT > 0) u.atkT -= dt;
     if (u.dead && (u.crawl || u.downed)) play(r, 'Idle_Loop', 0.1);   // already on the ground: no stand-up death fall
-    else if (u.dead) { if (r.cur !== r.actions.Death01) { play(r, 'Death01', 0.12); r.actions.Death01.timeScale = 1.15; } }
+    else if (u.dead) { if (r.cur !== A.Death01) { play(r, 'Death01', 0.12); A.Death01.timeScale = 1.15; } }
     else if (u.downed) play(r, 'Idle_Loop');
-    else if (r.spd > 2.6 && r.kind !== 'zombie') play(r, 'Jog_Fwd_Loop');
-    else if (r.spd > 0.25) { play(r, 'Walk_Loop'); if (r.cur) r.cur.timeScale = r.kind === 'zombie' ? r.gait * Math.min(1.6, 0.6 + r.spd * 0.5) : Math.min(1.4, 0.5 + r.spd * 0.45); }
-    else play(r, 'Idle_Loop');
+    else if (u.kdT > 0 && A.Hit_Knockback && !u.crawl) { if (u.kdT > 1.45) play(r, 'Hit_Knockback', 0.06); else { play(r, 'LayToIdle', 0.15); if (r.cur) r.cur.timeScale = 1.0; } }   // knocked flat, then back up
+    else if (u.hitT > 0 && A[u.hitClip] && !u.crawl) play(r, u.hitClip, 0.05);
+    else if (Z && u.atkT > 0 && A.Zombie_Scratch && !u.crawl) { play(r, 'Zombie_Scratch', 0.1); if (r.cur) r.cur.timeScale = 1.6; }   // the grab / claw
+    else if (r.spd > 2.6 && !Z) play(r, 'Jog_Fwd_Loop');
+    else if (r.spd > 0.25) { const zw = Z && A.Zombie_Walk_Fwd_Loop && !r.lurch; play(r, zw ? 'Zombie_Walk_Fwd_Loop' : 'Walk_Loop'); if (r.cur) r.cur.timeScale = Z ? (zw ? (0.75 + r.gait * 0.5) : r.gait) * Math.min(1.6, 0.6 + r.spd * 0.5) * (r.limp ? 0.85 : 1) : Math.min(1.4, 0.5 + r.spd * 0.45); }
+    else play(r, (u.idleClip && A[u.idleClip]) ? u.idleClip : A[r.idle] ? r.idle : 'Idle_Loop');
     if (d > 80 && r.posed && !u.alwaysAnim) continue;                      // frozen far away (still holds its last pose)
     r.frame++; const every = d < 35 ? 1 : 3; if (r.frame % every) continue;
     r.mixer.update(dt * every);
-    if (r.kind === 'zombie' && !u.crawl) zombiePose(r, u.dead ? Math.max(0, 1 - (u.deadT || 0) * 3) : 1);
+    if (r.kind === 'zombie' && !u.crawl) zombiePose(r, u.dead ? Math.max(0, 1 - (u.deadT || 0) * 3) : (u.kdT > 0 ? 0 : u.hitT > 0 ? 0.5 : 1));
+    else if (!u.dead && !u.crawl && !u.downed && !u.dance && !(u.aimT > 0) && !u.poseFn && r.spd < 0.25 && d < 35 && !(u.kdT > 0) && !(u.hitT > 0)) lookAround(r, u, performance.now() / 1000);
     else if (u.clown && !u.dead && !u.crawl) clownPose(r, u);
     if (u.crawl) crawlPose(r, u); else if (u.downed) downPose(r, u); else if (r.model.rotation.z) { r.model.rotation.z = 0; r.model.position.set(0, 0, 0); }
     if (u.dance && !u.dead && !u.crawl) dancePose(r, u);
