@@ -11,15 +11,19 @@ import * as THREE from 'three';
 import { V, Geo, buildBuildings, buildRoadTile, buildTrees } from './world.js';
 import { terrainMaterial, psxMaterial, PSX } from './psx.js';
 import { Kit, mat, signTex, sstep, rng } from './kit3.js';
-import { YR } from './south.js';
+import { YR, coastY } from './south.js';
 
 export const FINE = [-1672, -1628, 610, 1140];          // the old 2 m LiDAR mesh; everything else draws from the 8 m east grid
-const SOUTHMESH = [-2480, 1336, -3400, YR];             // south.js draws the synthetic south land here
+const SOUTHMESH = [-2480, 1336, -4300, YR];   // m28: -3400 -> -4300 with the moved south coast             // south.js draws the synthetic south land here
 const OLDR = [-1672, -1628, 1331, 1637];
 
 export async function loadEast(vurl) {
   const [meta, buf, roads] = await Promise.all([fetch(vurl('data/east/meta.json')).then(r => r.json()), fetch(vurl('data/east/height_e.bin')).then(r => r.arrayBuffer()), fetch(vurl('data/east/roads_e.json')).then(r => r.json())]);
   meta.H = new Int16Array(buf); meta.roads = roads; meta.vurl = vurl;
+  // m28: the south coast moved ~900 m south; the 8 m height grid gains 125 rows below its old south edge (y -2720 -> -3720). Heights south of
+  // Ruth St come from south.js's synthetic plateau anyway, so the pad just repeats the edge row. meta.grid stays as-is (tile keys use it).
+  { const G = meta.grid, PAD = 125, H2 = new Int16Array((G.h + PAD) * G.w); for (let j = 0; j < PAD; j++) H2.set(meta.H.subarray(0, G.w), j * G.w); H2.set(meta.H, PAD * G.w);
+    meta.H = H2; meta.hgrid = { ...G, y0: G.y0 - PAD * G.step, h: G.h + PAD }; }
   try { meta.farms = await fetch(vurl('data/east/farms.json')).then(r => r.json()); for (const r of meta.farms.roads) roads.push({ n: r.n, k: 'gravel', w: 8, pts: r.pts, e: 1, oneway: 0, gravel: 1 }); } catch (e) { console.warn('farms', e); }   // M8b
   return meta;
 }
@@ -83,7 +87,7 @@ function profile(d, s, x, y) {
 
 // ---------- ground: old LiDAR inside FINE, 8 m east grid elsewhere (blended 24 m) — installed BEFORE prepSouth ----------
 export function installEastGround(E, ground) {
-  const G = E.grid, H = E.H, sc = G.scale, W = G.w, Hh = G.h;
+  const G = E.hgrid || E.grid, H = E.H, sc = G.scale, W = G.w, Hh = G.h;
   const eAt = (x, y) => { let fx = (x - G.x0) / G.step, fy = (y - G.y0) / G.step; fx = Math.min(Math.max(fx, 0), W - 1.001); fy = Math.min(Math.max(fy, 0), Hh - 1.001);
     const i = Math.floor(fx), j = Math.floor(fy), a = fx - i, b = fy - j; const h00 = H[j * W + i] * sc, h10 = H[j * W + i + 1] * sc, h01 = H[(j + 1) * W + i] * sc, h11 = H[(j + 1) * W + i + 1] * sc;
     return a >= b ? h00 + (h10 - h00) * a + (h11 - h10) * b : h00 + (h11 - h01) * a + (h01 - h00) * b; };
@@ -105,7 +109,7 @@ export function prepEastCoast(S, ground, E) {
   ground.at = (x, y) => cut(x, y, pre(x, y));
   E.lowered = (x, y) => { const r = CO.q(x, y); if (!r) return CO.landFar(x, y) ? 0 : 99; const p = profile(r.d, r.s, x, y); return p === Infinity ? 0 : Math.max(0, pre(x, y) - p); };
   const seaPrev = S.seaAt; S.seaAt = (x, y) => (seaPrev?.(x, y)) || ((() => { const r = CO.q(x, y); return r ? r.d < 3 : !CO.landFar(x, y); })() && ground.at(x, y) < 0.05);
-  (S.play.extra ||= []).push([1331, -2235, 7700, 6700], [-700, 1637, 1331, 6700], [455, -2235, 1331, 1637]);
+  (S.play.extra ||= []).push([1331, -3135, 7700, 6700], [-700, 1637, 1331, 6700], [455, -3135, 1331, 1637]);   // m28: south bound -2235 -> -3135
   if (E.west) S.play.extra.push([-1680, 1637, -700, 3300]);   // WEST W1: Caswell Hill / west Central Industrial (life + traffic spawn there too)
   // WEST W2 (m17): Mayfair west of x=-700 (life + traffic spawn there too)
   if (E.west && (E.west.chunks || []).includes('W2')) S.play.extra.push([-1460, 3200, -700, 4480]);
@@ -122,7 +126,7 @@ export function prepEastCoast(S, ground, E) {
 // M8a: per 8 m cell, distance (m) from the nearest bank, over the whole east grid → R8 texture (value = metres * 2, cap 127 m).
 // The river shader keeps shore-fast ice shelves along the banks and an open dark channel down the middle (late November).
 function leadMask(E, ground) {
-  const G = E.grid, W = G.w, Hh = G.h, sc = G.scale, H = E.H, D = new Float32Array(W * Hh), BIG = 1e6;
+  const G = E.hgrid || E.grid, W = G.w, Hh = G.h, sc = G.scale, H = E.H, D = new Float32Array(W * Hh), BIG = 1e6;
   for (let j = 0; j < Hh; j++) for (let i = 0; i < W; i++) { const x = G.x0 + i * G.step, y = G.y0 + j * G.step;
     const inF = x >= FINE[0] && x <= FINE[2] && y >= FINE[1] && y <= FINE[3]; const h = inF ? ground.at(x, y) : H[j * W + i] * sc; D[j * W + i] = h < 0.8 ? BIG : 0; }
   const A = 1, B = Math.SQRT2;
@@ -140,13 +144,15 @@ function seaMaskCanvas(CO) {
   const P = CO.P, n = P.length, tp = (x, y) => [(x - X0) / WX * 512, (1 - (y - Y0) / WY) * 512];
   const poly = P.concat([[P[n - 1][0] - 9000, P[n - 1][1]], [-12000, -9000], [P[0][0], -9000]]);
   poly.forEach((p, i) => { const [u, v] = tp(p[0], p[1]); i ? g.lineTo(u, v) : g.moveTo(u, v); }); g.closePath(); g.fill();
+  // m28: the south sea (south of the moved south coast) is open water all the way east too, not river ice
+  g.fillStyle = '#fff'; g.beginPath(); { let k = 0; for (let x = X0; x <= X0 + WX; x += 16) { const [u, v] = tp(x, coastY(x) - 40); k++ ? g.lineTo(u, v) : g.moveTo(u, v); } const [u1, v1] = tp(X0 + WX, Y0), [u0, v0] = tp(X0, Y0); g.lineTo(u1, v1); g.lineTo(u0, v0); } g.closePath(); g.fill();
   const t = new THREE.CanvasTexture(c); t.flipY = true; t.magFilter = t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.colorSpace = THREE.NoColorSpace;
   return { tex: t, region: [X0, Y0, WX, WY] };
 }
 
 // ---------- build: terrain chunks, content tiles, coast skin + coast props ----------
 export function buildEastSide({ scene, S, ground, T, col, DAY, treeCards, camera }) {
-  const E = window.__EASTDATA, CO = E.CO, G = E.grid;
+  const E = window.__EASTDATA, CO = E.CO, G = E.hgrid || E.grid, GT = E.grid;   // m28: raster grid (padded) vs tile grid
   const lcTex = new THREE.TextureLoader().load(E.vurl('data/east/lc_e.png')); lcTex.colorSpace = THREE.NoColorSpace; lcTex.generateMipmaps = false; lcTex.magFilter = lcTex.minFilter = THREE.NearestFilter; lcTex.wrapS = lcTex.wrapT = THREE.ClampToEdgeWrapping; lcTex.flipY = true;
   const L = E.lc, tmat = terrainMaterial({ ...T, groundmap: lcTex }, { region: [L.x0, L.y0, L.x0 + L.w * L.step, L.y0 + L.h * L.step] });
   if (E.farms) { const ft = new THREE.TextureLoader().load(E.vurl('data/east/farm_e.png')); ft.colorSpace = THREE.NoColorSpace; ft.generateMipmaps = false; ft.magFilter = ft.minFilter = THREE.NearestFilter; ft.flipY = true;
@@ -171,7 +177,7 @@ export function buildEastSide({ scene, S, ground, T, col, DAY, treeCards, camera
   // --- content tiles ---
   const TL = E.tile, tiles = [];
   for (const k in E.tiles) { const [i, j] = k.replace(/^w/, '').split('_').map(Number);   // WEST W1: 'w' keys = west-bank tiles (tools/build_west.py)
-    tiles.push({ k, cx: G.x0 + (i + 0.5) * TL, cy: G.y0 + (j + 0.5) * TL, st: 0, data: null, lod1: null, lod0: null, roads: null, col: false }); }
+    tiles.push({ k, cx: GT.x0 + (i + 0.5) * TL, cy: GT.y0 + (j + 0.5) * TL, st: 0, data: null, lod1: null, lod0: null, roads: null, col: false }); }
   const NOCOL = { addRing() {}, addPlatform() {}, addCircle() {}, addSeg() {}, addBox() {} };
   const lod1Mat = psxMaterial({ map: T.concrete, vertexColors: true });
   const HP = [[0.86, 0.82, 0.74], [0.8, 0.8, 0.78], [0.72, 0.76, 0.8], [0.84, 0.76, 0.66], [0.7, 0.72, 0.66], [0.9, 0.88, 0.82]];

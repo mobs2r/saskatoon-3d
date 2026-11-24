@@ -63,7 +63,7 @@ export function buildProps({ scene, S, ground, col, player: P, life: L, MS }) {
     for (let i = 0; i < r.pts.length - 1; i++) { const a = r.pts[i], b = r.pts[i + 1], len = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.ceil(len / 6);
       for (let k = 0; k <= n; k++) { const x = a[0] + (b[0] - a[0]) * k / n, y = a[1] + (b[1] - a[1]) * k / n, key = Math.floor(x / rcell) * 100003 + Math.floor(y / rcell); let l = RG.get(key); if (!l) RG.set(key, l = []); l.push([x, y, (r.w || 6) / 2, (b[0] - a[0]) / len, (b[1] - a[1]) / len, r.n || '', r.k]); } } }
   const inLane = (x, y, pad = 0.5) => { const ci = Math.floor(x / rcell), cj = Math.floor(y / rcell); for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) for (const s of RG.get(i * 100003 + j) || []) if (Math.hypot(x - s[0], y - s[1]) < s[2] + pad) return true; return false; };
-  const east = (x, y) => x > -165 && y > -2040;
+  const east = (x, y) => x > -165 && y > -2940;   // m28: the moved south coast
   const broadway = (x, y) => x > 200 && x < 245 && y > -260 && y < 200;
   const POOL_BW = ['bench', 'newsbox', 'trashcan', 'chair', 'bottle', 'globe', 'stopsign', 'guitar', 'trashcan', 'bottle'];
   const POOL_RES = ['cone', 'board2x4', 'shovel', 'trashcan', 'mailbox', 'broom', 'bottle', 'cone', 'chair', 'stopsign', 'cart', 'shovel'];

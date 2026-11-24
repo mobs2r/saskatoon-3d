@@ -23,7 +23,7 @@ export const FENCES = [
   // M4: the old CPR-line fence came down — the island runs south to the sea. East + west lines now end in the water.
   // M5a: the east fence came down too — the island's east coast (eastcoast.js) is the edge now, and Nutana north of 12th is open to the river bank.
   ...(FLAGS.east ? [] : [{ n: 'east', pts: [[335, -2120], [335, 572]], out: [1, 0], horde: [[335, -2060], [335, 572]] }, { n: 'north', pts: [[335, 572], [200, 572]], out: [0, 1] }]),
-  { n: 'west', pts: [[-1546, -870], [-1546, -2140]], out: [-1, 0], horde: [[-1546, -870], [-1546, -2050]] },
+  { n: 'west', pts: [[-1546, -870], [-1546, -3040]], out: [-1, 0], horde: [[-1546, -870], [-1546, -2950]] },   // m28: down to the moved south coast
   { n: 'north-w', pts: [[163, 572], [100, 640], [22, 712]], out: [-0.7, 0.7] },
 ];
 const BROADWAY_GAP = [[200, 572], [163, 572]];   // Broadway Ave at 12th St: burned bus + car pileup instead of fence

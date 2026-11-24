@@ -8,7 +8,11 @@ import { V } from './world.js';
 import { Kit, mat, basic, signTex, ctex, drapeSlab, sstep, rng, pip } from './kit3.js';
 
 export const YR = -1628;                     // south edge of the LiDAR heightfield
-export const SOUTH_Y = -2235;                // play bounds south (out over the water: the sea is the edge)
+export const SOUTH_Y = -3135;                // play bounds south (out over the water: the sea is the edge)
+// m28 (user yes on item 3): the whole south coast moved ~900 m south so Avalon, Adelaide/Churchill, Nutana Park, Eastview, Lakeview and
+// Lakeridge fit (2009 buildings, tools/m28_south.py); the shift tapers to 0 past Lakeridge (x 5900-6700) so post-2009 Rosewood stays sea.
+export const SDY = -900;
+export const sdy = (x) => SDY * (1 - sstep(5900, 6700, x));
 // ---------- coastline ----------
 const SEG = [
   [-1e9, -1350, 'cliff'], [-1350, -1100, 'beach'], [-1100, -868, 'marina'], [-868, -560, 'seawall'], [-560, -380, 'ferry'], [-380, 130, 'port'], [130, 1e9, 'cliff'],
@@ -16,14 +20,14 @@ const SEG = [
 const QUAY = { marina: 1, seawall: 1, ferry: 1, port: 1 };
 function cyOf(type, x) {
   switch (type) {
-    case 'cliff': return -2082 + 14 * Math.sin(x / 37) + 8 * Math.sin(x / 13.3 + 2) + 5 * Math.sin(x / 5.1);
-    case 'beach': return -2138 + 10 * Math.sin(x / 70);
-    case 'marina': return -2078;
-    case 'seawall': return -2108;
-    case 'ferry': return -2108;
-    case 'port': return -2118;
+    case 'cliff': return -2082 + sdy(x) + 14 * Math.sin(x / 37) + 8 * Math.sin(x / 13.3 + 2) + 5 * Math.sin(x / 5.1);
+    case 'beach': return -2138 + sdy(x) + 10 * Math.sin(x / 70);
+    case 'marina': return -2078 + sdy(x);
+    case 'seawall': return -2108 + sdy(x);
+    case 'ferry': return -2108 + sdy(x);
+    case 'port': return -2118 + sdy(x);
   }
-  return -2100;
+  return -2100 + sdy(x);
 }
 const BL = 14;   // blend half-width at segment joins (m)
 // → { cy, w: {type: weight} }
@@ -39,11 +43,11 @@ export const coastY = (x) => coastAt(x).cy;
 export const typeAt = (x) => { const { w } = coastAt(x); let b = null, bw = -1; for (const k in w) if (w[k] > bw) { bw = w[k]; b = k; } return b; };
 // breakwaters (rubble mounds; crest walkable at +2.6)
 export const BREAKWATERS = [
-  { n: 'marina west', pts: [[-1104, -2130], [-1100, -2196], [-1004, -2210]], w: 5 },
-  { n: 'marina east', pts: [[-866, -2112], [-872, -2194], [-946, -2210]], w: 5 },
-  { n: 'harbour mole', pts: [[-372, -2168], [-120, -2176], [122, -2170]], w: 6 },
+  { n: 'marina west', pts: [[-1104, -3030], [-1100, -3096], [-1004, -3110]], w: 5 },
+  { n: 'marina east', pts: [[-866, -3012], [-872, -3094], [-946, -3110]], w: 5 },
+  { n: 'harbour mole', pts: [[-372, -3068], [-120, -3076], [122, -3070]], w: 6 },
 ];
-export const LIGHTHOUSE = [-950, -2210];
+export const LIGHTHOUSE = [-950, -3110];
 // the Exhibition grounds (expo.js builds inside): gentle 2% grade, a grassy embankment down to the marina
 export const EXPO = { x0: -1262, x1: -766, y0: -1958, y1: -1648 };
 export const WDM = { x0: -672, x1: -590, y0: -1810, y1: -1725 };
@@ -54,7 +58,7 @@ const polyD = (x, y, pts) => { let d = 1e9; for (let i = 0; i < pts.length - 1; 
 
 export function prepSouth(S, ground) {
   const at0 = ground.at.bind(ground);
-  const plateau = (x, y) => { const e = at0(x, YR); return e - 0.032 * (YR - y) + 1.2 * Math.sin(x / 210) * sstep(0, 200, YR - y); };
+  const plateau = (x, y) => { const e = at0(x, YR), d = YR - y; return e - 0.032 * Math.min(d, 450) - 0.006 * Math.max(0, d - 450) + 1.2 * Math.sin(x / 210) * sstep(0, 200, d) + 1.6 * Math.sin(x / 330 + y / 270) * sstep(450, 700, d); };   // m28: gentler past the old coast
   function synth(x, y) {
     let h = plateau(x, y);
     // the Exhibition: graded flat
@@ -86,11 +90,11 @@ export function prepSouth(S, ground) {
     S.roads = out; }
   // new roads: Idylwyld continues south past the Exhibition to the ferry landing; Harbour Road runs along the waterfront
   const R = (n, k, w, pts) => S.roads.push({ n, k, w, pts });
-  R('Idylwyld Drive South', 'primary', 11, [[-722, -1694], [-712, -1720], [-700, -1760], [-690, -1830], [-676, -1900], [-640, -1975], [-590, -2030], [-548, -2066], [-520, -2081]]);
-  R('Harbour Road', 'secondary', 10, [[-1090, -2045], [-1000, -2040], [-900, -2048], [-860, -2072], [-800, -2080], [-700, -2081], [-600, -2081], [-520, -2081], [-420, -2081], [-392, -2066], [-370, -2036], [-340, -2028], [-150, -2028], [0, -2028], [126, -2030]]);
-  R('Marina Drive', 'tertiary', 9, [[-1090, -2045], [-1100, -2012], [-1120, -2004], [-1262, -2004], [-1330, -2015], [-1390, -2042]]);   // M4b: south of the rail line
+  R('Idylwyld Drive South', 'primary', 11, [[-722, -1694], [-712, -1720], [-700, -1760], [-690, -1830], [-676, -1900], [-640, -1975], [-628, -2150], [-612, -2400], [-598, -2650], [-590, -2930], [-548, -2966], [-520, -2981]]);   // m28: runs on 900 m to the moved ferry landing
+  R('Harbour Road', 'secondary', 10, [[-1090, -2945], [-1000, -2940], [-900, -2948], [-860, -2972], [-800, -2980], [-700, -2981], [-600, -2981], [-520, -2981], [-420, -2981], [-392, -2966], [-370, -2936], [-340, -2928], [-150, -2928], [0, -2928], [126, -2930]]);
+  R('Marina Drive', 'tertiary', 9, [[-1090, -2945], [-1100, -2912], [-1120, -2904], [-1262, -2904], [-1330, -2915], [-1390, -2942]]);   // M4b: south of the rail line
   R('Exhibition Access', 'service', 8, [[-766, -1695], [-752, -1695]]);
-  R('', 'footway', 3, [[-992, -1952], [-994, -1990], [-998, -2018], [-1004, -2040]]);   // path down the bluff to the marina
+  R('', 'footway', 3, [[-992, -1952], [-994, -1990], [-998, -2400], [-998, -2918], [-1004, -2940]]);   // path down the bluff to the marina (m28: 900 m longer)
   // synthetic 2007 houses along the old-city streets south of Ruth (OSM footprints stop at the LiDAR edge)
   const segs = []; for (const r of S.roads) { if (['footway', 'path', 'steps', 'cycleway'].includes(r.k)) continue; for (let i = 0; i < r.pts.length - 1; i++) segs.push([r.pts[i], r.pts[i + 1], (r.w || 8) / 2]); }
   const sgrid = new Map(), SC = 30; for (const s of segs) { const [a, b] = s; for (let i = Math.floor(Math.min(a[0], b[0]) / SC) - 1; i <= Math.floor(Math.max(a[0], b[0]) / SC) + 1; i++) for (let j = Math.floor(Math.min(a[1], b[1]) / SC) - 1; j <= Math.floor(Math.max(a[1], b[1]) / SC) + 1; j++) { const k = i + ',' + j; (sgrid.get(k) || sgrid.set(k, []).get(k)).push(s); } }
@@ -98,8 +102,8 @@ export function prepSouth(S, ground) {
   const placed = new Map(), PC = 12, clash = (x, y, r) => { for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) for (const [px, py, pr] of placed.get((Math.floor(x / PC) + i) + ',' + (Math.floor(y / PC) + j)) || []) if (Math.hypot(px - x, py - y) < r + pr) return true; return false; };
   const put = (x, y, r) => { const k = Math.floor(x / PC) + ',' + Math.floor(y / PC); (placed.get(k) || placed.set(k, []).get(k)).push([x, y, r]); };
   const rnd = rng(4242); let id = 9.1e9; const trees = [], lamps = [];
-  const blocked = (x, y) => inZone(x, y) || (x > EXPO.x0 - 20 && x < EXPO.x1 + 12 && y > EXPO.y0 - 20 && y < EXPO.y1 + 8) || y > YR - 8 || y < coastY(x) + 150 || x > 330 || x < -1540
-    || (x > -1110 && x < -850 && y < -1960);   // the marina bluff stays open
+  const blocked = (x, y) => inZone(x, y) || (x > EXPO.x0 - 20 && x < EXPO.x1 + 12 && y > EXPO.y0 - 20 && y < EXPO.y1 + 8) || y > YR - 8 || y < coastY(x) + 150 || x > 330 || x < -1540 || (x > -830 && y < -2020)
+    || (x > -1110 && x < -850 && y < -2860);   // the marina bluff stays open
   let nh = 0;
   for (const r of S.roads) {
     if (!['residential', 'tertiary', 'secondary', 'unclassified'].includes(r.k) || r.br || r.tu) continue;
@@ -120,9 +124,9 @@ export function prepSouth(S, ground) {
       for (let s = 10; s < L - 5; s += 45) { const x = a[0] + ux * s - uy * (hw + 1.2), y = a[1] + uy * s + ux * (hw + 1.2); if (y < YR - 6 && !wet(x, y) && !inZone(x, y)) lamps.push(['light', x, y, ground.at(x, y), Math.atan2(uy, ux) * 180 / Math.PI + 180]); }
     }
   }
-  for (let x = -838; x < -570; x += 32) lamps.push(['light', x, -2105.8, 3.0, 0]);          // seawall promenade (arms over the walk)
-  for (let x = -1080; x < -880; x += 40) lamps.push(['light', x, -2050.5, ground.at(x, -2050.5), 0]);   // marina quay
-  for (let x = -360; x < 120; x += 48) lamps.push(['light', x, -2034, ground.at(x, -2034), 0]);       // port road
+  for (let x = -838; x < -570; x += 32) lamps.push(['light', x, -3005.8, 3.0, 0]);          // seawall promenade (arms over the walk)
+  for (let x = -1080; x < -880; x += 40) lamps.push(['light', x, -2950.5, ground.at(x, -2950.5), 0]);   // marina quay
+  for (let x = -360; x < 120; x += 48) lamps.push(['light', x, -2934, ground.at(x, -2934), 0]);       // port road
   S.trees.push(...trees); S.props.push(...lamps);
   console.log('south: synthetic houses', nh, 'trees', trees.length, 'lamps', lamps.length);
   return { synth, at0 };
@@ -147,7 +151,9 @@ export function buildSouth({ scene, S, ground, T, col, DAY }) {
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(colA, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
       const m = new THREE.Mesh(g, grass); m.frustumCulled = false; m.name = 'south-terrain'; scene.add(m); return m; };
     const F = [-1680, 456, -2300, YR]; mk(F[0], F[1], F[2], F[3], 2, null);
-    mk(-2480, 1336, -3400, YR, 8, [F[0], F[1], F[2], F[3] + 8], 0.3);
+    // m28: the moved coast — 6 m across the new inland band, 3 m along the new waterfront (overlaps hide the T-junction seams)
+    mk(F[0], F[1], -2860, F[2] + 4, 6, null, 0.04); mk(F[0], F[1], -3200, -2856, 3, null, 0.02);
+    mk(-2480, 1336, -4300, YR, 8, [F[0], F[1], -3200, F[3] + 8], 0.3);
   }
   // ---------- coast skins: concrete aprons on the quays, rock armour on the cliffs ----------
   const QUAYS = [];
@@ -165,7 +171,7 @@ export function buildSouth({ scene, S, ground, T, col, DAY }) {
   }
   // the sea: open water south of Ruth (the river shader takes this as open water)
   // ---------- seawall promenade (x -868..-560): rail along the top, lamps, benches, sea stairs ----------
-  { const y = -2108; for (let x = -862; x < -566; x += 2.4) { K.box(x, y + 0.5, 3.0, 0.08, 0.08, 1.05, steel); }
+  { const y = -3008; for (let x = -862; x < -566; x += 2.4) { K.box(x, y + 0.5, 3.0, 0.08, 0.08, 1.05, steel); }
     K.box(-714, y + 0.5, 4.02, 296, 0.09, 0.07, steel); K.box(-714, y + 0.5, 3.55, 296, 0.05, 0.05, steel);
     K.grind('rail_abs', [[-862, y + 0.5, 4.08], [-566, y + 0.5, 4.08]]);
     for (let x = -850; x < -570; x += 32) K.box(x, y + 4, 3.0, 1.8, 0.5, 0.45, wood, { c: true, top: true, kind: 'bench' });
@@ -177,7 +183,7 @@ export function buildSouth({ scene, S, ground, T, col, DAY }) {
   // ---------- marina: basin, docks + finger piers, boathouses, moored boats, boat launch, breakwaters, lighthouse ----------
   const boats = [];
   {
-    const y0 = -2078, deck = 1.15;
+    const y0 = -2978, deck = 1.15;
     for (const px of [-1040, -985, -925]) {
       K.box(px, y0 - 40, deck - 0.25, 2.6, 80, 0.25, planks, { a: Math.PI / 2 * 0 + 0, top: true, rep: 1.5 });
       // pilings
@@ -190,12 +196,12 @@ export function buildSouth({ scene, S, ground, T, col, DAY }) {
     }
     // boathouses on the north quay
     const bh = mat({ map: T.board, tint: 0x5a6a78 }), bhR = mat({ map: T.steel, tint: 0x8a2a22 });
-    for (let i = 0; i < 6; i++) { const x = -1086 + i * 36, y = -2060; K.box(x, y, 3.0, 22, 14, 6.5, bh, { c: true, rep: 3 }); K.box(x, y, 9.5, 23, 15, 0.5, bhR, { top: true }); K.box(x, y - 7.05, 3.0, 9, 0.1, 5, mat(0x2a2a2a)); }
+    for (let i = 0; i < 6; i++) { const x = -1086 + i * 36, y = -2960; K.box(x, y, 3.0, 22, 14, 6.5, bh, { c: true, rep: 3 }); K.box(x, y, 9.5, 23, 15, 0.5, bhR, { top: true }); K.box(x, y - 7.05, 3.0, 9, 0.1, 5, mat(0x2a2a2a)); }
     // boat launch on the beach end
-    { const x = -1118; for (let k = 0; k < 14; k++) { const y = -2108 - k * 3, z = ground.at(x, y); K.box(x, y, z - 0.25, 6, 3.05, 0.3, conc2, { top: false }); } }
+    { const x = -1118; for (let k = 0; k < 14; k++) { const y = -3008 - k * 3, z = ground.at(x, y); K.box(x, y, z - 0.25, 6, 3.05, 0.3, conc2, { top: false }); } }
     // fuel dock + harbour office
-    K.box(-890, -2064, 3.0, 12, 8, 4.2, mat({ map: T.board, tint: 0xe0dccc }), { c: true, top: true });
-    const hs = signTex(512, 128, '#1c2a44', [{ t: 'HARBOUR OFFICE · MARINA', size: 44, color: '#f0ece0' }]); K.plane(-890, -2068.05, 5.6, 8, 2, mat({ map: hs }), 0);
+    K.box(-890, -2964, 3.0, 12, 8, 4.2, mat({ map: T.board, tint: 0xe0dccc }), { c: true, top: true });
+    const hs = signTex(512, 128, '#1c2a44', [{ t: 'HARBOUR OFFICE · MARINA', size: 44, color: '#f0ece0' }]); K.plane(-890, -2968.05, 5.6, 8, 2, mat({ map: hs }), 0);
   }
   // breakwaters: rock armour on the slopes
   { const r = rng(91), g = new THREE.DodecahedronGeometry(1, 0); const list = [];
@@ -232,18 +238,18 @@ export function buildSouth({ scene, S, ground, T, col, DAY }) {
   };
   for (const b of boats) addBoat(b);
   // ---------- ferry / cargo landing (x -560..-380) ----------
-  { const yq = -2108;
-    K.box(-505, -2058, ground.at(-505, -2058) - 0.3, 54, 20, 6.3, mat({ map: T.board, tint: 0xd8d4c4 }), { c: true, rep: 3 }); K.box(-505, -2058, ground.at(-505, -2058) + 6, 56, 22, 0.6, mat(0x3a4a5a), { top: true });
-    const fs = signTex(1024, 128, '#f0ece0', [{ t: 'SASKATOON ISLAND FERRY — TERMINAL', size: 58, color: '#1c2a44' }], { border: '#1c2a44' }); K.plane(-505, -2068.05, ground.at(-505, -2068) + 4.6, 28, 3.5, mat({ map: fs }), 0);
-    const cl = signTex(512, 256, '#c81e14', [{ t: 'SERVICE SUSPENDED', size: 48, y: 90 }, { t: 'BY ORDER OF C.D.C.P.', size: 30, y: 160 }]); K.plane(-470, -2068.08, ground.at(-470, -2068) + 1.6, 4, 2, mat({ map: cl }), 0);
+  { const yq = -3008;
+    K.box(-505, -2958, ground.at(-505, -2958) - 0.3, 54, 20, 6.3, mat({ map: T.board, tint: 0xd8d4c4 }), { c: true, rep: 3 }); K.box(-505, -2958, ground.at(-505, -2958) + 6, 56, 22, 0.6, mat(0x3a4a5a), { top: true });
+    const fs = signTex(1024, 128, '#f0ece0', [{ t: 'SASKATOON ISLAND FERRY — TERMINAL', size: 58, color: '#1c2a44' }], { border: '#1c2a44' }); K.plane(-505, -2968.05, ground.at(-505, -2968) + 4.6, 28, 3.5, mat({ map: fs }), 0);
+    const cl = signTex(512, 256, '#c81e14', [{ t: 'SERVICE SUSPENDED', size: 48, y: 90 }, { t: 'BY ORDER OF C.D.C.P.', size: 30, y: 160 }]); K.plane(-470, -2968.08, ground.at(-470, -2968) + 1.6, 4, 2, mat({ map: cl }), 0);
     // linkspan ramp down to the ferry deck
     { const x = -432; for (let k = 0; k < 10; k++) { const y = yq - 1 - k * 2, z = 3.0 + k * 0.011; K.box(x, y, z - 0.3, 9, 2.05, 0.3, steel, { top: true }); } K.box(-436.6, yq - 11, 3.0, 0.15, 20, 1.1, yellow); K.box(-427.4, yq - 11, 3.0, 0.15, 20, 1.1, yellow); }
     addBoat({ x: -432, y: yq - 50, a: -Math.PI / 2, kind: 'ferry', z0: -2.9, name: 'M.V. PRAIRIE QUEEN' });
     // queueing lanes
-    scene.add(drapeSlab(ground, [[-560, -2100], [-380, -2100], [-380, -2070], [-560, -2070]], 4, asph, 0.06, 8));
+    scene.add(drapeSlab(ground, [[-560, -3000], [-380, -3000], [-380, -2970], [-560, -2970]], 4, asph, 0.06, 8));
   }
   // ---------- working waterfront (x -380..130): gantry cranes, containers, warehouses, freighter ----------
-  { const yq = -2118, cc = [0x8a2a22, 0x2a4a6a, 0x3a6a3a, 0xa86a20, 0x7a7a72, 0x5a2a4a, 0xc8b040].map(c => mat({ map: T.steel, tint: c })), r = rng(77);
+  { const yq = -3018, cc = [0x8a2a22, 0x2a4a6a, 0x3a6a3a, 0xa86a20, 0x7a7a72, 0x5a2a4a, 0xc8b040].map(c => mat({ map: T.steel, tint: c })), r = rng(77);
     // container yard: stacks 1–4 high (walkable tops: climb with the crates as steps)
     for (let x = -340; x < 100; x += 6.6) for (let row = 0; row < 4; row++) { if (r() < 0.25 || Math.abs(x + 250) < 9 || Math.abs(x + 60) < 9) continue; const y = yq + 27 + row * 3.2, n = 1 + Math.floor(r() * (row === 3 ? 2 : 4));
       for (let k = 0; k < n; k++) K.box(x, y, 3.0 + k * 2.6, 6.06, 2.44, 2.59, cc[Math.floor(r() * cc.length)], { c: true, top: true, rep: 2 }); }
@@ -273,9 +279,9 @@ export function buildSouth({ scene, S, ground, T, col, DAY }) {
     pans.frustumCulled = false; scene.add(pans); }
   // ---------- harbour signs ----------
   { const s = signTex(1024, 256, '#1c3a5a', [{ t: 'PORT OF SASKATOON', size: 84, y: 100 }, { t: 'MARINA · FERRY · CARGO', size: 42, y: 186, color: '#d8e0e8' }], { border: '#e8e8e8' });
-    const x = -700, y = -2040, z = ground.at(x, y); K.box(x - 6, y, z, 0.4, 0.4, 6, steel); K.box(x + 6, y, z, 0.4, 0.4, 6, steel); K.plane(x, y + 0.25, z + 4.5, 12, 3, mat({ map: s, side: THREE.DoubleSide }), 0); }
+    const x = -700, y = -2940, z = ground.at(x, y); K.box(x - 6, y, z, 0.4, 0.4, 6, steel); K.box(x + 6, y, z, 0.4, 0.4, 6, steel); K.plane(x, y + 0.25, z + 4.5, 12, 3, mat({ map: s, side: THREE.DoubleSide }), 0); }
   K.build(scene);
   // paved test for skating (quays, aprons, promenade, ferry lanes)
-  const paved = (x, y) => { if (y > YR - 2 || y < -2240) return false; const t = typeAt(x), d = y - coastY(x); if (QUAY[t] && d > 0 && d < (t === 'marina' ? 34 : t === 'seawall' ? 12 : 60)) return true; return false; };
+  const paved = (x, y) => { if (y > YR - 2 || y < -3140) return false; const t = typeAt(x), d = y - coastY(x); if (QUAY[t] && d > 0 && d < (t === 'marina' ? 34 : t === 'seawall' ? 12 : 60)) return true; return false; };
   return { grp: K.grp, paved, coastY, typeAt };
 }

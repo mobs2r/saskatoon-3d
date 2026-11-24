@@ -42,7 +42,7 @@ function rampH(G, line, z0, len, hw, log, gat) {
 const ROFF = { primary: 0.13, primary_link: 0.12, secondary: 0.12, tertiary: 0.11 };
 export function applyRamps(S, ground, F, E, FINE) {
   const out = []; if (!F?.ramps || !ground.H) return out;
-  const GO = { x0: ground.x0, y0: ground.y0, step: ground.step, w: ground.w, h: ground.h, H: ground.H, sc: 1 }, GE = E?.grid ? { ...E.grid, H: E.H, sc: E.grid.scale } : null;
+  const GO = { x0: ground.x0, y0: ground.y0, step: ground.step, w: ground.w, h: ground.h, H: ground.H, sc: 1 }, GE = E?.grid ? { ...(E.hgrid || E.grid), H: E.H, sc: E.grid.scale } : null;
   const gridFor = (x, y) => (!GE || !FINE || (x >= FINE[0] && x <= FINE[2] && y >= FINE[1] && y <= FINE[3])) ? GO : GE, gat = (x, y) => ground.at(x, y); const R = new Map(S.roads.map(r => [r.id, r]));
   const key = p => Math.round(p[0] * 10) + ',' + Math.round(p[1] * 10);
   for (const rp of F.ramps) { const decks = S.bridges.filter(b => b.n === rp.bridge); const ends = decks.flatMap(b => [b.pts[0], b.pts[b.pts.length - 1]]);
