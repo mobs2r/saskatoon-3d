@@ -149,7 +149,7 @@ export function makeGtaHud({ S, player, life, missions, PH, DAY, ui, camera }) {
   // ---------- points of interest ----------
   const pois = () => {
     const L = [];
-    for (const m of missions?.markers || []) { const d = m.userData.def; if (d && m.visible !== false) L.push(d.type === 'stranger' ? { x: d.start[0], y: d.start[1], c: '#e8e8e8', t: '!', n: `${d.giver}: ${d.title}` } : { x: d.start[0], y: d.start[1], c: '#f0c020', t: '!', n: d.title }); }   // Strangers & Freaks: '?' blip
+    for (const m of missions?.markers || []) { const d = m.userData.def; if (!d || m.visible === false) continue; const st = d.mapAt && !(window.__INT?.inside && d.start[1] < -20000) ? d.mapAt : d.start; { L.push(d.type === 'stranger' ? { x: st[0], y: st[1], c: '#e8e8e8', t: '!', n: `${d.giver}: ${d.title}` } : { x: st[0], y: st[1], c: '#f0c020', t: '!', n: d.title }); } }   // m29: mall quests blip at the mall door while you're outside · Strangers & Freaks: '?' blip
     for (const n of life?.npcs || []) if (n.userData.role === 'vendor') L.push({ x: n.userData.x, y: n.userData.y, c: '#4aa0ff', t: '$', n: n.userData.vendor?.sign });
     for (const z of missions?.zombies || []) { const u = z.userData; if (u.essential && !u.dead) L.push({ x: u.x, y: u.y, c: '#ff2a1a', t: 'X', n: 'Target' }); }   // essential mission targets
     { const c = (missions?.cps || []).find(c => c.visible); if (c) L.push({ x: c.userData.x, y: c.userData.y, c: '#ffd040', t: '•', n: 'Checkpoint' }); }

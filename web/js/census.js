@@ -54,6 +54,7 @@ export async function installCensus({ scene, life, ground, renderer, camera }) {
         if (d < PROMO) { near.push([d, c, i, g]); continue; }
         const z = ground.at(g.x, g.y); q.setFromAxisAngle(up, g.yaw); m4.compose(pv.set(g.x, z, -g.y), q, sv.setScalar(0.92 + hash(i, c.ix, 9) * 0.16));
         if (d < NEAR_R) { if (nA < CAP_A) A.setMatrixAt(nA++, m4); else if (nB < CAP_B) B.setMatrixAt(nB++, m4); } else if (nB < CAP_B) B.setMatrixAt(nB++, m4); } }
+    if (out && api.inner) { const r = api.inner(P, t, A, B, m4, q, up, pv, sv) || [0, 0]; nA = r[0]; nB = r[1]; }   // m29: an interior (mall) can stream its own crowd through the same two instanced tiers
     // promote the nearest into real zombies while there is room; the rest stay instanced
     near.sort((a, b) => a[0] - b[0]); let room = LIVE - live();
     for (const [, c, i, g] of near) { if (room > 0) { const zb = life.spawnAt(g.x, g.y), u = zb.userData; const heavy = u.zone === 'heavy'; Object.assign(u, { census: { c, i }, speed: heavy ? 1.0 + hash(i, 2, 3) * 0.5 : 0.8, aggro: heavy ? 18 : 13 }); c.taken.add(i); room--; ST.promoted++; }

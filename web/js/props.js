@@ -38,10 +38,17 @@ const BUILD = {
   globe(g) { const s = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), M(0xf0ece0)); s.scale.y = 1.35; s.position.y = 0.26; g.add(s); cy(g, 0.09, 0.11, 0.05, 0x1a1a1a, 0, 0.025, 0, 10); },
   shovel(g) { cy(g, 0.016, 0.016, 1.15, 0x8a6a3a, 0, 0.75, 0, 6); bx(g, 0.14, 0.03, 0.03, 0x1a1a1a, 0, 1.35, 0); const b = bx(g, 0.5, 0.36, 0.02, 0x2a5a9a, 0, 0.17, 0.02); b.rotation.x = 0.15; },
   broom(g) { cy(g, 0.016, 0.016, 1.25, 0xd8d0c0, 0, 0.75, 0, 6); bx(g, 0.24, 0.07, 0.07, 0x1a1a1a, 0, 0.12, 0); bx(g, 0.22, 0.06, 0.06, 0xc81818, 0, 0.04, 0); },
+  // m29 mall junk
+  pan(g) { cy(g, 0.15, 0.13, 0.05, 0x1e1e20, 0, 0.025, 0, 14); bx(g, 0.04, 0.03, 0.34, 0x2a2a2c, 0, 0.04, 0.3); },
+  wrench(g) { bx(g, 0.04, 0.42, 0.03, 0xb02020, 0, 0.21, 0); bx(g, 0.05, 0.08, 0.03, 0x8a8e92, 0, 0.46, 0); bx(g, 0.1, 0.03, 0.035, 0x8a8e92, 0.02, 0.52, 0); bx(g, 0.09, 0.025, 0.035, 0x8a8e92, 0.025, 0.475, 0); },
+  mannequin(g) { const c = 0xe8e2d6; cy(g, 0.15, 0.16, 0.03, 0x2a2a2a, 0, 0.015, 0, 12); cy(g, 0.012, 0.012, 0.8, 0x8a8a8a, 0, 0.42, 0, 6); bx(g, 0.34, 0.22, 0.2, 0x3a5a8a, 0, 0.92, 0); bx(g, 0.4, 0.42, 0.22, 0x8a2a3a, 0, 1.22, 0); cy(g, 0.05, 0.05, 0.1, c, 0, 1.47, 0, 8); const h = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), M(c)); h.scale.y = 1.25; h.position.y = 1.62; g.add(h);
+    for (const s of [-1, 1]) { bx(g, 0.08, 0.5, 0.08, 0x8a2a3a, s * 0.25, 1.2, 0, 0, 0, s * 0.12); bx(g, 0.06, 0.12, 0.06, c, s * 0.29, 0.9, 0); } },
+  plant(g) { cy(g, 0.22, 0.17, 0.4, 0x2a5a6a, 0, 0.2, 0, 10); cy(g, 0.2, 0.2, 0.02, 0x3a2a1a, 0, 0.39, 0, 10); cy(g, 0.025, 0.03, 0.7, 0x5a3a1a, 0, 0.72, 0, 6); for (let i = 0; i < 6; i++) { const a = i * 1.05, l = new THREE.Mesh(new THREE.SphereGeometry(0.2, 7, 5), M(i % 2 ? 0x2a6a2a : 0x3a7a32)); l.scale.set(1, 0.7, 1); l.position.set(Math.cos(a) * 0.18, 1.05 + (i % 3) * 0.12, Math.sin(a) * 0.18); g.add(l); } },
+  robot(g) { bx(g, 0.2, 0.24, 0.14, 0xb8bcc8, 0, 0.3, 0); bx(g, 0.16, 0.13, 0.13, 0x9aa0b0, 0, 0.5, 0); for (const s of [-1, 1]) { bx(g, 0.06, 0.18, 0.06, 0xc82020, s * 0.05, 0.09, 0); bx(g, 0.05, 0.18, 0.05, 0xc82020, s * 0.13, 0.3, 0); bx(g, 0.03, 0.03, 0.01, 0xffe040, s * 0.035, 0.52, 0.066); } cy(g, 0.008, 0.008, 0.08, 0x1a1a1a, 0, 0.6, 0, 4); },
 };
-const SIZE = { cone: 0.68, trashcan: 0.8, bench: 0.8, stopsign: 1.9, chair: 0.92, bottle: 0.26, board2x4: 1.6, mailbox: 1.35, newsbox: 0.95, cart: 1.0, guitar: 1.46, globe: 0.5, shovel: 1.35, broom: 1.38 };
+const SIZE = { cone: 0.68, trashcan: 0.8, bench: 0.8, stopsign: 1.9, chair: 0.92, bottle: 0.26, board2x4: 1.6, mailbox: 1.35, newsbox: 0.95, cart: 1.0, guitar: 1.46, globe: 0.5, shovel: 1.35, broom: 1.38, pan: 0.6, wrench: 0.55, mannequin: 1.75, plant: 1.3, robot: 0.65 };
 // held: grip end at local z = 0.45 (playerfx shifts melee back 0.45 along the swing direction). top = grip at the top (cone by its tip, globe, bottle neck)
-const HOLD = { cone: 'top', bottle: 'top', globe: 'top', trashcan: 'top', stopsign: 'bottom', board2x4: 'bottom', shovel: 'top', broom: 'top', guitar: 'top', chair: 'top', mailbox: 'top', newsbox: 'top', bench: 'side', cart: 'side' };
+const HOLD = { cone: 'top', bottle: 'top', globe: 'top', trashcan: 'top', stopsign: 'bottom', board2x4: 'bottom', shovel: 'top', broom: 'top', guitar: 'top', chair: 'top', mailbox: 'top', newsbox: 'top', bench: 'side', cart: 'side', pan: 'bottom', wrench: 'bottom', mannequin: 'top', plant: 'top', robot: 'top' };
 export const PROP_KEYS = new Set(Object.keys(BUILD));
 export function propModel(key) { const g = new THREE.Group(); BUILD[key]?.(g); g.traverse(o => { o.frustumCulled = false; }); return g; }
 export function propHeld(key) {
@@ -93,12 +100,13 @@ export function buildProps({ scene, S, ground, col, player: P, life: L, MS }) {
   let near = null;
   // ---- pick up / drop / throw ----
   function freeSlot() { const Lo = P.loadout; if (!Lo.secondary) return 'secondary'; if (!Lo.primary) return 'primary'; for (const s of [P.activeSlot, P.activeSlot === 'primary' ? 'secondary' : 'primary']) if (PROPS[Lo[s]]) return s; return null; }
-  function dropToWorld(name, x, y, yaw, tip = 0) { const key = PROPS[name]?.key; if (!key) return; const mesh = propModel(key); place(mesh, x, y, yaw, tip); grp.add(mesh); loose.push({ key, mesh, x, y, yaw, loose: true }); if (loose.length > 40) { const o = loose.shift(); grp.remove(o.mesh); } }
+  function dropToWorld(name, x, y, yaw, tip = 0, fixed = false) { const key = PROPS[name]?.key; if (!key) return; const mesh = propModel(key); place(mesh, x, y, yaw, tip); (window.__MALLS?.groupAt?.(x, y) || grp).add(mesh); const o = { key, mesh, x, y, z: ground.at(x, y), yaw, loose: true, fixed }; loose.push(o);
+    if (!fixed && loose.length > 40) { const i = loose.findIndex(q => !q.fixed); if (i >= 0 && loose.filter(q => !q.fixed).length > 40) { const q = loose.splice(i, 1)[0]; q.mesh.parent?.remove(q.mesh); } } return o; }   // m29: mall stock is 'fixed' (never culled by the 40 cap) and lives in the mall's pocket group (drawn only inside)
   function pick(o) {
     let slot = freeSlot(); const Lo = P.loadout, name = NAME_OF[o.key];
     if (!slot) { const s = Lo[P.activeSlot] && !/skateboard/i.test(Lo[P.activeSlot]) ? P.activeSlot : (P.activeSlot === 'primary' ? 'secondary' : 'primary'); if (window.__INV?.unequip) { window.__INV.unequip(s); slot = s; } else { MS.pop('Hands full — free a slot (Tab)', '#ff9040'); return; } }
     else if (PROPS[Lo[slot]]) { const a = P.yaw + Math.PI / 2; dropToWorld(Lo[slot], P.p.x + Math.cos(a) * 0.8, P.p.y + Math.sin(a) * 0.8, P.yaw); }
-    if (o.loose) { loose.splice(loose.indexOf(o), 1); } else taken.add(o.id); grp.remove(o.mesh); o.mesh = null;
+    if (o.loose) { loose.splice(loose.indexOf(o), 1); } else taken.add(o.id); o.mesh.parent?.remove(o.mesh); o.mesh = null;
     Lo[slot] = name; P.cond ??= {}; P.cond[slot] = 100; if (P.skin) delete P.skin[slot]; P.activeSlot = slot; const SV = MS.S; if (SV) { SV.loadout = { ...Lo }; SV.lc = { ...P.cond }; }
     if (P.mode === 'skate') { P.mode = 'walk'; P.sub = 'ground'; P.v = 0; }
     P.oneShot?.('PickUp_Table', 0.45); MS.pop(`${name} — swing it (click), throw it (Z)`, '#f4ecd8'); sfx('thud', 0.4);
@@ -130,11 +138,12 @@ export function buildProps({ scene, S, ground, col, player: P, life: L, MS }) {
     broke(Pl, slot, name) { const key = PROPS[name]?.key; Pl.loadout[slot] = null; if (Pl.cond) delete Pl.cond[slot]; const SV = MS.S; if (SV) { SV.loadout = { ...Pl.loadout }; SV.lc = { ...(Pl.cond || {}) }; }
       const fr = PROPS[name]?.thr?.fragile; debris(Pl.p.x + Math.cos(Pl.yaw) * 0.8, Pl.p.y + Math.sin(Pl.yaw) * 0.8, Pl.z + 1.1, key, fr ? 16 : 12, fr); MS.pop(`${name.toUpperCase()} BROKE!`, '#ff9040'); window.__sfxBreak?.(); L?.noise?.(Pl.p.x, Pl.p.y, 14); },
     inLane, near: () => near, count: () => [...all()].length, taken, loose, shots, stream,
+    place(nameOrKey, x, y, yaw = 0, fixed = true) { return dropToWorld(PROPS[nameOrKey] ? nameOrKey : NAME_OF[nameOrKey], x, y, yaw, 0, fixed); },   // m29 malls: stocked shop junk
     spawnNear(key, dx = 2, dy = 0) { dropToWorld(NAME_OF[key], P.p.x + dx, P.p.y + dy, 0); },   // QA
     update(dt) {
       this._st = (this._st || 0) - dt; if (this._st <= 0) { this._st = 0.5; stream(); }
       // nearest reachable piece -> prompt
-      near = null; let bd = 1.7; if (P.mode !== 'driving' && !P.driving) for (const o of all()) { const d = Math.hypot(o.x - P.p.x, o.y - P.p.y); if (d < bd) { bd = d; near = o; } }
+      near = null; let bd = 1.7; if (P.mode !== 'driving' && !P.driving) for (const o of all()) { const d = Math.hypot(o.x - P.p.x, o.y - P.p.y); if (d < bd && (o.z == null || Math.abs(o.z - P.z) < 1.6)) { bd = d; near = o; } }
       const show = near && !MS.blocking && !window.__INV?.open; ui.style.display = show ? 'block' : 'none'; if (show) { const n = NAME_OF[near.key], ko = PROPS[n].mel.ko; ui.textContent = `X — pick up ${n}${PROPS[n].heavy ? ' (two hands)' : ''}  ·  ${ko >= 0.6 ? 'hits hard' : ko >= 0.3 ? 'decent' : 'mostly comedy'}`; }
       P.heldProp = PROPS[P.weapon()] || null;
       // throws in flight

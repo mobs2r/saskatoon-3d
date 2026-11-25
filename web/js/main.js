@@ -12,6 +12,7 @@ import { buildTomHortons, TOM_REPLACES } from './tomhortons.js';
 import { buildMilitary, militaryRails, militaryCars, bridgeFns } from './military.js';
 import { buildClutter } from './clutter.js';
 import { buildProps as buildJunk } from './props.js';
+import { buildMalls } from './malls.js';
 import { buildAmbience } from './ambience.js';
 import { buildAmbPeds } from './ambpeds.js';
 import { buildLeaves } from './leaves.js';
@@ -587,6 +588,7 @@ async function main() {
   // m27 (user t424u: Rockstar / Dead Rising pass): make-everything-a-weapon street junk, the procedural city soundscape, survivors doing
   // ordinary things, wind-blown leaves (off the lanes). ?noamb skips the soundscape + leaves, ?noprops the junk (perf A/B)
   let PROPSM = null; if (!Q.has('noprops')) try { PROPSM = buildJunk({ scene, S, ground, col, player, life: LIFE, MS }); (window.__TICKS ||= []).push(dt => PROPSM.update(dt)); } catch (e) { console.warn('props', e); }
+  if (!Q.has('nomalls')) try { const MALLS = buildMalls({ scene, ground, col, INT, life: LIFE, MS, player, props: PROPSM, camera }); if (MALLS) (window.__TICKS ||= []).push(dt => MALLS.update(dt)); } catch (e) { console.warn('malls', e); }   // m29+: walk-in mall interiors (Dead Rising)
   if (!Q.has('noamb')) { try { const AMB = buildAmbience({ S, player, camera, life: LIFE }); (window.__TICKS ||= []).push(dt => AMB.update(dt)); } catch (e) { console.warn('ambience', e); }
     try { const LV = buildLeaves({ scene, ground, player, inLane: PROPSM?.inLane }); (window.__TICKS ||= []).push(dt => LV.update(dt)); } catch (e) { console.warn('leaves', e); } }
   try { const AP = buildAmbPeds({ scene, life: LIFE, makePerson, col, ground }); if (AP) (window.__TICKS ||= []).push(dt => AP.update(dt)); } catch (e) { console.warn('ambpeds', e); }
