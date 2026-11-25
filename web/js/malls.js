@@ -70,11 +70,16 @@ export function buildMalls({ scene, ground, col, INT, life, MS, player: P, props
 
   function mall(spec) {
     const m = { spec, U: spec.size[0], V: spec.size[1], pits: [], safe: spec.safe || [], ceils: [], agents: [], promoted: [], grinds: [], shafts: [], water: null, quests: [] };
-    m.floorAt = (u, v) => { for (const p of m.pits) if (u > p[0] && u < p[2] && v > p[1] && v < p[3]) { let z = 0; for (const [i, dz] of p[4]) if (u > p[0] + i && u < p[2] - i && v > p[1] + i && v < p[3] - i) z = dz; return z; } return 0; };
-    m.ceilAt = (u, v) => { let c = null; for (const r of m.ceils) if (u >= r[0] && u <= r[2] && v >= r[1] && v <= r[3]) c = c == null ? r[4] : Math.max(c, r[4]); return c ?? 4; };
+    m.pitZ = (u, v) => { for (const p of m.pits) if (u > p[0] && u < p[2] && v > p[1] && v < p[3]) { let z = 0; for (const [i, dz] of p[4]) if (u > p[0] + i && u < p[2] - i && v > p[1] + i && v < p[3] - i) z = dz; return z; } return 0; };
+    const inR = (r, u, v) => u >= r[0] && u <= r[2] && v >= r[1] && v <= r[3];
+    // multi-level malls (spec.levels: [{z, rects}]): a point under a gallery resolves to the highest floor at/below the player
+    m.levels = spec.levels || null;
+    m.levelZ = (u, v, lz) => { if (lz && m.levels) { const L = m.levels.find(q => q.z === lz); if (L && L.rects.some(r => inR(r, u, v))) return lz; } return m.pitZ(u, v); };
+    m.floorAt = (u, v) => { if (m.levels && m.def) { const pz = P.z - m.def.O.h; let best = 0; for (const L of m.levels) if (L.z && L.z <= pz + 1.5 && L.z > best && L.rects.some(r => inR(r, u, v))) best = L.z; if (best) return best; } return m.pitZ(u, v); };
+    m.ceilAt = (u, v, zr = 0) => { let c = null, cb = -1; for (const r of m.ceils) if (inR(r, u, v)) { const b = r[5] || 0; if (b > zr + 0.8) continue; if (b > cb || (b === cb && r[4] > c)) { cb = b; c = r[4]; } } return c ?? 4; };
     const def = INT.add({ doorType: 'glass', id: spec.id, name: spec.name, sub: spec.sub || 'MALL', size: spec.size, door: spec.door, out: spec.out, alsoIn: spec.alsoIn,
       build(K, d) { m.K = K; m.def = d; const r = spec.build(m, K, H(m, K)) || {}; mergeStatic(d.g); return r; },
-      ceilZ: () => { const d = m.def; return m.ceilAt(P.p.x - d.O.x, P.p.y - d.O.y) - 0.2; },
+      ceilZ: (zr) => { const d = m.def; return m.ceilAt(P.p.x - d.O.x, P.p.y - d.O.y, zr ?? (P.z - d.O.h)) - 0.2; },
       onEnter: () => enter(m), onExit: () => leave(m) });
     m.def = def; malls.push(m); spec.after?.(m, m.K, H(m, m.K)); seedAgents(m); return m;
   }
@@ -84,14 +89,14 @@ export function buildMalls({ scene, ground, col, INT, life, MS, player: P, props
     const h = {
       W,
       // a walkable hall: floor, ceiling (with a raised skylight clerestory strip along its long axis when sky), fluorescent rows
-      hall(u0, v0, u1, v1, H0, o = {}) { const fl = o.floor || terrazzo('#cfc6b4'); if (!o.noFloor) K.floor(u0, v0, u1, v1, 0, fl, o.rep || 4); m.ceils.push([u0, v0, u1, v1, H0]);
+      hall(u0, v0, u1, v1, H0, o = {}) { const fl = o.floor || terrazzo('#cfc6b4'); if (!o.noFloor) K.floor(u0, v0, u1, v1, 0, fl, o.rep || 4); m.ceils.push([u0, v0, u1, v1, H0 + (K.dz || 0), K.dz || 0]);
         const along = (u1 - u0) >= (v1 - v0), sw = o.sky ? Math.min(o.skyW || 4, (along ? v1 - v0 : u1 - u0) - 2) : 0;
         if (sw > 0) { const SH = H0 + (o.skyH || 1.8);
           if (along) { const c = (v0 + v1) / 2; K.ceil(u0, v0, u1, c - sw / 2, H0, tiles(), 1.2); K.ceil(u0, c + sw / 2, u1, v1, H0, tiles(), 1.2); for (const s of [-1, 1]) W(u0, c + s * sw / 2, u1, c + s * sw / 2, SH - H0, wallM('#e8e4da'), { z0: H0, c: false, t: 0.15 });
             K.ceil(u0, c - sw / 2, u1, c + sw / 2, SH, skyM(), 4); for (let u = u0 + 3; u < u1 - 2; u += 3.2) K.box(u, c, SH - 0.12, 0.12, sw, 0.12, tint(0x5a5e62));   // mullions
-            m.ceils.push([u0, c - sw / 2, u1, c + sw / 2, SH]); for (let u = u0 + 4; u < u1 - 3; u += o.shaftStep || 9) shaft(u, c, SH, sw, along); }
+            m.ceils.push([u0, c - sw / 2, u1, c + sw / 2, SH + (K.dz || 0), K.dz || 0]); for (let u = u0 + 4; u < u1 - 3; u += o.shaftStep || 9) shaft(u, c, SH, sw, along); }
           else { const c = (u0 + u1) / 2; K.ceil(u0, v0, c - sw / 2, v1, H0, tiles(), 1.2); K.ceil(c + sw / 2, v0, u1, v1, H0, tiles(), 1.2); for (const s of [-1, 1]) W(c + s * sw / 2, v0, c + s * sw / 2, v1, SH - H0, wallM('#e8e4da'), { z0: H0, c: false, t: 0.15 });
-            K.ceil(c - sw / 2, v0, c + sw / 2, v1, SH, skyM(), 4); for (let v = v0 + 3; v < v1 - 2; v += 3.2) K.box(c, v, SH - 0.12, sw, 0.12, 0.12, tint(0x5a5e62)); m.ceils.push([c - sw / 2, v0, c + sw / 2, v1, SH]); for (let v = v0 + 4; v < v1 - 3; v += o.shaftStep || 9) shaft(c, v, SH, sw, along); } }
+            K.ceil(c - sw / 2, v0, c + sw / 2, v1, SH, skyM(), 4); for (let v = v0 + 3; v < v1 - 2; v += 3.2) K.box(c, v, SH - 0.12, sw, 0.12, 0.12, tint(0x5a5e62)); m.ceils.push([c - sw / 2, v0, c + sw / 2, v1, SH + (K.dz || 0), K.dz || 0]); for (let v = v0 + 4; v < v1 - 3; v += o.shaftStep || 9) shaft(c, v, SH, sw, along); } }
         else K.ceil(u0, v0, u1, v1, H0, o.ceilM || tiles(), 1.2);
         if (!o.noLights) for (let u = u0 + 3; u < u1 - 1; u += 6) for (let v = v0 + 2.5; v < v1 - 1; v += 5) { if (sw > 0 && (along ? Math.abs(v - (v0 + v1) / 2) < sw / 2 + 0.6 : Math.abs(u - (u0 + u1) / 2) < sw / 2 + 0.6)) continue; K.box(u, v, H0 - 0.04, 1.2, 0.3, 0.03, basic(0xf4f6ee)); } },
       // a storefront row along a concourse edge (v = e), dir +1 = shops to the north, -1 = to the south; units: {u0,u1,d,kind,name,sub,theme,col}
@@ -121,6 +126,23 @@ export function buildMalls({ scene, ground, col, INT, life, MS, player: P, props
         K.plane(oc, vb - dir * 0.2, 2.8, 1.4, 0.3, signMat('EXIT', '', '#1a7a2a', '#ffffff', 'exitsign'), dir > 0 ? 0 : Math.PI);
         K.box(oc, vb - dir * 1.4, 0.005, 3.2, 1.8, 0.01, carpet('#2a2a30')); },
       // shop fittings by theme: perimeter shelving, gondolas, counter + till, themed loot, stocked junk
+      // an anchor store (department / grocery) on a concourse end: walls with an opening, sign, gondola grid, tills, themed loot
+      anchor(a) { const { u0, v0, u1, v1, Hc } = a, Ha = a.h || 4.6, wm = wallM(a.wall || '#d8d0c0'), [g0, g1] = a.gap, side = a.side;
+        for (const [p, q] of side === 'e' || side === 'w' ? [[v0, g0], [g1, v1]] : [[u0, g0], [g1, u1]]) { const x = side === 'e' ? u1 : side === 'w' ? u0 : null, y = side === 'n' ? v1 : side === 's' ? v0 : null; if (x != null) W(x, p, x, q, Hc, wm); else W(p, y, q, y, Hc, wm); }
+        { const x = side === 'e' ? u1 : u0; if (side === 'e' || side === 'w') W(x, g0, x, g1, Hc - Ha, wm, { z0: Ha, c: false }); }
+        if (side !== 'w') W(u0, v0, u0, v1, Ha + 1, wm); if (side !== 'e') W(u1, v0, u1, v1, Ha + 1, wm); W(u0, v0, u1, v0, Ha + 1, wm); W(u0, v1, u1, v1, Ha + 1, wm);
+        const gc = (g0 + g1) / 2, sx = side === 'e' ? u1 + 0.18 : u0 - 0.18; K.plane(sx, gc, a.signZ ?? Ha + 0.7, Math.min(9, g1 - g0 + 1), 1.6, signMat(a.name, a.sub, a.bg, a.fg || '#ffffff'), side === 'e' ? Math.PI / 2 : -Math.PI / 2);
+        K.floor(u0, v0, u1, v1, 0, vinyl(a.floor || '#dcd8cc'), 2); h.hall(u0, v0, u1, v1, Ha, { noFloor: true });
+        const rng = rnd(u0 * 3 + v0), cols = a.cols || [0xc81e2a, 0xe8d8a8, 0x2a4a8a, 0xe8e0d0, 0x3a7a3a], inner = side === 'e' ? -1 : 1, x0 = side === 'e' ? u1 - 9 : u0 + 9, x1 = side === 'e' ? u0 + 4 : u1 - 4;
+        for (let u = Math.min(x0, x1); u <= Math.max(x0, x1); u += 5.4) for (let k = 0; k < 2; k++) { const L = (v1 - v0 - 16) / 2, v = v0 + 5 + k * (L + 6) + L / 2; if (a.skip?.(u, v)) continue; h.ledgeBox(u, v, 1.2, L, 1.6, tint(0xd8d4cc), { ends: false }); for (const z of [0.4, 0.85, 1.3]) for (const sd of [-1, 1]) K.box(u + sd * 0.62, v, z, 0.05, L - 0.3, 0.24, tint(cols[Math.floor(rng() * cols.length)])); }
+        const tu = side === 'e' ? u1 - 4 : u0 + 4; for (const dv of [-12, -6, 6, 12]) { const v = gc + dv; if (v < v0 + 2 || v > v1 - 2) continue; K.box(tu, v, 0, 1.4, 2.4, 1.0, tint(0x6a5a4a), { c: 'solid', top: true }); K.box(tu, v + 0.6, 1.0, 0.4, 0.3, 0.3, tint(0x2a2a2a)); window.__LOOTQ?.push({ kind: 'till', x: K.world(tu, v)[0], y: K.world(tu, v)[1], z: K.z(0), name: a.name + ' till' }); }
+        for (const [k, u, v] of a.loot || []) window.__LOOTQ?.push({ kind: k, x: K.world(u, v)[0], y: K.world(u, v)[1], z: K.z(0), name: a.name + ' — ' + KINDS[k].name.toLowerCase() });
+        m.stock ??= []; for (const [n, cnt] of a.stock || []) for (let i = 0; i < cnt; i++) m.stock.push([n, (tu + (side === 'e' ? -3 : 3)) + (rng() - 0.5) * 3, v0 + 4 + rng() * (v1 - v0 - 8), rng() * 6.28, K.dz || 0]);
+        for (let i = 0; i < 3; i++) { const v = v0 + (i + 1) * (v1 - v0) / 4; K.box(u0 + (u1 - u0) / 2, v, Ha - 1.0, 6, 0.06, 0.9, signMat(a.name, ['great prices', 'everyday low', 'check it out'][i], a.bg, '#ffffff', a.name + i)); } },
+      // a glass door pair + lot view set into a wall at (u, v), facing ry (0 = faces -v / south, PI/2 = faces +u / east ...)
+      doorPair(u, v, ry, Hd = 3.0) { const g = new THREE.Group(), add = (geo, mat, x, y, z) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); g.add(o); };
+        add(new THREE.PlaneGeometry(4.6, 3.0), lotM(), 0, 1.6, -0.02); for (const x of [-1.4, -0.47, 0.47, 1.4]) add(new THREE.BoxGeometry(0.88, 2.3, 0.06), glass(), x, 1.15, 0.05); for (const x of [-1.9, -0.93, 0, 0.93, 1.9]) add(new THREE.BoxGeometry(0.07, 2.4, 0.1), tint(0x4a4a4c), x, 1.2, 0.05);
+        add(new THREE.BoxGeometry(3.9, 0.1, 0.1), tint(0x4a4a4c), 0, 2.4, 0.05); add(new THREE.PlaneGeometry(1.4, 0.3), signMat('EXIT', '', '#1a7a2a', '#ffffff', 'exitsign'), 0, 2.8, 0.06); add(new THREE.BoxGeometry(3.2, 0.01, 1.8), carpet('#2a2a30'), 0, 0.005, 1.0); K.add(g, u, v, 0, ry); },
       fit(s, e, dir, d) {
         const t = s.theme || 'none', c = THEME_COL[t] ?? 0x6a6a6a, vb = e + dir * d, w = s.u1 - s.u0, oc = (s.u0 + s.u1) / 2, rng = rnd(s.u0 * 7 + e);
         const bk = (u, v, su, sv, sz, mc) => K.box(u, v, 0, su, sv, sz, tint(mc), { c: 'solid', top: sz < 1.3 });
@@ -133,11 +155,11 @@ export function buildMalls({ scene, ground, col, INT, life, MS, player: P, props
           bk(u, v, 1.0, L, 1.5, 0xd8d4cc); for (const z of [0.35, 0.8, 1.25]) for (const sd of [-1, 1]) K.box(u + sd * 0.52, v, z, 0.06, L - 0.2, 0.22, tint(rng() < 0.4 ? c : [0xe8d8a8, 0xa8c8e8, 0xe8a8a8, 0xc8e8a8][Math.floor(rng() * 4)])); K.box(u, v - dir * (L / 2 + 0.05), 1.55, 0.95, 0.04, 0.35, tint(c)); }
         if (t !== 'none') { const cu = s.u0 + 1.6, cv = e + dir * 2.2; bk(cu, cv, 1.6, 0.8, 1.0, 0x6a5a4a); K.box(cu, cv, 1.0, 0.4, 0.3, 0.25, tint(0x2a2a2a)); window.__LOOTQ?.push({ kind: 'till', x: K.world(cu, cv)[0], y: K.world(cu, cv)[1], z: K.z(0), name: (s.name || 'Shop') + ' till' }); }
         if (LOOT[t]) for (let i = 0; i < (w > 20 ? 3 : w > 12 ? 2 : 1); i++) { const u = s.u0 + 2 + (i + 0.5) * ((w - 4) / (w > 20 ? 3 : w > 12 ? 2 : 1)), v = vb - dir * 1.3, [x, y] = K.world(u, v); window.__LOOTQ?.push({ kind: LOOT[t], x, y, z: K.z(0), name: (s.name || 'Shop') + ' — ' + KINDS[LOOT[t]].name.toLowerCase() }); }
-        const list = STOCK[t] || []; m.stock ??= []; for (let i = 0; i < list.length + (w > 24 ? 3 : 0); i++) { const n = list[i % list.length]; if (!n) continue; const u = s.u0 + 1.4 + rng() * (w - 2.8), v = e + dir * (1.4 + rng() * Math.max(0.6, Math.min(2.4, deep - 2))); m.stock.push([n, u, v, rng() * 6.28]); }
+        const list = STOCK[t] || []; m.stock ??= []; for (let i = 0; i < list.length + (w > 24 ? 3 : 0); i++) { const n = list[i % list.length]; if (!n) continue; const u = s.u0 + 1.4 + rng() * (w - 2.8), v = e + dir * (1.4 + rng() * Math.max(0.6, Math.min(2.4, deep - 2))); m.stock.push([n, u, v, rng() * 6.28, K.dz || 0]); }
       },
       // a freestanding fixture you can skate onto (top platform) and grind (all four top edges)
       ledgeBox(u, v, su, sv, sz, mat, o = {}) { K.box(u, v, 0, su, sv, sz, mat, { c: 'solid', top: true }); if (o.grind !== false) { const a = su / 2 - 0.05, b = sv / 2 - 0.05, z = sz; h.grind([[u - a, v - b, z], [u + a, v - b, z]]); h.grind([[u - a, v + b, z], [u + a, v + b, z]]); if (o.ends !== false) { h.grind([[u - a, v - b, z], [u - a, v + b, z]]); h.grind([[u + a, v - b, z], [u + a, v + b, z]]); } } },
-      grind(pts) { m.grinds.push(pts); },
+      grind(pts) { m.grinds.push(K.dz ? pts.map(([u, v, z]) => [u, v, z + K.dz]) : pts); },
       planter(u, v, L, Wd, along = true) { const su = along ? L : Wd, sv = along ? Wd : L; h.ledgeBox(u, v, su, sv, 0.55, tint(0x8a7a62)); K.box(u, v, 0.55, su - 0.3, sv - 0.3, 0.02, tint(0x3a2a1a));
         for (let i = 0; i < Math.max(2, Math.floor(L / 1.6)); i++) { const t = (i + 0.5) / Math.max(2, Math.floor(L / 1.6)) - 0.5, pu = u + (along ? t * (L - 0.8) : 0), pv = v + (along ? 0 : t * (L - 0.8)); K.cyl(pu, pv, 0.55, 0.03, 0.9, tint(0x5a3a1a)); for (let k = 0; k < 4; k++) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.32, 7, 5), tint(k % 2 ? 0x2a5a2a : 0x3a6a2a)); b.scale.y = 0.75; K.add(b, pu + Math.cos(k * 1.6) * 0.22, pv + Math.sin(k * 1.6) * 0.22, 1.35 + (k % 2) * 0.2); } }
         // built-in bench seats along both long sides (wood slats on the ledge — grindable like any ledge)
@@ -164,7 +186,7 @@ export function buildMalls({ scene, ground, col, INT, life, MS, player: P, props
           K.wall(x0, y0, x1, y0, rise, tint(0xa89a82), { z0: z, c: false, t: 0.04 }); K.wall(x0, y1, x1, y1, rise, tint(0xa89a82), { z0: z, c: false, t: 0.04 }); K.wall(x0, y0, x0, y1, rise, tint(0xa89a82), { z0: z, c: false, t: 0.04 }); K.wall(x1, y0, x1, y1, rise, tint(0xa89a82), { z0: z, c: false, t: 0.04 });
           h.grind([[x0, y0, z + rise], [x1, y0, z + rise]]); h.grind([[x0, y1, z + rise], [x1, y1, z + rise]]); } },
       shaft(u, v, SH, sw, along) { shaft(u, v, SH, sw, along); },
-      npc(look, u, v, yaw, o) { const g = makePerson(look), [x, y] = K.world(u, v); const n = life ? life.addNpc(g, x, y, Object.assign({ yaw, role: 'civ', idle: true }, o)) : g; Object.assign(n.userData, { zAbs: K.z(m.floorAt(u, v)), x, y, pocket: m.def.g }); n.position.copy(V(x, y, K.z(m.floorAt(u, v)))); n.rotation.y = yaw; m.def.g.attach?.(n); return n; },
+      npc(look, u, v, yaw, o) { const g = makePerson(look), [x, y] = K.world(u, v); const n = life ? life.addNpc(g, x, y, Object.assign({ yaw, role: 'civ', idle: true }, o)) : g; Object.assign(n.userData, { zAbs: K.z(K.dz ? 0 : m.pitZ(u, v)), x, y, pocket: m.def.g }); n.position.copy(V(x, y, K.z(K.dz ? 0 : m.pitZ(u, v)))); n.rotation.y = yaw; m.def.g.attach?.(n); return n; },
     };
     function shaft(u, v, SH, sw, along) { const g = new THREE.Group(); for (const ry of [0, Math.PI / 2]) { const p = new THREE.Mesh(new THREE.PlaneGeometry(sw * 0.9, SH), shaftMat()); p.rotation.y = ry; g.add(p); } g.rotation.z = 0.28; g.rotation.x = 0.12; g.userData.dyn = true; g.traverse(o => o.userData.dyn = true); K.add(g, u + 0.9, v, SH / 2 - 0.2); m.shafts.push(g); }
     return h;
@@ -176,22 +198,28 @@ export function buildMalls({ scene, ground, col, INT, life, MS, player: P, props
       let e = by.get(o.material); if (!e) by.set(o.material, e = []); e.push(geo); g.remove(o); }
     for (const [mat, l] of by) { let mg = null; try { mg = mergeGeometries(l, false); } catch (e) {} if (mg) g.add(new THREE.Mesh(mg, mat)); else for (const geo of l) g.add(new THREE.Mesh(geo, mat)); } }
 
+  function placeAll(m, K) { if (!props?.place) return; const Z = (dz) => dz ? K.z(dz) : undefined;
+    for (const [n, u, v, yaw, dz] of m.stock || []) props.place(n, ...K.world(u, v), yaw, true, Z(dz)); for (const [n, u, v, yaw, dz] of m.junk || []) props.place(n, ...K.world(u, v), yaw ?? Math.random() * 6.28, true, Z(dz)); for (const [u, v, yaw, dz] of m.chairs || []) props.place('Folding Chair', ...K.world(u, v), yaw, true, Z(dz)); }
+  // the same kit, one floor up (dz metres): every z argument shifted
+  function lift(K, dz) { return { ...K, dz, box: (u, v, z0, ...r) => K.box(u, v, z0 + dz, ...r), cyl: (u, v, z0, ...r) => K.cyl(u, v, z0 + dz, ...r), floor: (u0, v0, u1, v1, z, ...r) => K.floor(u0, v0, u1, v1, z + dz, ...r), ceil: (u0, v0, u1, v1, z, ...r) => K.ceil(u0, v0, u1, v1, z + dz, ...r),
+    wall: (u0, v0, u1, v1, h, mt, o = {}) => K.wall(u0, v0, u1, v1, h, mt, { ...o, z0: (o.z0 || 0) + dz }), plane: (u, v, z, ...r) => K.plane(u, v, z + dz, ...r), stairs: (u, v, dir, w, n, run, rise, mt, z0 = 0) => K.stairs(u, v, dir, w, n, run, rise, mt, z0 + dz),
+    add: (o, u, v, z = 0, ry = 0) => K.add(o, u, v, z + dz, ry), z: (z = 0) => K.z(z + dz), P: (u, v, z = 0) => K.P(u, v, z + dz) }; }
   // ---------- horde: agents on the walkable floor, streamed through the census tiers ----------
   function seedAgents(m) { const sp = m.spec, r = rnd(sp.seed || 11), A = m.agents, O = m.def.O, safe = (u, v) => m.safe.some(s => u > s[0] - 2 && u < s[2] + 2 && v > s[1] - 2 && v < s[3] + 2);
     const tot = sp.walk.reduce((s, w) => s + (w[2] - w[0]) * (w[3] - w[1]) * (w[4] ?? 1), 0);
     for (const w of sp.walk) { const n = Math.round(sp.horde * (w[2] - w[0]) * (w[3] - w[1]) * (w[4] ?? 1) / tot); for (let i = 0, tries = 0; i < n && tries < n * 6; tries++) { const u = w[0] + 0.8 + r() * (w[2] - w[0] - 1.6), v = w[1] + 0.8 + r() * (w[3] - w[1] - 1.6);
-        if (safe(u, v) || (sp.noSpawn || []).some(([a, b, rr]) => Math.hypot(u - a, v - b) < rr)) continue; const x = O.x + u, y = O.y + v, q = { x, y }; if (col.resolve(q, 0.35, O.h + m.floorAt(u, v), 0.2) || Math.hypot(q.x - x, q.y - y) > 0.05) continue;
-        A.push({ x, y, yaw: r() * 6.28, ph: r() * 6.28, dead: false, z: null }); i++; } } }
+        if (safe(u, v) || (sp.noSpawn || []).some(([a, b, rr]) => Math.hypot(u - a, v - b) < rr)) continue; const lv = w[5] || 0, x = O.x + u, y = O.y + v, q = { x, y }; if (col.resolve(q, 0.35, O.h + (lv || m.pitZ(u, v)), 0.2) || Math.hypot(q.x - x, q.y - y) > 0.05) continue;
+        A.push({ x, y, lv, yaw: r() * 6.28, ph: r() * 6.28, dead: false, z: null }); i++; } } }
   const PROMO = 24, LIVE = 26;
   function tickHorde(m, dt) {
     const L = life; if (!L) return; const px = P.p.x, py = P.p.y;
     for (let i = m.promoted.length - 1; i >= 0; i--) { const z = m.promoted[i], u = z.userData, a = u.mallAg; if (u.dead) { if (a) { a.dead = true; a.z = null; } u.mallAg = null; m.promoted.splice(i, 1); continue; } if (!L.zombies.includes(z)) { if (a) a.z = null; m.promoted.splice(i, 1); } }
     let room = LIVE - m.promoted.length; if (room <= 0) return;
-    const near = []; for (const a of m.agents) { if (a.dead || a.z) continue; const d = Math.hypot(a.x - px, a.y - py); if (d < PROMO) near.push([d, a]); } near.sort((p, q) => p[0] - q[0]);
-    for (const [, a] of near) { if (room-- <= 0) break; const z = L.spawnAt(a.x, a.y), u = z.userData; Object.assign(u, { mallAg: a, speed: 0.7 + Math.random() * 0.35, aggro: 9 + Math.random() * 4 }); z.rotation.y = a.yaw; a.z = z; m.promoted.push(z); }
+    const O = m.def.O, pz = P.z - O.h, near = []; for (const a of m.agents) { if (a.dead || a.z) continue; const d = Math.hypot(a.x - px, a.y - py) + (Math.abs((a.lv || 0) - pz) > 2.2 ? 30 : 0); if (d < PROMO) near.push([d, a]); } near.sort((p, q) => p[0] - q[0]);
+    for (const [, a] of near) { if (room-- <= 0) break; const z = L.spawnAt(a.x, a.y), u = z.userData; Object.assign(u, { mallAg: a, speed: 0.7 + Math.random() * 0.35, aggro: 9 + Math.random() * 4 }); z.rotation.y = a.yaw; if (m.levels) { const lv = a.lv || 0; u.zFn = (x, y) => O.h + m.levelZ(x - O.x, y - O.y, lv); z.position.y = u.zFn(a.x, a.y); } a.z = z; m.promoted.push(z); }
   }
   const C = window.__CENSUS; const hookCensus = () => { const c = window.__CENSUS; if (!c || c.inner) return !!c; c.inner = (Pp, t, A, B, m4, q, up, pv, sv) => { const m = api.inside(); if (!m) return [0, 0]; let nA = 0, nB = 0;
-      for (const a of m.agents) { if (a.dead || a.z) continue; const d = Math.hypot(a.x - Pp.x, a.y - Pp.y); if (d < PROMO - 1) continue; const z = ground.at(a.x, a.y); q.setFromAxisAngle(up, a.yaw + Math.sin(t * 0.1 + a.ph) * 0.3); m4.compose(pv.set(a.x, z, -a.y), q, sv.setScalar(0.94 + (a.ph % 0.12)));
+      for (const a of m.agents) { if (a.dead || a.z) continue; const d = Math.hypot(a.x - Pp.x, a.y - Pp.y); if (d < PROMO - 1 && !(m.levels && Math.abs((a.lv || 0) - (P.z - m.def.O.h)) > 2.2)) continue; const z = m.levels ? m.def.O.h + m.levelZ(a.x - m.def.O.x, a.y - m.def.O.y, a.lv || 0) : ground.at(a.x, a.y); q.setFromAxisAngle(up, a.yaw + Math.sin(t * 0.1 + a.ph) * 0.3); m4.compose(pv.set(a.x, z, -a.y), q, sv.setScalar(0.94 + (a.ph % 0.12)));
         if (d < 70 && nA < A.instanceMatrix.count) A.setMatrixAt(nA++, m4); else if (nB < B.instanceMatrix.count) B.setMatrixAt(nB++, m4); } return [nA, nB]; }; return true; };
   // safe rooms: nothing dead gets in (the shutter is down for them)
   function guardSafe(m) { const O = m.def.O; for (const z of life?.zombies || []) { const u = z.userData; if (u.dead) continue; for (const s of m.safe) { const lu = u.x - O.x, lv = u.y - O.y; if (lu > s[0] - 0.4 && lu < s[2] + 0.4 && lv > s[1] - 0.4 && lv < s[3] + 0.4) {
@@ -224,7 +252,7 @@ export function buildMalls({ scene, ground, col, INT, life, MS, player: P, props
     if (!m) return; tickHorde(m, dt); guardSafe(m);
     if ((AU.pa -= dt) <= 0) { const L = m.spec.pa; AU.pa = 40 + Math.random() * 40; paSay(L[Math.floor(Math.random() * L.length)]); }
     const n = window.__DAY?.n ?? 0, day = 1 - Math.min(1, n * 1.4); for (const s of m.shafts) for (const p of s.children) p.material.opacity = 0.16 * day; skyM().color.setRGB(0.25 + 0.68 * day, 0.3 + 0.66 * day, 0.45 + 0.55 * day);
-    if (m.water) { m.water.position.y = m.K.z(0.4) + Math.sin(tt * 2) * 0.01; m.water.material.color.setHSL(0.55, 0.35, 0.42 + Math.sin(tt * 3) * 0.03); } if (m.jet) m.jet.scale.y = 1 + Math.sin(tt * 9) * 0.06; };
+    if (m.water) { m.water.position.y = m.K.z(0.4) + Math.sin(tt * 2) * 0.01; m.water.material.color.setHSL(0.55, 0.35, 0.42 + Math.sin(tt * 3) * 0.03); } if (m.jet) m.jet.scale.y = 1 + Math.sin(tt * 9) * 0.06; if (m.windmill) m.windmill.rotation.z += dt * 0.9; for (const f of m.fish || []) { const u = 84 + ((f.u - 84 + tt * f.s) % 30), [x, y] = m.K.world(u, 88 + Math.sin(tt * 0.8 + f.ph) * 0.5); f.f.position.x = x; f.f.position.z = -y; f.f.rotation.y = Math.cos(tt * 0.8 + f.ph) * 0.4; } };
 
   // ---------- quests (shared Missions system, '!' markers) ----------
   const ALIVE = () => (MS?.zombies || []).filter(z => !z.userData.dead);
@@ -232,6 +260,7 @@ export function buildMalls({ scene, ground, col, INT, life, MS, player: P, props
   const cash = (n, why) => { MS.S.cash = (MS.S.cash || 0) + n; MS.pop(`${n} caps — ${why}`, '#7ad86a'); };
   const reach = (title, x, y, r = 3, lines, on) => ({ title, lines, setup() { MS.checkpoint(x, y, r); }, update() { if (near(x, y, r)) { on?.(); return true; } } });
   const clear = (title, spots, lines) => ({ title, lines, setup(M, A) { A.armed = true; for (const [x, y] of spots) MS.spawnZombie(x, y, { aggro: 30, speed: 0.95 }); }, hud() { return `${title} (${spots.length - ALIVE().length}/${spots.length})`; }, update() { return ALIVE().length === 0; } });
+  const withGive = (item, o) => { const s0 = o.setup; o.setup = (M, A) => { MS.give(item); s0?.(M, A); }; return o; };
   const quest = (m, d) => { if (!MS?.addDef) return; d.mapAt ??= m.spec.door ? [m.spec.door.x, m.spec.door.y] : null; const base = { type: 'stranger', faction: null, rep: {}, once: true, anyShot: true, par: 600, timeLimit: 1500, failScore: -99999 }; const q = { ...base, ...d }; MS.addDef(q); m.quests.push(q); };
   const voice = (k, name, pitch, wave = 'triangle', formant = 1000) => { VOICES[k] ||= { name, pitch, speed: 26, wave, vary: 0.14, formant, gain: 0.12 }; };
 
@@ -323,7 +352,7 @@ export function buildMalls({ scene, ground, col, INT, life, MS, player: P, props
     after(m, K, h) {
       // grind lines (absolute z) + stocked junk + loose furniture (now that props can parent into the pocket)
       for (const pts of m.grinds) window.__addGrind?.('rail_abs', pts.map(([u, v, z]) => [...K.world(u, v), K.z(z)]));
-      if (props?.place) { for (const [n, u, v, yaw] of m.stock || []) props.place(n, ...K.world(u, v), yaw); for (const [n, u, v, yaw] of m.junk || []) props.place(n, ...K.world(u, v), yaw ?? Math.random() * 6.28); for (const [u, v, yaw] of m.chairs || []) props.place('Folding Chair', ...K.world(u, v), yaw); }
+      placeAll(m, K);
       // survivors: Wendell (security, quest), Ray + Kendra (safe room), Brenda (Zellers stockroom, quest)
       voice('wendell', 'Wendell (mall security)', 118, 'sawtooth', 720); voice('brenda', 'Brenda (Zellers)', 220, 'triangle', 1100);
       const W0 = K.world(159, 9.5), B0 = K.world(12, 72), FCc = K.world(170, 44), SH = K.world(52, 28);
@@ -341,6 +370,204 @@ export function buildMalls({ scene, ground, col, INT, life, MS, player: P, props
         debrief: [['brenda', "That's the one. You're an angel. Take this — Club Z points don't mean much now, but caps do. And the first aid kit, I have six."]],
         objectives: [reach('Get to the pharmacy counter at the back of Shoppers Drug Smart', SH[0], SH[1], 2.6, [['brenda', "(shouting) Past the cosmetics! Back wall!"]], () => MS.pop('Insulin pens — got them', '#7ad86a')), reach('Bring it back to Brenda in the Zellers stockroom', B0[0] + 1.5, B0[1], 2.5)],
         onComplete() { cash(180, "Brenda's 'employee discount'"); MS.give('First Aid Kit'); } });
+    } });
+
+  // =====================================================================================================================
+  // MARKET MALL (2325 Preston Ave S) — Saskatoon's first enclosed mall (Nov 1966), one level. 2009: Safeway (parody) at the west end
+  // (doubled 1982), Zellers (real: ex-Kmart bay 1998, closed spring 2012) at the east end, Shoppers Drug Mart (parody), Fabricland
+  // (parody), the liquor store, Service Canada, Hanger's (real, closed 2011), the bingo hall (Dollarama only arrived 2014), the food
+  // court in the old Canadian Tire end, and the 1992 18-hole INDOOR MINI-GOLF course with lush plants and a stream with live fish.
+  // Doors: north (Adelaide side lot), Safeway's Preston Ave doors (west), south (Louise side lot).
+  // =====================================================================================================================
+  const market = mall({ id: 'mall_market', name: 'Market Mall', sub: 'PRESTON AVE · MALL', size: [200, 112], seed: 30,
+    door: { x: 2706.7, y: -1471.1 }, out: { x: 2706.7, y: -1468.0, yaw: Math.PI / 2 },
+    alsoIn: [{ x: 2595.5, y: -1579.6, label: 'Market Mall — Safeweigh doors', sub: 'MALL', spawn: [5, 60, 0, 0] }, { x: 2763.6, y: -1679.1, label: 'Market Mall — South', sub: 'MALL', spawn: [138, 18, Math.PI / 2, 0] }],
+    safe: [[126.3, 34.3, 133.7, 51.7]],
+    horde: 250, noSpawn: [[122, 100, 14], [6, 60, 12], [138, 20, 14]],
+    walk: [[30, 52, 170, 68, 1.3], [80, 68, 118, 104, 0.7], [126, 68, 170, 100, 1.0], [2, 20, 30, 100, 0.6], [170, 16, 198, 104, 0.6], [100, 34, 114, 52, 1.4]],
+    pa: ["Good afternoon Market Mall shoppers. The mini-golf course is open until nine. ...The mini-golf course is open.", "Bingo players: tonight's early bird has been postponed. Please do not... please do not let them in.",
+      "Would the parent of a red-haired boy, about six, please come to the Zellers service desk. He's... he's fine. He's just very quiet.", "Transit riders: route 8 to the University is not running. No routes are running.",
+      "Reminder: the fish in the mini-golf stream are not food. Please do not eat the fish.", "Safeweigh: club card savings on Pepsi... on all twelve-packs this week only.", "Security to the south entrance. ...Anybody?"],
+    build(m, K, h) {
+      const Hc = 5.6;
+      h.hall(30, 52, 170, 68, Hc, { sky: true, skyW: 4, floor: terrazzo('#c8c0b0') });
+      // west: SAFEWEIGH (parody, the 1982 doubled store) — Preston Ave doors in its west wall
+      h.anchor({ u0: 2, v0: 20, u1: 30, v1: 100, Hc, side: 'e', gap: [53.6, 66.4], name: 'SAFEWEIGH', sub: 'ingredients for life', bg: '#c81e1e', floor: '#e0dcd0', cols: [0xc81e1e, 0xe8d8a8, 0x3a8a3a, 0xe8a83a, 0xf0f0e8],
+        loot: [['m_grocery', 6, 30], ['m_grocery', 6, 46], ['m_grocery', 6, 76], ['m_grocery', 6, 90], ['fridge', 16, 97], ['cooler', 22, 97]], stock: [['Shopping Cart', 6], ['Jones Soda Bottle', 4]], skip: (u, v) => u < 9 && Math.abs(v - 60) < 7 });
+      h.doorPair(2.12, 60, Math.PI / 2);
+      // east: ZELLERS (real, closed 2012)
+      h.anchor({ u0: 170, v0: 16, u1: 198, v1: 104, Hc, side: 'w', gap: [53.6, 66.4], name: 'Zellers', sub: 'The lowest price is the law', bg: '#c81e2a',
+        loot: [['m_sport', 194, 24], ['m_hard', 194, 40], ['m_kitchen', 194, 78], ['m_cloth', 194, 92], ['m_drug', 186, 101]], stock: [['Mannequin', 3], ['Frying Pan', 3], ['Toy Robot', 3], ['Snow Shovel', 2], ['Pipe Wrench', 2]] });
+      // north row (west part) + the north entrance vestibule + food court
+      h.row([{ u0: 30, u1: 44, theme: 'cloth', name: "Hanger's", sub: 'ladies fashion · closing out', bg: '#5a2a5a' }, { u0: 44, u1: 56, theme: 'toys', name: 'Toy Box', sub: 'toys · crafts', bg: '#e09a1a' },
+        { u0: 56, u1: 68, theme: 'sport', name: 'Prairie Sports Exchange', sub: 'used skates · sticks', bg: '#1a3a7a' }, { u0: 68, u1: 80, theme: 'music', name: 'Record Rack', sub: 'CDs · vinyl · tapes', bg: '#3a1a5a' }], 68, 1, Hc);
+      h.row([{ u0: 118, u1: 126, kind: 'vest', d: 40 }], 68, 1, Hc);
+      // MINI-GOLF court (1992): 18 holes, lush planting, a stream with live fish, a windmill — every bumper is grindable
+      K.floor(80, 68, 118, 104, 0, carpet('#2a6a3a'), 2); h.hall(80, 68, 118, 104, 8.0, { sky: true, skyW: 12, skyH: 2.2, noFloor: true, shaftStep: 6 });
+      h.W(80, 68, 80, 104, 8.0); h.W(80, 104, 118, 104, 8.0); h.W(118, 68, 118, 104, 8.0); h.W(80, 68, 118, 68, 8.0 - Hc, null, { z0: Hc, c: false });
+      K.plane(99, 67.84, 6.6, 9, 1.3, signMat('MARKET MALL MINI GOLF', '18 holes · indoor · since 1992', '#1a5a2a', '#ffe84a'), 0);
+      const holes = [[86, 74, 7, 3], [95, 73, 6, 2.6], [106, 74, 8, 3], [114, 78, 2.6, 7], [85, 96, 6, 3], [96, 99, 8, 2.6], [108, 97, 6, 3], [86, 84, 2.6, 6], [113, 92, 2.6, 6]];
+      holes.forEach(([u, v, su, sv], i) => { K.box(u, v, 0, su, sv, 0.08, tint(0x3aa04a), { c: false, top: true }); for (const [a, b, c, d] of [[-1, -1, 1, -1], [-1, 1, 1, 1], [-1, -1, -1, 1], [1, -1, 1, 1]]) { const p = [u + a * su / 2, v + b * sv / 2], q = [u + c * su / 2, v + d * sv / 2]; K.box((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, 0, Math.abs(q[0] - p[0]) + 0.16, Math.abs(q[1] - p[1]) + 0.16, 0.22, tint(0xe8e0c8), { c: 'solid', top: true }); h.grind([[p[0], p[1], 0.22], [q[0], q[1], 0.22]]); }
+        const cu = u + (su > sv ? su / 2 - 0.8 : 0), cv = v + (su > sv ? 0 : sv / 2 - 0.8); K.cyl(cu, cv, 0.08, 0.06, 0.01, basic(0x111111)); K.cyl(cu, cv, 0.08, 0.012, 0.9, tint(0xe8e8e8)); K.box(cu + 0.15, cv, 0.75, 0.3, 0.02, 0.18, basic([0xd83a2a, 0xe8d83a, 0x2a6ad8][i % 3])); });
+      // the stream (live fish) with stone banks + two little humped bridges (ramps)
+      const SW = 1.8; K.box(99, 88, 0.01, 34, SW, 0.02, M('stream', () => new THREE.MeshBasicMaterial({ color: 0x3a7a9a })), {}).userData.dyn = true;
+      for (const s of [-1, 1]) { K.box(99, 88 + s * (SW / 2 + 0.25), 0, 34, 0.5, 0.32, tint(0x7a7268), { c: 'solid', top: true }); h.grind([[82, 88 + s * (SW / 2 + 0.25), 0.32], [116, 88 + s * (SW / 2 + 0.25), 0.32]]); }
+      for (const u of [90, 108]) { for (let i = 0; i < 6; i++) { const t = (i + 0.5) / 6, z = Math.sin(t * Math.PI) * 0.55 + 0.32; K.box(u, 88 - 1.5 + t * 3, 0, 1.6, 0.52, z, tint(0x8a5a34), { c: false, top: true }); } K.box(u - 0.85, 88, 0.6, 0.06, 3, 0.5, tint(0x6a4a2a)); K.box(u + 0.85, 88, 0.6, 0.06, 3, 0.5, tint(0x6a4a2a)); }
+      m.fish = []; for (let i = 0; i < 9; i++) { const f = K.box(84 + i * 3.6, 88 + (i % 3 - 1) * 0.4, 0.03, 0.22, 0.08, 0.05, basic(i % 3 ? 0xe86a1a : 0xf0e0c0)); f.userData.dyn = true; m.fish.push({ f, u: 84 + i * 3.6, s: 0.4 + (i % 4) * 0.15, ph: i }); }
+      // the windmill (hole 6): blades turn
+      K.box(102, 96, 0, 1.6, 1.6, 2.6, tint(0xc8402a), { c: 'solid' }); K.cyl(102, 96, 2.6, 1.1, 1.0, tint(0x4a3a2a), { r2: 0.05, seg: 4 }); { const bl = new THREE.Group(); for (let k = 0; k < 4; k++) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.3, 2.2, 0.05), tint(0xe8e0c8)); b.position.y = 1.1; const a = new THREE.Group(); a.rotation.z = k * Math.PI / 2; a.add(b); bl.add(a); } bl.userData.dyn = true; K.add(bl, 102, 95.15, 2.4); m.windmill = bl; }
+      for (const [u, v] of [[83, 70.5], [116, 70.5], [83, 102], [116, 102], [99, 80], [99, 95.5]]) h.planter(u, v, 3.2, 1.6);
+      h.kiosk(92, 81, 'MINI GOLF', 'putters · balls · 18 holes', 0x1a5a2a); window.__LOOTQ?.push({ kind: 'm_golf', x: K.world(92, 81)[0], y: K.world(92, 81)[1], z: K.z(0), name: 'Mini-golf counter' });
+      // FOOD COURT (old Canadian Tire end)
+      K.floor(126, 68, 170, 100, 0, terrazzo('#d4c8b0'), 4); h.hall(126, 68, 170, 100, 7.0, { sky: true, skyW: 8, skyH: 2.0, noFloor: true, shaftStep: 7 }); h.W(126, 68, 126, 100, 7.0); h.W(126, 100, 170, 100, 7.0); h.W(126, 68, 170, 68, 7.0 - Hc, null, { z0: Hc, c: false });
+      [['TOM HORTONS', 'always fresh', '#8a1a1a'], ['B&W', 'root beer · burgers', '#e8701a'], ['MUNCHU WOK', 'chinese food', '#c8401a'], ['SUBWHEY', 'eat fresh-ish', '#1a6a2a'], ['MR. SUBMARINE-ISH', 'subs', '#2a4a8a']].forEach(([n, s, bg], i) => { const u0 = 126 + i * 8.8, oc = u0 + 4.4; h.W(u0, 100, u0, 92, 3.4); h.ledgeBox(oc, 92.6, 7.6, 1.0, 1.05, tint(0xc8c0b0), { ends: false }); K.box(oc, 97, 0, 8, 1.0, 1.0, tint(0x9a9a9a), { c: 'solid' }); K.plane(oc, 91.9, 3.9, 8, 1.5, signMat(n, s, bg), 0); K.box(oc, 92, 3.4, 8.8, 1.2, 0.14, tint(0x8a8478)); window.__LOOTQ?.push({ kind: 'fridge', x: K.world(oc + 2.5, 97.8)[0], y: K.world(oc + 2.5, 97.8)[1], z: K.z(0), name: n + ' fridge' }); });
+      for (let i = 0; i < 5; i++) for (let k = 0; k < 3; k++) { const u = 132 + i * 7.5, v = 74 + k * 5.5; K.cyl(u, v, 0, 0.06, 0.72, tint(0x4a4a4c)); K.cyl(u, v, 0.72, 0.6, 0.04, tint(0xe8e2d4)); col.addCircle(...K.world(u, v), 0.6, { zTop: K.z(0.76), kind: 'prop' }); m.chairs ??= []; m.chairs.push([u + 0.95, v, Math.PI], [u - 0.95, v, 0]); }
+      for (const [u0, u1] of [[128, 146], [150, 168]]) h.railing(u0, 70.2, u1, 70.2);
+      // south row + the mall office (safe room) + south vestibule
+      h.row([{ u0: 30, u1: 48, theme: 'drug', name: 'SHOPPERS DRUG SMART', sub: 'pharmacy · post office', bg: '#c81e2a', open: 8 }, { u0: 48, u1: 62, theme: 'cloth', name: 'FABRICBLAND', sub: 'fabric · notions · patterns', bg: '#2a5a8a' },
+        { u0: 62, u1: 74, theme: 'grocery', name: 'LIQUOR STORE', sub: 'beer · wine · spirits', bg: '#3a2a1a' }, { u0: 74, u1: 88, theme: 'none', name: 'SERVICE CANADA', sub: 'passports · EI · SIN', bg: '#c81e1e' },
+        { u0: 88, u1: 100, theme: 'hardware', name: 'Market Hardware', sub: 'keys · tools · paint', bg: '#b8401a' }, { u0: 100, u1: 114, theme: 'none', name: 'MARKET MALL BINGO', sub: 'early bird 6 PM', bg: '#e8c81a', fg: '#1a1a1a' },
+        { u0: 114, u1: 126, theme: 'kitchen', name: 'Cook & Carry', sub: 'kitchenware', bg: '#2a6a5a' }], 52, -1, Hc);
+      // mall office / security (safe room)
+      K.floor(126, 34, 134, 52, 0.005, vinyl('#b8bcc0'), 2); h.hall(126, 34, 134, 52, 3.2, { noFloor: true }); h.W(126, 34, 134, 34, 3.2, wallM('#a8aca8')); h.W(134, 34, 134, 52, Hc, wallM('#a8aca8')); h.W(126, 52, 128.4, 52, 3.2); h.W(131.6, 52, 134, 52, 3.2); h.W(126, 52, 134, 52, Hc - 3.2, null, { z0: 3.2, c: false });
+      K.plane(130, 52.16, 2.8, 2.6, 0.4, signMat('MALL OFFICE', 'security · lost & found', '#1a2a4a'), Math.PI);
+      K.box(130, 36, 0, 3.6, 1.1, 0.85, tint(0x5a5a5e), { c: 'solid', top: true }); for (let i = 0; i < 3; i++) K.box(128.6 + i * 1.4, 34.25, 1.3, 1.2, 0.2, 0.8, M('cctvm' + i, () => new THREE.MeshBasicMaterial({ map: canvasTex(64, 48, (g, w, hh) => { g.fillStyle = '#0a140a'; g.fillRect(0, 0, w, hh); noise(g, w, hh, 500, 0.25); g.fillStyle = 'rgba(160,220,160,0.5)'; g.font = '8px monospace'; g.fillText('CAM ' + (i + 1), 3, 9); }, false) })));
+      window.__LOOTQ?.push({ kind: 'desk', x: K.world(130, 36)[0], y: K.world(130, 36)[1], z: K.z(0), name: 'Mall office desk' }); window.__LOOTQ?.push({ kind: 'locker', x: K.world(126.6, 42)[0], y: K.world(126.6, 42)[1], z: K.z(0), name: 'Lost & found lockers' }); window.__LOOTQ?.push({ kind: 'cabinet', x: K.world(133.4, 40)[0], y: K.world(133.4, 40)[1], z: K.z(0), name: 'First aid cabinet' });
+      for (let i = 0; i < 3; i++) K.box(126.5, 40.5 + i * 0.95, 0, 0.6, 0.9, 1.9, tint(0x6a7a8a), { c: 'solid' }); K.box(132.5, 46, 0, 0.9, 2.0, 0.42, tint(0x4a5a3a), { c: 'solid', top: true });
+      h.row([{ u0: 134, u1: 142, kind: 'vest', d: 40 }, { u0: 142, u1: 156, theme: 'music', name: 'Sask Music & Video', sub: 'DVDs · games · guitars', bg: '#1a1a3a' }, { u0: 156, u1: 170, theme: 'toys', name: 'Party Time', sub: 'costumes · balloons · toys', bg: '#c83a8a' }], 52, -1, Hc);
+      // bingo hall dressing: tables, the caller's stage + ball blower, number board
+      for (let i = 0; i < 3; i++) for (let k = 0; k < 2; k++) h.ledgeBox(103 + k * 6.5, 46 - i * 4, 5, 1.0, 0.75, tint(0xe8e0c8), { ends: false });
+      K.box(107, 37, 0, 6, 2, 0.5, tint(0x6a2a2a), { c: 'solid', top: true }); K.cyl(107, 37, 0.5, 0.4, 0.8, M('blower', () => new THREE.MeshBasicMaterial({ color: 0xd8e8f0, transparent: true, opacity: 0.4 }))); K.box(107, 34.3, 1.4, 8, 0.1, 2.2, M('bingoboard', () => new THREE.MeshBasicMaterial({ map: canvasTex(256, 72, (g, w, hh) => { g.fillStyle = '#1a1a1a'; g.fillRect(0, 0, w, hh); const L = 'BINGO'; for (let r = 0; r < 5; r++) { g.fillStyle = '#e8c81a'; g.font = 'bold 12px Questrial'; g.fillText(L[r], 3, 13 + r * 14); for (let c = 0; c < 15; c++) { g.fillStyle = Math.random() < 0.3 ? '#ff4a2a' : '#3a3a3a'; g.fillRect(18 + c * 15.5, 4 + r * 14, 13, 11); } } }, false) })));
+      m.junk = [['Trash Can', 50, 53.2], ['Trash Can', 140, 66.8], ['Park Bench', 64, 66.6, Math.PI], ['Park Bench', 150, 53.4, 0], ['Potted Plant', 36, 53.3], ['Potted Plant', 76, 66.7], ['Potted Plant', 160, 53.3], ['Shopping Cart', 34, 64], ['Shopping Cart', 38, 56], ['Folding Chair', 104, 50], ['Folding Chair', 109, 41], ['Folding Chair', 104, 38]];
+      h.planter(56, 60, 7, 1.6); h.planter(156, 60, 6, 1.6); h.kiosk(122, 60, 'CELL CITY', 'phones · cases', 0x2a4a8a); h.kiosk(42, 60, 'MALL SECURITY', 'info', 0x1a2a4a, false);
+      return { spawn: [122, 102, -Math.PI / 2, 0], exits: [{ u: 122, v: 106.8, label: 'Parking lot (north)', sub: 'TO ADELAIDE ST', noLeaf: true }, { u: 138, v: 13.2, label: 'Parking lot (south)', sub: 'TO LOUISE ST', noLeaf: true, to: { x: 2763.6, y: -1682.0, yaw: -Math.PI / 2 } },
+        { u: 3.4, v: 60, label: 'Preston Ave doors', sub: 'TO PRESTON AVE', noLeaf: true, to: { x: 2592.4, y: -1579.6, yaw: Math.PI } }] };
+    },
+    after(m, K, h) {
+      for (const pts of m.grinds) window.__addGrind?.('rail_abs', pts.map(([u, v, z]) => [...K.world(u, v), K.z(z)]));
+      placeAll(m, K);
+      voice('doris', 'Doris (mini golf)', 230, 'triangle', 1150); voice('marlene', 'Marlene (bingo caller)', 205, 'square', 980);
+      const D0 = K.world(129, 44), M0 = K.world(131.5, 39), course = K.world(99, 86), bingo = K.world(107, 44);
+      h.npc({ coat: 0x3a5a3a, hairc: 0x5a4a3a, backpack: false }, 131.8, 48, Math.PI, { line: ["I came for my passport photo. Service Canada had a number system. I was B-forty-seven.", "Doris says the fish are fine. The fish are always fine."] });
+      quest(m, { id: 'mq_market_golf', giver: 'Doris', title: 'Doris — Back Nine', start: D0, startZ: K.z(0), npcAt: [D0[0], D0[1], 0], look: { coat: 0x2a6a3a, pants: 0x2a2a2a, hairc: 0xb8a890, hatc: 0x2a6a3a },
+        briefing: [['doris', "Seventeen years I've run that course. Seventeen years of kids putting balls in the stream. And now those things are standing on my greens."], ['doris', "The fish need feeding. Clear my course and I'll feed my fish. Here — take a putter. Proper club, not the rubber ones."],
+          ['player', "A putter?"], ['doris', "You'd be surprised, dear. Mind the windmill."]],
+        debrief: [['doris', "Look at them swim. ...Keep the club. And there's caps in the float, I won't be needing them."]],
+        objectives: [withGive('Golf Club', clear('Clear the mini-golf course', Array.from({ length: 9 }, (_, i) => [course[0] - 14 + (i % 5) * 7, course[1] - 10 + Math.floor(i / 5) * 18]), [['doris', "(shouting) Off the green! OFF THE GREEN!"]])), reach('Back to Doris in the mall office', D0[0], D0[1] - 1.5, 2.5)],
+        onComplete() { cash(220, "the mini-golf float"); MS.give('Golf Club'); } });
+      quest(m, { id: 'mq_market_bingo', giver: 'Marlene', title: 'Marlene — Early Bird', start: M0, startZ: K.z(0), npcAt: [M0[0], M0[1], Math.PI / 2], look: { coat: 0x8a5a8a, pants: 0x3a3a4a, hairc: 0xd8d0c8 },
+        briefing: [['marlene', "B-four. ...Sorry, love. Forty-one years calling numbers, it comes out on its own."], ['marlene', "My regulars are still in the hall. Sitting at their cards. Still dabbing. I can't bear it."],
+          ['marlene', "Put them to rest for me. Gently. Well. As gently as you can."], ['player', "I'll call it, Marlene."], ['marlene', "BINGO, then."]],
+        debrief: [['marlene', "...That's a full card. Thank you, love. Here — the jackpot. Nobody won it Tuesday."]],
+        objectives: [clear('Put the bingo regulars to rest (Market Mall Bingo)', Array.from({ length: 8 }, (_, i) => [bingo[0] - 5 + (i % 4) * 3.4, bingo[1] - 6 + Math.floor(i / 4) * 5])), reach('Back to Marlene in the mall office', M0[0] - 1.5, M0[1], 2.5)],
+        onComplete() { cash(300, 'the Tuesday jackpot'); MS.give('Stim Shot'); } });
+    } });
+  KINDS.m_golf = { name: 'Mini-golf counter', r: 1.0, h: 1.2, items: [['Golf Club', 4], ["Coffee (Vlad Norton's)", 1], ['Scrap', 1]], ammo: [], n: [1, 2] };
+
+  // =====================================================================================================================
+  // MIDTOWN PLAZA (201 1st Ave S) — downtown, TWO LEVELS (second level added c.1990, facade mimics the old CN station). 2009 (Primaris
+  // REIT AIF 2008/2009, Labelscar visit July 2009): anchors Sears (real: closed 2018) and The Bay (real: ex-Eaton's bay, closed 2025),
+  // Sport Chek (parody, upper level here), food court in the old Dominion/cinema space (expanded 2007), the Tower rising from the
+  // middle. Stylised plan: one long two-storey atrium with two bridges and two escalator pairs (stopped — the power's out).
+  // =====================================================================================================================
+  const GZ = 5, midLv = { z: GZ, rects: [[24, 46, 216, 53], [24, 63, 216, 70], [24, 53, 30, 63], [210, 53, 216, 63], [104, 53, 110, 63], [158, 53, 164, 63], [24, 30, 216, 46], [24, 70, 100, 86], [150, 70, 216, 86], [2, 10, 24, 106], [216, 10, 238, 106]] };
+  const midtown = mall({ id: 'mall_midtown', name: 'Midtown Plaza', sub: '1ST AVE S · MALL', size: [240, 108], seed: 31, levels: [midLv],
+    door: { x: -439.9, y: 1575.3 }, out: { x: -439.9, y: 1578.4, yaw: Math.PI / 2 },
+    alsoIn: [{ x: -400.8, y: 1430.5, label: 'Midtown Plaza — 1st Ave', sub: 'MALL', spawn: [118, 20, Math.PI / 2, 0] }, { x: -575.8, y: 1383.7, label: 'Midtown Plaza — Idylwyld', sub: 'MALL', spawn: [64, 96, -Math.PI / 2, 0] }, { x: -462.3, y: 1242.7, label: 'Midtown Plaza — South', sub: 'MALL', spawn: [68, 20, Math.PI / 2, 0] }],
+    safe: [[130.3, 30.3, 141.7, 45.7]],
+    horde: 380, noSpawn: [[196, 92, 14], [118, 24, 14], [64, 92, 14], [68, 24, 14]],
+    walk: [[24, 46, 216, 70, 1.4], [100, 70, 150, 104, 1.0], [2, 10, 24, 106, 0.5], [216, 10, 238, 106, 0.5], [24, 46, 216, 53, 0.8, GZ], [24, 63, 216, 70, 0.8, GZ], [2, 10, 24, 106, 0.4, GZ], [216, 10, 238, 106, 0.4, GZ], [136, 32, 156, 44, 0.6, GZ]],
+    pa: ["Attention Midtown Plaza shoppers: the escalators are temporarily out of service. Please use the... please use the stairs.", "Sears Wishbook pickup is at the catalogue desk, lower level. ...There is no one at the catalogue desk.",
+      "Bay Days continue this weekend on all three floors of The Bay. All three floors. Every floor.", "Would the driver of a white Chev Cavalier parked in the heated underground, row C... it's not your car anymore.",
+      "Midtown Plaza will be closing early today due to... due to the situation downtown.", "Security to the food court, upper overlook. Security to... does anyone have a radio?", "The Tower at Midtown: the elevators are not running. Do not wait for the elevators."],
+    build(m, K, h) {
+      const K2 = lift(K, GZ), h2 = H(m, K2), Hg = 4.6;
+      // ---- ground level: concourse floor, gallery slab undersides + fascia, lights under the slabs
+      K.floor(24, 46, 216, 70, 0, terrazzo('#cac4b6'), 4);
+      const slabs = [[24, 46, 216, 53], [24, 63, 216, 70], [24, 53, 30, 63], [210, 53, 216, 63], [104, 53, 110, 63], [158, 53, 164, 63]];
+      for (const [a, b, c, d] of slabs) { K.ceil(a, b, c, d, Hg, tiles(), 1.2); m.ceils.push([a, b, c, d, Hg, 0]); for (let u = a + 3; u < c - 1; u += 6) for (let v = b + 2; v < d - 1; v += 4.5) K.box(u, v, Hg - 0.04, 1.2, 0.3, 0.03, basic(0xf4f6ee)); }
+      m.ceils.push([30, 53, 210, 63, 12.4, 0]);
+      for (const [a, b, c, d] of [[30, 53, 210, 53], [30, 63, 210, 63], [30, 53, 30, 63], [210, 53, 210, 63], [104, 53, 104, 63], [110, 53, 110, 63], [158, 53, 158, 63], [164, 53, 164, 63]]) { h.W(a, b, c, d, GZ - Hg, tint(0xe8e2d4), { z0: Hg, c: false, t: 0.12 }); h.W(a, b, c, d, 0.12, basic(0x2a6a8a), { z0: Hg + 0.12, c: false, t: 0.14 }); }
+      // atrium ends above the anchors' upper bulkheads
+      for (const u of [24, 216]) h.W(u, 46, u, 70, 2.4, wallM('#d8d0c0'), { z0: 10, c: false });
+      // ---- anchors, both floors: SEARS (real, closed 2018) west, THE BAY (real, closed 2025) east
+      const sears = { u0: 2, v0: 10, u1: 24, v1: 106, Hc: GZ, h: 4.4, side: 'e', gap: [46.4, 69.6], name: 'Sears', sub: 'where else?', bg: '#1a3a8a', signZ: 3.7, loot: [['m_hard', 4, 20], ['m_sport', 4, 90], ['m_kitchen', 12, 100]], stock: [['Snow Shovel', 3], ['Pipe Wrench', 3], ['Frying Pan', 2]] };
+      const bay = { u0: 216, v0: 10, u1: 238, v1: 106, Hc: GZ, h: 4.4, side: 'w', gap: [46.4, 69.6], name: 'the Bay', sub: 'Bay Days · all three floors', bg: '#1a1a1a', signZ: 3.7, cols: [0x1a5a3a, 0xc8a02a, 0xc81e2a, 0x1a3a8a, 0xf0ece0], loot: [['m_cloth', 236, 20], ['m_cloth', 236, 90], ['m_drug', 228, 100]], stock: [['Mannequin', 4], ['Lamp Globe', 2]] };
+      h.anchor(sears); h.anchor(bay); h2.anchor({ ...sears, name: 'Sears', sub: 'upper level · home & tools', loot: [['m_hard', 4, 30], ['m_kitchen', 4, 80]], stock: [['Pipe Wrench', 2], ['Folding Chair', 3], ['Snow Shovel', 2]] });
+      h2.anchor({ ...bay, name: 'the Bay', sub: 'upper level · home · menswear', loot: [['m_cloth', 236, 30], ['m_kitchen', 236, 80]], stock: [['Mannequin', 4], ['Frying Pan', 2]] });
+      // ---- ground storefront rows (Hc = slab underside) — vestibules = the four street doors
+      h.row([{ u0: 24, u1: 38, theme: 'kitchen', name: 'Bridge City Kitchen', sub: 'cookware', bg: '#2a6a5a' }, { u0: 38, u1: 52, theme: 'cloth', name: 'Twentieth St Togs', sub: 'ladies · mens', bg: '#6a2a3a' }, { u0: 52, u1: 64, theme: 'music', name: 'Disc Go Round', sub: 'CDs · DVDs', bg: '#3a1a5a' },
+        { u0: 64, u1: 72, kind: 'vest', d: 30 }, { u0: 72, u1: 86, theme: 'toys', name: 'Toy Junction', sub: 'toys · games', bg: '#e09a1a' }, { u0: 86, u1: 100, theme: 'drug', name: 'Midtown Pharmacy', sub: 'prescriptions', bg: '#c81e2a' },
+        { u0: 100, u1: 114, theme: 'games', name: 'Game Den', sub: 'buy · sell · trade', bg: '#1a1a1a', fg: '#4ae84a' }, { u0: 114, u1: 122, kind: 'vest', d: 30 }, { u0: 122, u1: 130, theme: 'dollar', name: 'Lotto & Smokes', sub: '6/49 · news', bg: '#1a6a2a' }], 46, -1, Hg);
+      h.row([{ u0: 142, u1: 156, theme: 'cloth', name: 'Midtown Denim', sub: 'jeans', bg: '#2a3a5a' }, { u0: 156, u1: 170, theme: 'hardware', name: 'Keys & Hardware', sub: 'keys cut · tools', bg: '#b8401a' }, { u0: 170, u1: 184, theme: 'kitchen', name: 'Cutlery Corner', sub: 'knives · pans', bg: '#4a4a4a' },
+        { u0: 184, u1: 200, theme: 'sport', name: 'Snowboard Shack', sub: 'boards · toques', bg: '#1a5a8a' }, { u0: 200, u1: 216, theme: 'cloth', name: 'Formal Affair', sub: 'grad · bridal · tux', bg: '#5a2a5a' }], 46, -1, Hg);
+      h.row([{ u0: 24, u1: 36, theme: 'drug', name: 'Health Hut', sub: 'vitamins', bg: '#3a8a3a' }, { u0: 36, u1: 48, theme: 'toys', name: 'Kite & Puzzle', sub: 'puzzles · kites', bg: '#e8701a' }, { u0: 48, u1: 60, theme: 'cloth', name: 'Station Shoes', sub: 'boots · runners', bg: '#5a3a1a' },
+        { u0: 60, u1: 68, kind: 'vest', d: 30 }, { u0: 68, u1: 84, theme: 'music', name: 'CN Station Records', sub: 'vinyl · CDs · tapes', bg: '#1a1a3a' }, { u0: 84, u1: 100, theme: 'dollar', name: 'Dollar Depot', sub: 'a buck-ish', bg: '#1a8a3a' }], 70, 1, Hg);
+      h.row([{ u0: 150, u1: 164, theme: 'games', name: 'Video Vault', sub: 'rentals', bg: '#1a3a1a', fg: '#e8d84a' }, { u0: 164, u1: 178, theme: 'cloth', name: 'Northern Knits', sub: 'sweaters · toques', bg: '#2a4a3a' }, { u0: 178, u1: 192, theme: 'kitchen', name: 'Tea & Treasures', sub: 'gifts · china', bg: '#8a5a7a' },
+        { u0: 192, u1: 200, kind: 'vest', d: 30 }, { u0: 200, u1: 216, theme: 'toys', name: 'Hobby Hangar', sub: 'models · RC', bg: '#5a3a1a' }], 70, 1, Hg);
+      // security office (ground, safe room) between the two south runs
+      K.floor(130, 30, 142, 46, 0.005, vinyl('#b8bcc0'), 2); h.hall(130, 30, 142, 46, 3.2, { noFloor: true }); h.W(130, 30, 142, 30, 3.2, wallM('#a8aca8')); h.W(142, 30, 142, 46, Hg, wallM('#a8aca8')); h.W(130, 46, 134.4, 46, 3.2); h.W(137.6, 46, 142, 46, 3.2); h.W(130, 46, 142, 46, Hg - 3.2, null, { z0: 3.2, c: false });
+      K.plane(136, 46.16, 2.8, 2.6, 0.4, signMat('MIDTOWN SECURITY', 'lost & found', '#1a2a4a'), Math.PI);
+      K.box(136, 32, 0, 4, 1.1, 0.85, tint(0x5a5a5e), { c: 'solid', top: true }); for (let i = 0; i < 4; i++) K.box(134 + i * 1.3, 30.25, 1.3, 1.2, 0.2, 0.8, M('cctvd' + i, () => new THREE.MeshBasicMaterial({ map: canvasTex(64, 48, (g, w, hh) => { g.fillStyle = '#0a140a'; g.fillRect(0, 0, w, hh); noise(g, w, hh, 500, 0.25); g.fillStyle = 'rgba(160,220,160,0.5)'; g.font = '8px monospace'; g.fillText('CAM ' + (i + 1), 3, 9); }, false) })));
+      window.__LOOTQ?.push({ kind: 'desk', x: K.world(136, 32)[0], y: K.world(136, 32)[1], z: K.z(0), name: 'Security desk' }); window.__LOOTQ?.push({ kind: 'locker', x: K.world(130.6, 38)[0], y: K.world(130.6, 38)[1], z: K.z(0), name: 'Security lockers' }); window.__LOOTQ?.push({ kind: 'cabinet', x: K.world(141.4, 36)[0], y: K.world(141.4, 36)[1], z: K.z(0), name: 'First aid cabinet' });
+      for (let i = 0; i < 3; i++) K.box(130.5, 36 + i * 0.95, 0, 0.6, 0.9, 1.9, tint(0x6a7a8a), { c: 'solid' }); K.box(140.5, 42, 0, 0.9, 2.0, 0.42, tint(0x4a5a3a), { c: 'solid', top: true });
+      // FOOD COURT (two storeys, overlooked from the upper north gallery)
+      K.floor(100, 70, 150, 104, 0, terrazzo('#d4c8b0'), 4); h.hall(100, 70, 150, 104, 10, { sky: true, skyW: 12, skyH: 2.2, noFloor: true, shaftStep: 7 }); h.W(100, 70, 100, 104, 10); h.W(150, 70, 150, 104, 10); h.W(100, 104, 150, 104, 10);
+      [['TOM HORTONS', 'always fresh', '#8a1a1a'], ['MUNCHU WOK', 'chinese food', '#c8401a'], ['B&W', 'burger family', '#e8701a'], ['EDDO JAPAN', 'teriyaki', '#2a2a2a'], ['PIZZA PIZZAZZ', 'by the slice', '#c81e1e'], ['ORANGE JULIOUS', 'since 1926', '#e87a1a']].forEach(([n, s, bg], i) => { const u0 = 100 + i * 8.33, oc = u0 + 4.17; h.W(u0, 104, u0, 96, 3.4); h.ledgeBox(oc, 96.6, 7.2, 1.0, 1.05, tint(0xc8c0b0), { ends: false }); K.box(oc, 101, 0, 7.6, 1.0, 1.0, tint(0x9a9a9a), { c: 'solid' }); K.plane(oc, 95.9, 3.9, 7.6, 1.4, signMat(n, s, bg), 0); K.box(oc, 96, 3.4, 8.3, 1.2, 0.14, tint(0x8a8478)); window.__LOOTQ?.push({ kind: 'fridge', x: K.world(oc + 2.5, 101.8)[0], y: K.world(oc + 2.5, 101.8)[1], z: K.z(0), name: n + ' fridge' }); });
+      for (let i = 0; i < 6; i++) for (let k = 0; k < 3; k++) { const u = 105 + i * 8, v = 76 + k * 6; K.cyl(u, v, 0, 0.06, 0.72, tint(0x4a4a4c)); K.cyl(u, v, 0.72, 0.6, 0.04, tint(0xe8e2d4)); col.addCircle(...K.world(u, v), 0.6, { zTop: K.z(0.76), kind: 'prop' }); m.chairs ??= []; m.chairs.push([u + 0.95, v, Math.PI], [u - 0.95, v, 0]); }
+      for (const [u, v] of [[103, 73], [147, 73]]) { h.ledgeBox(u, v, 2.2, 2.2, 0.6, tint(0x8a7a62)); K.cyl(u, v, 0.6, 0.08, 3.4, tint(0x5a3a1a)); for (let k = 0; k < 6; k++) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.8, 7, 5), tint(k % 2 ? 0x2a5a2a : 0x3a6a2a)); b.scale.y = 0.7; K.add(b, u + Math.cos(k) * 0.6, v + Math.sin(k) * 0.6, 3.6 + (k % 3) * 0.4); } }
+      // ground concourse furniture: fountain under the atrium, planters, kiosks
+      h.fountain(134, 58, 3.4); h.planter(60, 58, 8, 1.8); h.planter(184, 58, 8, 1.8); h.kiosk(44, 58, 'SUNGLASS HUTCH', 'shades', 0x1a1a1a); h.kiosk(196, 58, 'TELLUS MOBILITY', 'phones · pagers', 0x4a2a8a); h.kiosk(80, 58, 'PRETZEL FAKER', 'hot · twisted', 0xc8801a);
+      // ---- escalator pairs (stopped) into the two bridges: stepped steel sides are solid, the handrails are grind lines
+      const esc = (u0, v, w = 2.2, n = 20, run = 0.6, rise = GZ / 20) => { K.stairs(u0, v, 0, w, n, run, rise, tint(0x8a8e92)); for (let k = 0; k < n; k++) K.box(u0 + (k + 0.5) * run, v, (k + 1) * rise - 0.02, run * 0.92, w - 0.1, 0.02, basic(k % 2 ? 0xc8a020 : 0x3a3a3c));
+        const L = n * run, ang = Math.atan2(GZ, L), len = Math.hypot(L, GZ);
+        for (const s of [-1, 1]) { const vs = v + s * (w / 2 + 0.08); for (let k = 0; k < n; k++) K.box(u0 + (k + 0.5) * run, vs, 0, run, 0.12, (k + 1) * rise + 0.9, tint(0xb8bcc0), { c: 'wall' });
+          const hr = new THREE.Mesh(new THREE.BoxGeometry(len, 0.08, 0.14), tint(0x1a1a1a)); hr.userData.dyn = true; K.add(hr, u0 + L / 2, vs, GZ / 2 + 0.95); hr.rotation.z = ang;
+          h.grind([[u0 - 0.6, vs, 0.95], [u0, vs, 0.95], [u0 + L, vs, GZ + 0.95], [u0 + L + 0.6, vs, GZ + 0.95]]); }
+        K.box(u0 - 0.9, v, 0, 0.05, 0.05, 1.1, tint(0x3a3a3c)); K.plane(u0 - 0.93, v, 1.3, 1.6, 0.4, signMat('OUT OF SERVICE', 'sorry for the inconvenience', '#c8a020', '#1a1a1a', 'oos'), -Math.PI / 2); };
+      esc(92, 55.25); esc(92, 60.75); esc(146, 55.25); esc(146, 60.75);
+      // ---- upper level: gallery floors + bridges, ceiling with the long skylight, railings round the void (glass + grindable top rail)
+      for (const [a, b, c, d] of slabs) K2.floor(a, b, c, d, 0, terrazzo('#ccc6b8'), 4);
+      h2.hall(24, 46, 216, 70, GZ, { sky: true, skyW: 10, skyH: 2.4, noFloor: true, shaftStep: 10 });
+      const rail = (a, b, c, d) => { h2.railing(a, b, c, d, 1.0); };
+      for (const v of [53, 63]) for (const [a, b] of [[30, 104], [110, 158], [164, 210]]) rail(a, v, b, v);
+      rail(30, 53, 30, 63); rail(210, 53, 210, 63); rail(110, 53, 110, 63); rail(164, 53, 164, 63);
+      for (const u of [104, 158]) for (const [a, b] of [[53, 54.1], [56.4, 59.6], [61.9, 63]]) rail(u, a, u, b);
+      rail(100, 70, 150, 70);   // food court overlook
+      // ---- upper storefront rows
+      h2.row([{ u0: 24, u1: 40, theme: 'cloth', name: 'Upstairs Outlet', sub: 'clearance', bg: '#6a3a2a' }, { u0: 40, u1: 56, theme: 'music', name: 'Guitar Gallery', sub: 'guitars · amps', bg: '#3a1a1a' }, { u0: 56, u1: 72, theme: 'toys', name: 'Comic Cave', sub: 'comics · cards', bg: '#c8401a' },
+        { u0: 72, u1: 88, theme: 'kitchen', name: 'Nest Home Store', sub: 'home · bath', bg: '#3a6a8a' }, { u0: 88, u1: 104, theme: 'drug', name: 'Optical & Pharmacy', sub: 'eyes · Rx', bg: '#c81e2a' }, { u0: 104, u1: 120, theme: 'cloth', name: 'Bridal Boutique', sub: 'gowns · veils', bg: '#e8c8d8', fg: '#5a2a4a' },
+        { u0: 120, u1: 136, theme: 'games', name: 'Arcade Alley', sub: 'tokens · prizes', bg: '#1a1a3a', fg: '#e84ae8' }, { u0: 136, u1: 156, theme: 'sport', name: 'SPORT CHEX', sub: 'sport · hockey · skate', bg: '#c81e1e', open: 8 }, { u0: 156, u1: 172, theme: 'hardware', name: 'Tool Time', sub: 'power tools', bg: '#c8801a' },
+        { u0: 172, u1: 188, theme: 'dollar', name: 'Party Planet', sub: 'balloons · costumes', bg: '#8a2a8a' }, { u0: 188, u1: 202, theme: 'cloth', name: 'Boys & Girls', sub: 'kids wear', bg: '#2a8a8a' }, { u0: 202, u1: 216, theme: 'music', name: 'Piano Studio', sub: 'pianos · lessons', bg: '#1a1a1a' }], 46, -1, GZ);
+      h2.row([{ u0: 24, u1: 40, theme: 'sport', name: 'Fairway Golf', sub: 'clubs · balls', bg: '#1a5a2a' }, { u0: 40, u1: 56, theme: 'cloth', name: 'Winter Wear', sub: 'parkas · mitts', bg: '#2a3a6a' }, { u0: 56, u1: 72, theme: 'kitchen', name: 'Kitchen Cupboard', sub: 'cookware', bg: '#2a6a5a' },
+        { u0: 72, u1: 86, theme: 'toys', name: 'Model Trains', sub: 'HO · N · O scale', bg: '#5a1a1a' }, { u0: 86, u1: 100, theme: 'games', name: 'Computer Corner', sub: 'PCs · repairs', bg: '#1a2a3a' }], 70, 1, GZ);
+      h2.row([{ u0: 150, u1: 166, theme: 'music', name: 'Drum Shop', sub: 'kits · sticks', bg: '#3a1a3a' }, { u0: 166, u1: 182, theme: 'cloth', name: "Gentlemen's Corner", sub: 'suits · ties', bg: '#2a2a2a' }, { u0: 182, u1: 198, theme: 'hardware', name: 'Paint Pot', sub: 'paint · brushes', bg: '#3a7aa8' },
+        { u0: 198, u1: 216, theme: 'dollar', name: 'Discount Den', sub: 'everything cheap', bg: '#c8a01a', fg: '#1a1a1a' }], 70, 1, GZ);
+      h2.planter(70, 49.6, 6, 1.4); h2.planter(180, 66.4, 6, 1.4); h2.kiosk(130, 49.8, 'MALL INFO', 'directory', 0x1a2a4a);
+      m.junk = [['Trash Can', 40, 47.2], ['Trash Can', 170, 68.8], ['Park Bench', 116, 47.4, 0], ['Park Bench', 150, 68.6, Math.PI], ['Potted Plant', 28, 47.3], ['Potted Plant', 212, 68.7], ['Potted Plant', 96, 47.3],
+        ['Trash Can', 60, 52.2, 0, GZ], ['Trash Can', 190, 63.8, 0, GZ], ['Park Bench', 120, 51.6, Math.PI, GZ], ['Park Bench', 76, 64.4, 0, GZ], ['Potted Plant', 34, 51.8, 0, GZ], ['Potted Plant', 206, 64.2, 0, GZ], ['Shopping Cart', 140, 51, 0, GZ], ['Traffic Cone', 107, 58, 0, GZ], ['Traffic Cone', 161, 58, 0, GZ]];
+      return { spawn: [196, 96, -Math.PI / 2, 0], exits: [{ u: 196, v: 98.8, label: 'North doors', sub: 'TO 22ND ST', noLeaf: true }, { u: 118, v: 17.2, label: '1st Ave doors', sub: 'TO 1ST AVE', noLeaf: true, to: { x: -397.7, y: 1430.5, yaw: 0 } },
+        { u: 64, v: 98.8, label: 'Idylwyld doors', sub: 'TO IDYLWYLD', noLeaf: true, to: { x: -578.9, y: 1383.7, yaw: Math.PI } }, { u: 68, v: 17.2, label: 'South doors', sub: 'TO 20TH ST', noLeaf: true, to: { x: -462.3, y: 1239.6, yaw: -Math.PI / 2 } }] };
+    },
+    after(m, K, h) {
+      for (const pts of m.grinds) window.__addGrind?.('rail_abs', pts.map(([u, v, z]) => [...K.world(u, v), K.z(z)]));
+      placeAll(m, K);
+      voice('petrie', 'Lorne Petrie (security)', 112, 'sawtooth', 700); voice('aileen', 'Aileen (the Bay)', 225, 'triangle', 1120);
+      const L0 = K.world(133, 38), A0 = K.world(139.5, 41.5), sc = K.world(146, 40), br = K.world(107, 58), bay2 = K.world(227, 58);
+      h.npc({ coat: 0x4a3a2a, hairc: 0x2a2a2a, backpack: true }, 139.8, 34, Math.PI * 0.9, { line: ["I was buying a Wishbook gift card. A gift card. In this economy.", "Upstairs is worse. Everybody went up. Nobody came down."] });
+      quest(m, { id: 'mq_midtown_bridge', giver: 'Lorne Petrie', title: 'Lorne Petrie — Up the Down Escalator', start: L0, startZ: K.z(0), npcAt: [L0[0], L0[1], Math.PI / 2], look: { coat: 0x2a3a5a, pants: 0x1a1a22, hatc: 0x1a1a22, hairc: 0x8a8278 },
+        briefing: [['petrie', "Petrie. Midtown security. Ex-RCMP, if anybody's asking, which they're not."], ['petrie', "The escalators are dead. Everybody who ran upstairs is on that bridge by Sport Chex, and they're not everybody any more."],
+          ['petrie', "Go up, grab what you can from Sport Chex, and clear the bridge so the folks upstairs can come down. Walk up the escalator. It's just stairs now."], ['player', "Just stairs."], ['petrie', "Mind the handrail. Or ride it, I hear you kids do that."]],
+        debrief: [['petrie', "Good work. That's a lot of people who get to come downstairs. Take my overtime. I'm not getting paid for it."]],
+        objectives: [reach('Up the escalator — get into SPORT CHEX (upper level)', sc[0], sc[1], 3.0, [['petrie', "(radio) Second floor, south side, big red sign."]]),
+          clear('Clear the bridge by the escalators', Array.from({ length: 8 }, (_, i) => [br[0] - 2 + (i % 2) * 4, br[1] - 4 + Math.floor(i / 2) * 2.6])), reach('Back down to Petrie in Midtown Security', L0[0], L0[1] + 1.5, 2.5)],
+        onComplete() { cash(320, "Petrie's overtime"); MS.give('Hockey Stick'); } });
+      quest(m, { id: 'mq_midtown_bay', giver: 'Aileen', title: 'Aileen — Bay Days', start: A0, startZ: K.z(0), npcAt: [A0[0], A0[1], Math.PI], look: { coat: 0x1a1a1a, pants: 0x1a1a1a, hairc: 0x1a1a1a },
+        briefing: [['aileen', "Aileen. Cosmetics, the Bay, main floor. Nineteen years. Eaton's before that."], ['aileen', "My girls went up to housewares to hide. Upper level, east end. I can hear them sometimes. I can't tell if it's them."],
+          ['aileen', "Please. Go and see."], ['player', "I'll go and see."]],
+        debrief: [['aileen', "...No. I knew. I knew, really. Thank you for not making me go up there. Take the till money, it's not mine anyway."]],
+        objectives: [reach('Up to the Bay — upper level, east end', bay2[0], bay2[1], 4.0), clear('Put them to rest (the Bay, upper level)', Array.from({ length: 6 }, (_, i) => [bay2[0] + 2 + (i % 3) * 3, bay2[1] - 6 + Math.floor(i / 3) * 12])), reach('Back to Aileen in Midtown Security', A0[0], A0[1] - 1.5, 2.5)],
+        onComplete() { cash(280, 'the Bay till'); MS.give('First Aid Kit'); } });
     } });
 
   // QA hooks

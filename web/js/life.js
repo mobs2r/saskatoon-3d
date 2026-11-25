@@ -425,13 +425,13 @@ export class Life {
     for (let i = this.zombies.length - 1; i >= 0; i--) {
       const z = this.zombies[i], u = z.userData;
       if (u.dead) { ragdollStep(z, dt, this.ground, this.col); if (u.deadT > 8) { window.__CENSUS?.gone(z); this.scene.remove(z); this.zombies.splice(i, 1); } continue; }
-      const dx = P.p.x - u.x, dy = P.p.y - u.y, d = Math.hypot(dx, dy);
+      const dx = P.p.x - u.x, dy = P.p.y - u.y, d = Math.hypot(dx, dy) + (u.zFn && Math.abs(u.zFn(u.x, u.y) - P.z) > 2.2 ? 30 : 0);   // m31: zFn = multi-level interiors (a mall's other floor doesn't aggro or bite)
       if (d > 110) { window.__CENSUS?.gone(z); this.scene.remove(z); this.zombies.splice(i, 1); continue; }
       if (reacting(u) || u.grabbing) {   // m27: flinch / knocked flat / latched on: the reaction owns the body (shove slides with collisions, no bites)
-        if (u.kb && !u.grabbing) { const f = Math.max(0, 1 - dt * (u.kdT > 0 ? 3.2 : 7)), q = { x: u.x + u.kb.x * dt, y: u.y + u.kb.y * dt }; this.col.resolve(q, 0.3, this.ground.at(q.x, q.y), 0.4); u.x = q.x; u.y = q.y; u.kb.x *= f; u.kb.y *= f; }
+        if (u.kb && !u.grabbing) { const f = Math.max(0, 1 - dt * (u.kdT > 0 ? 3.2 : 7)), q = { x: u.x + u.kb.x * dt, y: u.y + u.kb.y * dt }; this.col.resolve(q, 0.3, u.zFn ? u.zFn(q.x, q.y) : this.ground.at(q.x, q.y), 0.4); u.x = q.x; u.y = q.y; u.kb.x *= f; u.kb.y *= f; }
         if (u.grabbing) { const P2 = this.player, a = Math.atan2(P2.p.y - u.y, P2.p.x - u.x); z.rotation.y = a; const dd = Math.hypot(P2.p.x - u.x, P2.p.y - u.y); if (dd > 0.75) { u.x += Math.cos(a) * (dd - 0.75); u.y += Math.sin(a) * (dd - 0.75); } }
         else if (u.face != null) z.rotation.y = u.face;
-        z.position.copy(V(u.x, u.y, this.ground.at(u.x, u.y))); u.biteT = Math.max(u.biteT, 0.35); continue; }
+        z.position.copy(V(u.x, u.y, (u.zFn ? u.zFn(u.x, u.y) : this.ground.at(u.x, u.y)))); u.biteT = Math.max(u.biteT, 0.35); continue; }
       const nb = this.night(); let mx = 0, my = 0, sp = u.speed * (1 + 0.4 * nb) * (u.rig?.limp ? 0.8 : 1) * (u.rig?.lurch ? 1.45 : 1); const aggro = u.aggro * (1 + 0.25 * nb) * (u.alertT > 0 ? 1.5 : 1);   // night: 1.4x speed, 1.25x aggro range; m27 limpers slower, lurchers faster, alerted dead see further
       if (u.alertT > 0) u.alertT -= dt;
       const safe = tomAt(P.p.x, P.p.y);   // Vlad Norton's sanctuary: the dead don't aggro on anyone inside it
@@ -444,14 +444,14 @@ export class Life {
         const NAV = window.__NAV; if (NAV && d > 1.2) { u.losT = (u.losT || 0) - dt; if (u.losT <= 0) { u.losT = 0.25 + Math.random() * 0.1; u.los = NAV.clear(u.x, u.y, P.p.x, P.p.y, this.ground.at(u.x, u.y)); } if (!u.los) { const f = NAV.dir(u.x, u.y); if (f) { mx = f.x; my = f.y; } } } if (Math.random() < dt * 0.15) sfx('moan', Math.max(0.2, 1 - d / 20)); }
       else if (!(mx || my) && (u.heard = this.hearNoise(u))) { const ex = u.heard.x - u.x, ey = u.heard.y - u.y, e = Math.hypot(ex, ey) || 1; if (e > 1.5) { mx = ex / e; my = ey / e; sp *= 0.85; } u.alertT = 4; }   // m27: walk to the noise
       else if (!(mx || my)) { u.wt -= dt; if (u.wt <= 0) { u.wt = 3 + Math.random() * 5; const a = Math.random() * 6.28; u.wx = Math.cos(a); u.wy = Math.sin(a); } mx = u.wx; my = u.wy; sp *= 0.3; }
-      const p = { x: u.x + mx * sp * dt, y: u.y + my * sp * dt }; this.col.resolve(p, 0.3, this.ground.at(p.x, p.y), 0.4);
+      const p = { x: u.x + mx * sp * dt, y: u.y + my * sp * dt }; this.col.resolve(p, 0.3, u.zFn ? u.zFn(p.x, p.y) : this.ground.at(p.x, p.y), 0.4);
       const th = tomAt(u.x, u.y);
       if (th) { u.x += (u.x - th.s.x) / (th.d || 1) * u.speed * dt; u.y += (u.y - th.s.y) / (th.d || 1) * u.speed * dt; mx = (u.x - th.s.x); my = (u.y - th.s.y); }   // shuffle back out
       else if (tomAt(p.x, p.y)) { u.wt = 0; }
       else if (zoneAt(p.x, p.y) === 'camp' && zoneAt(u.x, u.y) !== 'camp') { u.wt = 0; } else { u.x = p.x; u.y = p.y; }
       if (mx || my) z.rotation.y = Math.atan2(my, mx);
       u.ph += dt * (d < u.aggro ? 5 : 1.5); u.legL.rotation.z = Math.sin(u.ph) * 0.4; u.legR.rotation.z = -Math.sin(u.ph) * 0.4;
-      z.position.copy(V(u.x, u.y, this.ground.at(u.x, u.y)));
+      z.position.copy(V(u.x, u.y, (u.zFn ? u.zFn(u.x, u.y) : this.ground.at(u.x, u.y))));
       u.biteT -= dt;
       if (P.driving) { if (d < 2.2 && Math.abs(P.carV || 0) > 3) { this.killZombie(z, 'player', { x: u.x - Math.cos(P.yaw) * 2, y: u.y - Math.sin(P.yaw) * 2 }, 2.6); this.MS.pop('ROADKILL'); } }
       else if (P.mode === 'skate' && d < 1.3 && (P.v > 5.5 || (P.sub === 'air' && (P.vz || 0) < -1.5))) { this.killZombie(z, 'player', { x: P.p.x - Math.cos(P.yaw), y: P.p.y - Math.sin(P.yaw) }, 2.0); this.MS.pop(P.sub === 'air' ? 'BOARD STOMP' : 'BOARD SLAM'); }

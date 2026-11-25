@@ -86,7 +86,7 @@ export function buildProps({ scene, S, ground, col, player: P, life: L, MS }) {
       out.push({ id: `${i},${j},${k}`, key, x, y, yaw: Math.atan2(s[4], s[3]) + (hs(i, j, 11 + k) - 0.5) * 0.8 + (key === 'bench' ? (side > 0 ? 0 : Math.PI) : 0) }); }
     return out;
   }
-  const place = (mesh, x, y, yaw, tip = 0) => { mesh.position.copy(V(x, y, ground.at(x, y))); mesh.rotation.set(0, yaw, 0); if (tip) mesh.rotateZ(tip); };
+  const place = (mesh, x, y, yaw, tip = 0, z) => { mesh.position.copy(V(x, y, z ?? ground.at(x, y))); mesh.rotation.set(0, yaw, 0); if (tip) mesh.rotateZ(tip); };
   function stream() { const ci = Math.floor(P.p.x / CELL), cj = Math.floor(P.p.y / CELL), R = Math.ceil(RAD / CELL), seen = new Set();
     for (let i = ci - R; i <= ci + R; i++) for (let j = cj - R; j <= cj + R; j++) { const k = i + ',' + j; seen.add(k); if (cells.has(k)) continue; const list = genCell(i, j).filter(o => !taken.has(o.id));
       for (const o of list) { o.mesh = propModel(o.key); place(o.mesh, o.x, o.y, o.yaw); grp.add(o.mesh); } cells.set(k, list); }
@@ -100,7 +100,7 @@ export function buildProps({ scene, S, ground, col, player: P, life: L, MS }) {
   let near = null;
   // ---- pick up / drop / throw ----
   function freeSlot() { const Lo = P.loadout; if (!Lo.secondary) return 'secondary'; if (!Lo.primary) return 'primary'; for (const s of [P.activeSlot, P.activeSlot === 'primary' ? 'secondary' : 'primary']) if (PROPS[Lo[s]]) return s; return null; }
-  function dropToWorld(name, x, y, yaw, tip = 0, fixed = false) { const key = PROPS[name]?.key; if (!key) return; const mesh = propModel(key); place(mesh, x, y, yaw, tip); (window.__MALLS?.groupAt?.(x, y) || grp).add(mesh); const o = { key, mesh, x, y, z: ground.at(x, y), yaw, loose: true, fixed }; loose.push(o);
+  function dropToWorld(name, x, y, yaw, tip = 0, fixed = false, z) { const key = PROPS[name]?.key; if (!key) return; const mesh = propModel(key); place(mesh, x, y, yaw, tip, z); (window.__MALLS?.groupAt?.(x, y) || grp).add(mesh); const o = { key, mesh, x, y, z: z ?? ground.at(x, y), yaw, loose: true, fixed }; loose.push(o);
     if (!fixed && loose.length > 40) { const i = loose.findIndex(q => !q.fixed); if (i >= 0 && loose.filter(q => !q.fixed).length > 40) { const q = loose.splice(i, 1)[0]; q.mesh.parent?.remove(q.mesh); } } return o; }   // m29: mall stock is 'fixed' (never culled by the 40 cap) and lives in the mall's pocket group (drawn only inside)
   function pick(o) {
     let slot = freeSlot(); const Lo = P.loadout, name = NAME_OF[o.key];
@@ -138,7 +138,7 @@ export function buildProps({ scene, S, ground, col, player: P, life: L, MS }) {
     broke(Pl, slot, name) { const key = PROPS[name]?.key; Pl.loadout[slot] = null; if (Pl.cond) delete Pl.cond[slot]; const SV = MS.S; if (SV) { SV.loadout = { ...Pl.loadout }; SV.lc = { ...(Pl.cond || {}) }; }
       const fr = PROPS[name]?.thr?.fragile; debris(Pl.p.x + Math.cos(Pl.yaw) * 0.8, Pl.p.y + Math.sin(Pl.yaw) * 0.8, Pl.z + 1.1, key, fr ? 16 : 12, fr); MS.pop(`${name.toUpperCase()} BROKE!`, '#ff9040'); window.__sfxBreak?.(); L?.noise?.(Pl.p.x, Pl.p.y, 14); },
     inLane, near: () => near, count: () => [...all()].length, taken, loose, shots, stream,
-    place(nameOrKey, x, y, yaw = 0, fixed = true) { return dropToWorld(PROPS[nameOrKey] ? nameOrKey : NAME_OF[nameOrKey], x, y, yaw, 0, fixed); },   // m29 malls: stocked shop junk
+    place(nameOrKey, x, y, yaw = 0, fixed = true, z) { return dropToWorld(PROPS[nameOrKey] ? nameOrKey : NAME_OF[nameOrKey], x, y, yaw, 0, fixed, z); },   // m29 malls: stocked shop junk
     spawnNear(key, dx = 2, dy = 0) { dropToWorld(NAME_OF[key], P.p.x + dx, P.p.y + dy, 0); },   // QA
     update(dt) {
       this._st = (this._st || 0) - dt; if (this._st <= 0) { this._st = 0.5; stream(); }
