@@ -570,6 +570,66 @@ export function buildMalls({ scene, ground, col, INT, life, MS, player: P, props
         onComplete() { cash(280, 'the Bay till'); MS.give('First Aid Kit'); } });
     } });
 
+  // =====================================================================================================================
+  // CONFEDERATION MALL (300 Confederation Dr, 22nd St W & Circle Dr) — one level, opened 1973 as Confederation Park Plaza. 2009:
+  // Safeway (parody) and Walmart (parody; it left after the 2009 holidays), Petland (parody) in the third anchor bay, Sport Mart (real:
+  // closed 2011), the 1994 food court in the old Safeway space. Never had Zellers/Sears/Eaton's. The building sits ~2.6 km west of the
+  // built map (West expansion comes later), so it is reached by the Bus Crew's Route 22 from their 8th St & Lorne hub — door + RE
+  // transition there, and every exit brings you back to the hub.
+  // =====================================================================================================================
+  const hub = (window.__BUSSTOPS || []).find(s => s.hub);
+  if (hub) {
+    const a = hub.a, cdx = hub.x + Math.cos(a) * 4.2, cdy = hub.y + Math.sin(a) * 4.2, back = { x: hub.x + Math.cos(a) * 4.2 + (hub.rx || 0) * 1.0, y: hub.y + Math.sin(a) * 4.2 + (hub.ry || 0) * 1.0, yaw: a };
+    { // a real, visible Route 22 sign on the hub curb (the door is the bus)
+      const g = new THREE.Group(), z0 = ground.at(cdx, cdy); const p = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 3.0, 8), tint(0x8a8e92)); p.position.y = 1.5; g.add(p);
+      const s = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.8), signMat('ROUTE 22', 'to Confederation Mall', '#1a4a9a', '#ffffff', 'r22')); s.material.side = THREE.DoubleSide; s.position.y = 2.6; g.add(s);
+      g.position.copy(V(cdx, cdy, z0)); g.rotation.y = a; scene.add(g); }
+    const confed = mall({ id: 'mall_confed', name: 'Confederation Mall', sub: 'ROUTE 22 · BUS CREW', size: [180, 100], seed: 32,
+      door: { x: cdx, y: cdy }, out: back,
+      safe: [[96.3, 26.3, 105.7, 41.7]], horde: 220, noSpawn: [[64, 66, 12]],
+      walk: [[30, 42, 150, 58, 1.3], [76, 58, 110, 86, 1.0], [2, 10, 30, 90, 0.6], [150, 8, 178, 92, 0.6], [112, 18, 140, 42, 0.8]],
+      pa: ["Welcome to Confederation Mall. Walmart's holiday clearance continues... continues until we're gone.", "Petland reminds you: please don't let the puppies out. ...Please let the puppies out.",
+        "Route 22 to downtown is the only bus still running. Ask for the Bus Crew.", "Sport Mart: all hockey sticks thirty percent off. Take them. Take all of them.", "Would the owner of a green Dodge Caravan in the Circle Drive lot... never mind."],
+      build(m, K, h) {
+        const Hc = 5.4;
+        h.hall(30, 42, 150, 58, Hc, { sky: true, skyW: 4, floor: terrazzo('#c4c0b4') });
+        h.anchor({ u0: 2, v0: 10, u1: 30, v1: 90, Hc, side: 'e', gap: [43.6, 56.4], name: 'SAFEWEIGH', sub: 'ingredients for life', bg: '#c81e1e', cols: [0xc81e1e, 0xe8d8a8, 0x3a8a3a, 0xe8a83a, 0xf0f0e8], loot: [['m_grocery', 6, 20], ['m_grocery', 6, 70], ['fridge', 16, 87], ['cooler', 22, 87]], stock: [['Shopping Cart', 5], ['Jones Soda Bottle', 3]] });
+        h.anchor({ u0: 150, v0: 8, u1: 178, v1: 92, Hc, side: 'w', gap: [43.6, 56.4], name: 'WALLYMART', sub: 'always low prices-ish', bg: '#1a5aa8', cols: [0x1a5aa8, 0xf0c81a, 0xe8e0d0, 0xc81e1e, 0x3a7a3a], loot: [['m_sport', 174, 18], ['m_hard', 174, 34], ['m_kitchen', 174, 66], ['m_cloth', 174, 82], ['m_drug', 166, 89]], stock: [['Toy Robot', 3], ['Frying Pan', 3], ['Snow Shovel', 3], ['Mannequin', 2], ['Pipe Wrench', 2]] });
+        h.row([{ u0: 30, u1: 44, theme: 'cloth', name: 'Westside Fashions', sub: 'ladies · mens', bg: '#6a2a3a' }, { u0: 44, u1: 60, theme: 'sport', name: 'Sport Mart', sub: 'hockey · skate · ball', bg: '#1a3a8a', open: 8 },
+          { u0: 60, u1: 68, kind: 'vest', d: 14 }, { u0: 68, u1: 76, theme: 'games', name: 'Movie Gallery-ish', sub: 'rentals', bg: '#1a1a3a', fg: '#e8d84a' }], 58, 1, Hc);
+        h.row([{ u0: 110, u1: 124, theme: 'music', name: 'West Side Music', sub: 'CDs · guitars', bg: '#3a1a5a' }, { u0: 124, u1: 138, theme: 'kitchen', name: 'Kitchen Basics', sub: 'pots · pans', bg: '#2a6a5a' }, { u0: 138, u1: 150, theme: 'toys', name: 'Toy Shack', sub: 'toys', bg: '#e09a1a' }], 58, 1, Hc);
+        h.row([{ u0: 30, u1: 44, theme: 'drug', name: 'Confed Drugs', sub: 'pharmacy', bg: '#c81e2a' }, { u0: 44, u1: 58, theme: 'hardware', name: 'Fix-It Hardware', sub: 'keys · tools', bg: '#b8401a' }, { u0: 58, u1: 72, theme: 'dollar', name: 'Dollar Bin', sub: 'cheap stuff', bg: '#1a8a3a' },
+          { u0: 72, u1: 86, theme: 'cloth', name: 'Jean Junction', sub: 'denim', bg: '#2a3a5a' }, { u0: 86, u1: 96, theme: 'none', name: 'Bank & ATM', sub: 'closed', bg: '#2a2a2a' }], 42, -1, Hc);
+        // PETLANDIA (parody) — the third anchor bay: tanks, cages, kibble pallets
+        h.row([{ u0: 106, u1: 112, theme: 'none', name: 'Florist', sub: 'flowers', bg: '#3a7a3a' }, { u0: 112, u1: 140, d: 24, theme: 'none', name: 'PETLANDIA', sub: 'pets · aquariums · supplies', bg: '#e8701a', open: 10 }, { u0: 140, u1: 150, theme: 'games', name: 'Cell Spot', sub: 'phones', bg: '#4a2a8a' }], 42, -1, Hc);
+        for (let i = 0; i < 6; i++) { K.box(116 + i * 4, 22, 0.8, 3.2, 0.9, 1.0, M('tank', () => new THREE.MeshBasicMaterial({ color: 0x4a8aa8, transparent: true, opacity: 0.55 }))); K.box(116 + i * 4, 22, 0, 3.4, 1.0, 0.8, tint(0x2a2a2a), { c: 'solid', top: true }); }
+        for (let i = 0; i < 4; i++) { K.box(118 + i * 5, 34, 0, 2.4, 1.6, 1.4, tint(0x6a6e72), { c: 'solid' }); K.box(118 + i * 5, 34, 1.4, 1.2, 0.8, 0.5, tint([0xc8401a, 0x3a7a2a, 0xe8a83a, 0x1a5aa8][i])); }
+        // security / mall office (safe room)
+        K.floor(96, 26, 106, 42, 0.005, vinyl('#b8bcc0'), 2); h.hall(96, 26, 106, 42, 3.2, { noFloor: true }); h.W(96, 26, 106, 26, 3.2, wallM('#a8aca8')); h.W(96, 42, 99.4, 42, 3.2); h.W(102.6, 42, 106, 42, 3.2); h.W(96, 42, 106, 42, Hc - 3.2, null, { z0: 3.2, c: false });
+        K.plane(101, 42.16, 2.8, 2.6, 0.4, signMat('MALL OFFICE', 'security', '#1a2a4a'), Math.PI); K.box(101, 28, 0, 4, 1.1, 0.85, tint(0x5a5a5e), { c: 'solid', top: true });
+        window.__LOOTQ?.push({ kind: 'desk', x: K.world(101, 28)[0], y: K.world(101, 28)[1], z: K.z(0), name: 'Mall office desk' }); window.__LOOTQ?.push({ kind: 'cabinet', x: K.world(105.4, 34)[0], y: K.world(105.4, 34)[1], z: K.z(0), name: 'First aid cabinet' }); window.__LOOTQ?.push({ kind: 'locker', x: K.world(96.6, 34)[0], y: K.world(96.6, 34)[1], z: K.z(0), name: 'Security lockers' });
+        // FOOD COURT (1994, old Safeway space)
+        K.floor(76, 58, 110, 86, 0, terrazzo('#d4c8b0'), 4); h.hall(76, 58, 110, 86, 7.0, { sky: true, skyW: 8, skyH: 2.0, noFloor: true, shaftStep: 7 }); const fcw = wallM('#a8967c'); h.W(76, 74, 76, 86, 7.0, fcw); h.W(110, 74, 110, 86, 7.0, fcw); h.W(76, 58, 76, 74, 3.4, fcw, { z0: 3.6, c: false }); h.W(110, 58, 110, 74, 3.4, fcw, { z0: 3.6, c: false }); h.W(76, 86, 110, 86, 7.0, fcw); h.W(76, 58, 110, 58, 7.0 - Hc, null, { z0: Hc, c: false });
+        [['TOM HORTONS', 'always fresh', '#8a1a1a'], ['TACO TIMID', 'mexi-fries', '#3a7a2a'], ['MUNCHU WOK', 'chinese food', '#c8401a'], ['B&W', 'burger family', '#e8701a']].forEach(([n, s, bg], i) => { const u0 = 76 + i * 8.5, oc = u0 + 4.25; h.W(u0, 86, u0, 78, 3.4); h.ledgeBox(oc, 78.6, 7.4, 1.0, 1.05, tint(0xc8c0b0), { ends: false }); K.box(oc, 83, 0, 7.8, 1.0, 1.0, tint(0x9a9a9a), { c: 'solid' }); K.plane(oc, 77.9, 3.9, 7.8, 1.45, signMat(n, s, bg), 0); window.__LOOTQ?.push({ kind: 'fridge', x: K.world(oc + 2.5, 83.8)[0], y: K.world(oc + 2.5, 83.8)[1], z: K.z(0), name: n + ' fridge' }); });
+        for (let i = 0; i < 4; i++) for (let k = 0; k < 2; k++) { const u = 81 + i * 8, v = 64 + k * 6; K.cyl(u, v, 0, 0.06, 0.72, tint(0x4a4a4c)); K.cyl(u, v, 0.72, 0.6, 0.04, tint(0xe8e2d4)); col.addCircle(...K.world(u, v), 0.6, { zTop: K.z(0.76), kind: 'prop' }); m.chairs ??= []; m.chairs.push([u + 0.95, v, Math.PI], [u - 0.95, v, 0]); }
+        h.fountain(118, 50, 2.8); h.planter(46, 50, 7, 1.6); h.planter(140, 50, 5, 1.6); h.kiosk(70, 50, 'SUNGLASS HUTCH', 'shades', 0x1a1a1a); h.kiosk(95, 50, 'PRETZEL FAKER', 'hot · twisted', 0xc8801a);
+        m.junk = [['Trash Can', 36, 43.2], ['Trash Can', 132, 56.8], ['Park Bench', 58, 56.6, Math.PI], ['Park Bench', 104, 43.4, 0], ['Potted Plant', 88, 56.7], ['Potted Plant', 144, 43.3], ['Shopping Cart', 34, 54], ['Shopping Cart', 146, 46]];
+        return { spawn: [64, 68, -Math.PI / 2, 0], exits: [{ u: 64, v: 70.8, label: 'Route 22 bus', sub: 'BACK TO THE BUS CREW HUB', noLeaf: true }] };
+      },
+      after(m, K, h) {
+        for (const pts of m.grinds) window.__addGrind?.('rail_abs', pts.map(([u, v, z]) => [...K.world(u, v), K.z(z)]));
+        placeAll(m, K);
+        voice('dale', 'Dale (Sport Mart)', 150, 'square', 880);
+        const D0 = K.world(100, 34), sm = K.world(52, 64), pl = K.world(126, 30);
+        h.npc({ coat: 0x6a4a2a, hairc: 0x3a2a1a, backpack: false }, 103.5, 38, Math.PI, { line: ["Rode Route 22 out here to return a toaster. A toaster.", "The Bus Crew'll come back. They always come back. ...They do, right?"] });
+        quest(m, { id: 'mq_confed_petland', giver: 'Dale', title: 'Dale — Closing-Out Sale', start: D0, startZ: K.z(0), npcAt: [D0[0], D0[1], Math.PI / 2], look: { coat: 0x1a3a8a, pants: 0x2a2a2a, hairc: 0x8a6a3a, hatc: 0xc81e1e },
+          briefing: [['dale', "Dale. Sport Mart, assistant manager. We're closing in two years anyway — corporate. Didn't figure it'd go like this."], ['dale', "Grab a stick off my wall. Then Petlandia. The puppies are still in there and so are the... staff."], ['player', "Puppies."], ['dale', "PUPPIES."]],
+          debrief: [['dale', "You let them out? Good. Good. They'll do better out there than us. Keep the stick, and the float."]],
+          objectives: [reach('Grab a stick at Sport Mart', sm[0], sm[1], 3.0, null, () => MS.give('Hockey Stick')), clear('Clear Petlandia', Array.from({ length: 7 }, (_, i) => [pl[0] - 9 + (i % 4) * 6, pl[1] - 4 + Math.floor(i / 4) * 7])), reach('Back to Dale in the mall office', D0[0], D0[1] + 1.5, 2.5)],
+          onComplete() { cash(260, 'the Sport Mart float'); MS.give('Baseball Bat'); } });
+      } });
+  }
+
   // QA hooks
   api.goto = (id, at) => { const m = malls.find(q => q.spec.id === id); if (m) INT.swapIn(m.def, at); };
   return { update, api };
