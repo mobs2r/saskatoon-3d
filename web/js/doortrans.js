@@ -263,7 +263,8 @@ export function buildDoorTrans() {
   const api = {
     scene, cam, st, get active() { return st.active; }, DUR,
     play(type, name, swap, done) { if (st.active) return false; Object.assign(st, { active: true, t: 0, type: DOOR_TYPES.includes(type) ? type : 'wood', swap, done, swapped: false }); st.plays++; buildDoor(st.type);
-      { const day = (st.type === 'manhole' || st.type === 'manhole_up') && (window.__DAY?.n ?? 0) < 0.5; dayBack.visible = day; if (day) { const [k, id] = mhKind(); dayBack.userData.setKind(k, id); } scene.background.set(day ? 0xb4bcc6 : 0x000000); scene.fog.color.set(day ? 0x9aa0a6 : 0x000000); scene.fog.far = day ? 40 : 13; scene.userData.pts.visible = !day; for (const r of scene.userData.aurM || []) r.visible = !day; }   // m24 polish 2 label.textContent = name || ''; label.style.opacity = name ? 1 : 0;
+      { const day = (st.type === 'manhole' || st.type === 'manhole_up') && (window.__DAY?.n ?? 0) < 0.5; dayBack.visible = day; if (day) { const [k, id] = mhKind(); dayBack.userData.setKind(k, id); } scene.background.set(day ? 0xb4bcc6 : 0x000000); scene.fog.color.set(day ? 0x9aa0a6 : 0x000000); scene.fog.far = day ? 40 : 13; scene.userData.pts.visible = !day; for (const r of scene.userData.aurM || []) r.visible = !day; }   // m24 polish 2
+      label.textContent = name || ''; label.style.opacity = name ? 1 : 0;   // m34: this was stranded inside the comment above, so no door ever showed its caption
       latch(0.35); creak(0.45, 1.6); window.__DOORPLAYS = (window.__DOORPLAYS || 0) + 1; return true; },
     // fixed step from the game loop (dt seconds); always runs to the end — there is no skip (t371u)
     update(dt, aspect) {

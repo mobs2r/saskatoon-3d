@@ -101,7 +101,7 @@ export function makeGtaHud({ S, player, life, missions, PH, DAY, ui, camera }) {
   const el = document.createElement('div'); el.id = 'gta';
   el.innerHTML = `<div class="wep"><img class="a"><img class="b"><div class="ammo"></div></div><div class="col"><div class="clock">00:00</div><div class="bar hp"><i></i></div><div class="bar ar"><i></i></div><div class="money"><svg class="cap" viewBox="0 0 40 40"><path d="M39.0,20.0 L36.3,22.5 L38.2,25.6 L34.9,27.2 L35.7,30.7 L32.1,31.2 L31.8,34.9 L28.3,34.3 L26.9,37.7 L23.7,36.1 L21.4,38.9 L18.8,36.5 L15.8,38.5 L14.0,35.4 L10.5,36.5 L9.7,32.9 L6.1,32.9 L6.4,29.3 L2.9,28.2 L4.2,24.9 L1.2,22.8 L3.5,20.0 L1.2,17.2 L4.2,15.1 L2.9,11.8 L6.4,10.7 L6.1,7.1 L9.7,7.1 L10.5,3.5 L14.0,4.6 L15.8,1.5 L18.8,3.5 L21.4,1.1 L23.7,3.9 L26.9,2.3 L28.2,5.7 L31.8,5.1 L32.1,8.8 L35.7,9.3 L34.9,12.8 L38.2,14.4 L36.3,17.5Z" fill="#c9a43a" stroke="#2a1e06" stroke-width="2"/><circle cx="20" cy="20" r="12" fill="#e8c858" stroke="#8a6a1a" stroke-width="1.5"/><circle cx="16" cy="16" r="3" fill="#fff6c8" opacity=".7"/></svg><b>000000</b></div><div class="sub"></div></div>`;
   document.body.appendChild(el);
-  const area = document.createElement('div'); area.id = 'garea'; document.body.appendChild(area);
+  const area = document.createElement('div'); area.id = 'garea'; document.body.appendChild(area); { const st = document.createElement('style'); st.textContent = 'body.dtrans #garea{opacity:0!important;transition:none}'; document.head.appendChild(st); }   // m34: the street caption hides while a door plays (the door shows its own title)
   const $ = (q) => el.querySelector(q), imgA = $('.wep img.a'), imgB = $('.wep img.b');
   const areaOf = AREAS(S); let lastArea = null, areaT = 0;
 
