@@ -196,6 +196,18 @@ async function main() {
   addEventListener('keydown', e => { const k = { F7: 'grain', F8: 'vig', F9: 'dither' }[e.code]; if (!k) return; e.preventDefault(); POSTOPT[k] = POSTOPT[k] ? 0 : 1; post.material.uniforms['u' + { grain: 'Grain', vig: 'Vig', dither: 'Dither' }[k]].value = POSTOPT[k]; try { localStorage.setItem('exPost', JSON.stringify(POSTOPT)); } catch (er) {} });   // M12 post toggles
 
   const scene = new THREE.Scene();
+
+  // m35: interior pockets sit ~30 km off-map (y -30000). Hundreds of outdoor meshes opt out of frustum culling (PSX snapping, shader
+  // displacement), so inside a mall the whole city was still submitted: ~5.3k draw calls for a room. While the camera is in a pocket,
+  // anything that opted out of culling and sits > 3 km away is hidden for that render only (visibility restored right after, so game
+  // logic never sees it). Instanced and skinned meshes are left alone — crowds and zombies can live in the pocket.
+  { const _rr = renderer.render.bind(renderer), _v = new THREE.Vector3(); let cand = [], age = 1e9, hid = [];
+    const rebuild = (c) => { cand = []; scene.traverse(o => { if (o.frustumCulled !== false || !(o.isMesh || o.isLine || o.isPoints) || o.isInstancedMesh || o.isSkinnedMesh || !o.geometry) return;
+      if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); const bs = o.geometry.boundingSphere; if (!bs || !isFinite(bs.radius)) return;
+      _v.copy(bs.center).applyMatrix4(o.matrixWorld); const sc = o.matrixWorld.getMaxScaleOnAxis(); if (_v.distanceTo(c.position) - bs.radius * sc > 3000) cand.push(o); }); age = 0; };
+    renderer.render = (s, c) => { if (s !== scene || !c || c.position.z < 20000 || window.__NOPOCKETCULL) { if (c && c.position.z < 20000) age = 1e9; return _rr(s, c); }
+      if (++age > 600) rebuild(c); /* once on entering a pocket, then every ~20 s */ for (const o of cand) if (o.visible) { o.visible = false; hid.push(o); } try { return _rr(s, c); } finally { for (const o of hid) o.visible = true; hid.length = 0; } };
+    window.__POCKETCULL = () => cand.length; }
   const SKY = buildSky(T); scene.add(SKY); const DEV = /[?&](dev|step)(&|=|$)/.test(location.search) || /^(localhost|127\.0\.0\.1)$/.test(location.hostname); window.__DEV = DEV; if (DEV) window.__QA = { renderer, SKY, PSX, rtCtor: THREE.WebGLRenderTarget };   // M8d: QA hooks only behind the dev flag (?dev / ?step / localhost)
   window.__scene = scene; window.__camera = camera;   // (was swallowed by the comment above; __cam left alone: interiors uses it for the cam controller)
   scene.fog = new THREE.Fog(0xb4b8bc, 10, 125);   // built-in fog for the few unlit (MeshBasic) props/signs, synced to the PSX fog every frame
