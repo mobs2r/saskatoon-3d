@@ -283,12 +283,13 @@ export class Missions {
       const u = z.userData;
       if (u.dead) { if (u.static) continue; ragdollStep(z, dt, this.ground, this.col); if (u.marker) u.marker.visible = false; if (u.deadT > 6) z.visible = false; continue; }
       if (u.static) continue;   // setpiece-owned target (e.g. Peter Frost in his chair): drawn and animated by its owner
-      if (u.essential && u.spawn) { const gz = this.ground.at(u.x, u.y); if (gz < 0.6 || Math.hypot(u.x - u.spawn[0], u.y - u.spawn[1]) > 90 || !isFinite(u.x)) { u.x = u.spawn[0]; u.y = u.spawn[1]; } if (u.marker) u.marker.scale.set(0.55 + Math.sin(this.t * 4) * 0.06, 0.7, 1); }
+      const zf = u.zFn ? u.zFn(u.x, u.y) : null, xfl = zf != null && Math.abs(zf - P.z) > 2.2;   // m33: mall quest zombies carry a per-zombie floor fn (no cross-floor aggro/bites)
+      if (u.essential && u.spawn) { const gz = zf ?? this.ground.at(u.x, u.y); if (gz < 0.6 || Math.hypot(u.x - u.spawn[0], u.y - u.spawn[1]) > 90 || !isFinite(u.x)) { u.x = u.spawn[0]; u.y = u.spawn[1]; } if (u.marker) u.marker.scale.set(0.55 + Math.sin(this.t * 4) * 0.06, 0.7, 1); }
       const dx = P.p.x - u.x, dy = P.p.y - u.y, d = Math.hypot(dx, dy);
-      if (d < u.aggro && !this.dlg.active) { const s = u.speed * dt; u.x += dx / d * s; u.y += dy / d * s; z.rotation.y = Math.atan2(dy, dx); }
+      if (d < u.aggro && !xfl && !this.dlg.active) { const s = u.speed * dt; u.x += dx / d * s; u.y += dy / d * s; z.rotation.y = Math.atan2(dy, dx); }
       u.ph += dt * (d < u.aggro ? 5 : 1.5); u.legL.rotation.z = Math.sin(u.ph) * 0.4; u.legR.rotation.z = -Math.sin(u.ph) * 0.4; u.armL.rotation.y = Math.sin(u.ph * 0.5) * 0.2;
-      z.position.copy(V(u.x, u.y, this.ground.at(u.x, u.y))); u.head.rotation.x = Math.sin(u.ph * 0.3) * 0.3;
-      u.biteT -= dt; if (d < 0.9 && u.biteT <= 0 && P.sub !== 'air') { u.biteT = 1.6; A.bites++; this.life?.hurt(10, ''); this.pop(`BITTEN (${A.bites}/3)`, '#ff5040'); P.mode === 'skate' && P.bail && P.bail('Grabbed!'); if (A.bites >= 3) return this.fail('You were bitten three times. Darlene drags you back behind the fence.'); }
+      z.position.copy(V(u.x, u.y, u.zFn ? u.zFn(u.x, u.y) : this.ground.at(u.x, u.y))); u.head.rotation.x = Math.sin(u.ph * 0.3) * 0.3;
+      u.biteT -= dt; if (d < 0.9 && !xfl && u.biteT <= 0 && P.sub !== 'air') { u.biteT = 1.6; A.bites++; this.life?.hurt(10, ''); this.pop(`BITTEN (${A.bites}/3)`, '#ff5040'); P.mode === 'skate' && P.bail && P.bail('Grabbed!'); if (A.bites >= 3) return this.fail('You were bitten three times. Darlene drags you back behind the fence.'); }
     }
     A.objT += dt;
     if (A.d.timeLimit && this.t - A.t0 > A.d.timeLimit) return this.fail('Out of time — it\'s getting dark.');
