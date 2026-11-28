@@ -20,6 +20,8 @@ import { wearHeld } from './gtahud.js';
 import { installEscort } from './escort.js';
 import { installBoss } from './boss.js';
 import { installFood } from './foodheal.js';
+import { installBikes } from './bikes.js';
+import { installHordes } from './hordes.js';
 
 const LV_PP = (l) => Math.round(2500 * Math.pow(Math.max(0, l - 1), 1.55));   // total PP needed to reach level l
 const MAXLV = 50;
@@ -103,7 +105,7 @@ export function installDR({ scene, ground, col, player: P, life: L, MS, props })
     const u = z.userData; if (u.dead) return false; const has = (t) => fx.find(f => f.t === t);
     u.stopT = Math.max(u.stopT || 0, 0.075);   // hit-stop
     if (u.bossHp > 1) { u.bossHp -= Math.max(1, Math.round((it.mel?.boss || 2) * api.atk)); reactHit(z, from.x, from.y, 0.8); if (u.bossHp > 0) { pop(`${u.bossName || 'BOSS'} — ${u.bossHp} HP`, '#ff8040'); return true; } }
-    if (u.frozenT > 0) { initGore(scene, ground); sever(z, 'head', from, { power: 2 }); kill(z, from, 2.2, 'SHATTERED'); pop('SHATTERED!', '#bfe8ff'); return true; }
+    if (u.frozenT > 0 && !has('freeze')) { initGore(scene, ground); sever(z, 'head', from, { power: 2 }); kill(z, from, 2.2, 'SHATTERED'); pop('SHATTERED!', '#bfe8ff'); return true; }
     for (const f of fx) {
       if (f.t === 'fire') burn(z, Math.min(1.8, (f.dur || 2.5) * 0.6)); else if (f.t === 'acid') burn(z, Math.min(1.8, (f.dur || 2.5) * 0.6), true); else if (f.t === 'freeze') freeze(z, f.dur || 8); else if (f.t === 'shock') shock(z);   // DR2 pace: lit zombies drop in ~1.5 s
       else if (f.t === 'chain') { let last = z; const done = new Set([z]); for (let i = 0; i < (f.n || 3); i++) { const lp = zpos(last); let best = null, bd = 6; for (const o of alive()) { if (done.has(o)) continue; const p = zpos(o), d = Math.hypot(p.x - lp.x, p.y - lp.y); if (d < bd) { bd = d; best = o; } } if (!best) break; done.add(best); shock(best); boltLine(zpos(last), zpos(best)); last = best; } }
@@ -274,6 +276,11 @@ export function installDR({ scene, ground, col, player: P, life: L, MS, props })
     for (const sp of S) { const m = A.malls.find(mm => mm.inside?.(sp.x, sp.y) || A.groupAt?.(sp.x, sp.y) === mm.def.g); if (!m) continue; const k = m.spec.id; per[k] ??= 0; if (per[k] >= 7 || PH(sp.x, sp.y) > 0.12) continue;
       if (posters.some(p => Math.hypot(p.x - sp.x, p.y - sp.y) < 25)) continue; const c = pool[(n++ * 7 + Math.floor(PH(sp.y, sp.x) * pool.length)) % pool.length]; if (posters.some(p => p.c === c)) continue;
       const g = posterModel(c), ox = Math.cos(sp.yaw || 0) * 0.9, oy = Math.sin(sp.yaw || 0) * 0.9; g.position.copy(V(sp.x + ox, sp.y + oy, sp.z ?? ground.at(sp.x, sp.y))); g.rotation.y = (sp.yaw || 0) + Math.PI / 2; m.def.g.add(g); posters.push({ x: sp.x + ox, y: sp.y + oy, z: g.position.y, g, c, mall: k }); per[k]++; }
+    // malls with few placed props (Confed): top up to 5 posters on ground-floor walkways, away from the safe room
+    for (const m of A.malls) { const sp = m.spec, O = m.def.O, k = sp.id, safe = m.safe || []; per[k] ??= 0; if (!sp.walk?.length) continue; let s = (sp.seed || 11) * 97 + 3; const r = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+      for (let tries = 0; tries < 300 && per[k] < 5; tries++) { const w = sp.walk[Math.floor(r() * sp.walk.length)]; if ((w[5] || 0) !== 0 || w[2] - w[0] < 4 || w[3] - w[1] < 4) continue; const u = w[0] + 1.5 + r() * (w[2] - w[0] - 3), v = w[1] + 1.5 + r() * (w[3] - w[1] - 3), x = O.x + u, y = O.y + v;
+        if (safe.some(q => u > q[0] - 4 && u < q[2] + 4 && v > q[1] - 4 && v < q[3] + 4) || posters.some(p => Math.hypot(p.x - x, p.y - y) < 22)) continue; const c = pool[(n++ * 7 + Math.floor(PH(y, x) * pool.length)) % pool.length]; if (posters.some(p => p.c === c)) continue;
+        const g = posterModel(c); g.position.copy(V(x, y, ground.at(x, y))); g.rotation.y = r() * 6.28; m.def.g.add(g); posters.push({ x, y, z: g.position.y, g, c, mall: k }); per[k]++; } }
     api.posters = posters; return true; }
   function tickPosters() { if (!postersBuilt && benchesBuilt) postersBuilt = buildPosters(); nearPo = null; for (const p of posters) if (Math.hypot(P.p.x - p.x, P.p.y - p.y) < 1.8 && Math.abs(P.z - p.z) < 1.6) nearPo = p; }
   let nearPo = null;
@@ -320,5 +327,7 @@ export function installDR({ scene, ground, col, player: P, life: L, MS, props })
   try { api.esc = installEscort({ scene, ground, P, L, MS, dr: api }); } catch (e) { console.warn('dr escort', e); }
   try { api.boss = installBoss({ scene, ground, P, L, MS, dr: api }); } catch (e) { console.warn('dr boss', e); }
   try { api.food = installFood({ ground, P, L, MS }); } catch (e) { console.warn('dr food', e); }
+  try { api.bikesApi = installBikes({ scene, ground, col, P, L, MS, dr: api }); } catch (e) { console.warn('dr bikes', e); }
+  try { api.hordes = installHordes({ L, P, col, ground }); } catch (e) { console.warn('dr hordes', e); }
   return api;
 }

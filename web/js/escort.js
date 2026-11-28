@@ -31,7 +31,12 @@ export function installEscort({ scene, ground, P, L, MS, dr }) {
   // marker + health bar (billboards)
   const exMat = new THREE.MeshBasicMaterial({ color: 0xffd040 }), exRed = new THREE.MeshBasicMaterial({ color: 0xff4030 }), exGrn = new THREE.MeshBasicMaterial({ color: 0x7aff5a });
   const bx = new THREE.BoxGeometry(1, 1, 1);
-  function marker() { const g = new THREE.Group(); const a = new THREE.Mesh(bx, exMat); a.scale.set(0.09, 0.3, 0.09); a.position.y = 0.2; const b = new THREE.Mesh(bx, exMat); b.scale.set(0.09, 0.09, 0.09); g.add(a, b); return g; }
+  function marker() { const g = new THREE.Group(); const a = new THREE.Mesh(bx, exTop); a.scale.set(0.13, 0.38, 0.13); a.position.y = 0.24; const b = new THREE.Mesh(bx, exTop); b.scale.set(0.13, 0.13, 0.13); a.renderOrder = b.renderOrder = 20; g.add(a, b); return g; }
+  // DR survivors read through a crowd: hi-vis coat, a yellow inverted-hull outline and a glowing ground ring
+  const exTop = new THREE.MeshBasicMaterial({ color: 0xffd040, depthTest: false, transparent: true }), olMat = new THREE.MeshBasicMaterial({ color: 0xffd040, side: THREE.BackSide });
+  const ringMat = new THREE.MeshBasicMaterial({ color: 0xffd040, transparent: true, opacity: 0.55, depthWrite: false }), ringGeo = new THREE.RingGeometry(0.42, 0.56, 20);
+  function highlight(g) { const ms = []; g.traverse(o => { if (o.isMesh && !o.userData.ol) ms.push(o); }); for (const o of ms) { const h = new THREE.Mesh(o.geometry, olMat); h.userData.ol = true; h.scale.setScalar(1.12); o.add(h); }
+    const ring = new THREE.Mesh(ringGeo, ringMat); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.04; ring.userData.ol = true; g.add(ring); }
   function hpBar() { const g = new THREE.Group(); const bg = new THREE.Mesh(bx, new THREE.MeshBasicMaterial({ color: 0x000000 })); bg.scale.set(0.62, 0.08, 0.02); const fg = new THREE.Mesh(bx, new THREE.MeshBasicMaterial({ color: 0x7aff5a })); fg.scale.set(0.58, 0.05, 0.03); fg.position.z = 0.01; g.add(bg, fg); g.userData.fg = fg; return g; }
   const rnd = (s) => () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
   function build() { const A = window.__MALLS; if (!A?.malls?.length) return false; if (E.t0 == null) E.t0 = H(); let n = 0;
@@ -40,7 +45,7 @@ export function installEscort({ scene, ground, P, L, MS, dr }) {
       for (let tries = 0; tries < 400 && k < 3; tries++) { const w = sp.walk[Math.floor(r() * sp.walk.length)]; if ((w[5] || 0) !== 0) continue; const u = w[0] + 1 + r() * Math.max(0.1, w[2] - w[0] - 2), v = w[1] + 1 + r() * Math.max(0.1, w[3] - w[1] - 2);
         if (Math.hypot(u - su, v - sv) < 30 || safe.some(s => u > s[0] - 3 && u < s[2] + 3 && v > s[1] - 3 && v < s[3] + 3) || list.some(o => o.m === m && Math.hypot(o.x - O.x - u, o.y - O.y - v) < 25)) continue;
         const idx = n++, id = sp.id + ':' + k, [name, bio] = NAMES[idx % NAMES.length]; k++; if (E.saved.includes(id) || E.lost.includes(id)) continue;
-        const x = O.x + u, y = O.y + v, z = ground.at(x, y), g = makePerson({}); g.position.copy(V(x, y, z)); g.rotation.y = r() * 6.28; m.def.g.add(g);
+        const x = O.x + u, y = O.y + v, z = ground.at(x, y), g = makePerson({ coat: [0xe8c020, 0x3aa8e8, 0xe86a20][k % 3] }); highlight(g); g.position.copy(V(x, y, z)); g.rotation.y = r() * 6.28; m.def.g.add(g);
         const mk = marker(); mk.position.y = 2.15; g.add(mk); const hb = hpBar(); hb.position.y = 2.0; hb.visible = false; g.add(hb);
         Object.assign(g.userData, { survivor: true, npc: true, x, y });
         list.push({ id, name, bio, m, g, mk, hb, x, y, z, hp: 100, state: 'idle', due: E.t0 + 3 + idx * 1.25, idx: 0, slot: 0, sayT: 0, grab: null, spd: 0 }); } }

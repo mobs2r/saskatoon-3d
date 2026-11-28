@@ -172,6 +172,7 @@ export class Missions {
     if (popped && window.__MELEESTAT) window.__MELEESTAT[popped] = (window.__MELEESTAT[popped] || 0) + 1; return popped;
   }
   trickActive() { return ['air', 'grind', 'manual'].includes(this.player.sub) && this.player.mode === 'skate'; }
+  tagHits(hits, targets, npcs) { const T = new Set(targets), N = new Set(npcs); return hits.filter(h => { const o = h.object, u = o.userData; if (u.zombie || u.npc) return true; for (let q = o.parent; q; q = q.parent) { if (T.has(q)) { u.zombie = q; return true; } if (N.has(q)) { u.npc = q; return true; } } return false; }); }
   fire() {
     // one click = the stick up close on foot, otherwise Walt's .22 (free roam unlocks after Bins Night). Survivors can be hit too —
     // that is what provokes them (life.js).
@@ -183,9 +184,10 @@ export class Missions {
     this.ray.far = /frost/i.test(P.weapon() || '') ? 140 : 40;
     const targets = [...this.zombies, ...(L ? L.zombies : []), ...(window.__GATORS || [])].filter(z => !z.userData.dead), npcs = L ? L.npcs.filter(n => !n.userData.dead) : [];
     let hits = this.ray.intersectObjects([...targets, ...npcs], true);
+    hits = this.tagHits(hits, targets, npcs);   // DR: ice blocks / flames / outlines parented to a body carry no tag; credit the body they hang on
     // aim assist (Options, OFF by default): a miss within ~4% of screen of a dead one's chest snaps to it
     if (!hits.length && SH?.assist()) { let best = null, bd = 0.08; const v = new THREE.Vector3(); for (const z of targets) { v.copy(z.position); v.y += 1.2; if (v.distanceTo(this.camera.position) > 45) continue; v.project(this.camera); if (v.z > 1) continue; const dd = Math.hypot(v.x - sw[0], v.y - sw[1]); if (dd < bd) { bd = dd; best = [v.x, v.y]; } }
-      if (best) { this.ray.setFromCamera(new THREE.Vector2(best[0], best[1]), this.camera); hits = this.ray.intersectObjects([...targets, ...npcs], true); } }
+      if (best) { this.ray.setFromCamera(new THREE.Vector2(best[0], best[1]), this.camera); hits = this.tagHits(this.ray.intersectObjects([...targets, ...npcs], true), targets, npcs); } }
     const pp = V(P.p.x, P.p.y, P.z + 1);
     const melee0 = P.mode === 'walk' && hits.length && hits[0].object.userData.zombie && hits[0].object.userData.zombie.position.distanceTo(pp) < 2.6;
     if (!melee0 && !useRound(P, (t, c) => this.pop(t, c))) return;
