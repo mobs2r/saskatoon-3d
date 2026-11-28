@@ -17,6 +17,7 @@ import { KINDS } from './containers.js';
 import { VOICES } from './dialogue.js';
 import { bus } from './mix.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { Kit } from './kit3.js';
 
 // ---------- themed loot shelves (containers.js KINDS) ----------
 Object.assign(KINDS, {
@@ -100,6 +101,64 @@ const PK = { grocery: 'grocery', drug: 'drug', hardware: 'hard', kitchen: 'home'
 const lotM = () => M('lot', () => new THREE.MeshBasicMaterial({ fog: false, map: canvasTex(256, 128, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#c8d8ea'); gr.addColorStop(0.55, '#e4e8ec'); gr.addColorStop(0.56, '#5a5c5e'); gr.addColorStop(1, '#3a3c3e'); g.fillStyle = gr; g.fillRect(0, 0, w, h); g.fillStyle = '#e8e4c8'; for (let i = 0; i < 6; i++) g.fillRect(20 + i * 42, 100, 4, 28); }, false) }));
 
 // ---------- builder ----------
+
+// m39: street-side massing for Confederation Mall — vestibules at the three street doors, fascia + pylon signage
+// ("Confederation Mall", still operating — see comment above), lot lamps in the parking fields (not in carriageways). Route 22 stays.
+function dressConfedStreet(scene, ground, col, doors) {
+  const K = new Kit({ col, ground, name: 'confed-ext' });
+  const brick = tint(0xb8a090), steel = tint(0x3a3a3e), glass = tint(0x6a8aaa), cream = tint(0xd8d0c4), lamp = tint(0xffd890);
+  const gz = (x, y) => ground.at(x, y);
+  // facade midpoints (on the OSM footprint) and outward normals (math yaw: 0=+X)
+  const entries = [
+    { x: -4162.6, y: 2145.9, nx: 0, ny: 1, label: 'LAURIER DR', yaw: Math.PI / 2 },
+    { x: -4254.7, y: 2068.5, nx: -1, ny: 0, label: 'CONFEDERATION DR', yaw: Math.PI },
+    { x: -4211.0, y: 2026.2, nx: 0, ny: -1, label: 'PARKING', yaw: -Math.PI / 2 }
+  ];
+  for (const e of entries) {
+    const z = gz(e.x, e.y), px = -e.ny, py = e.nx;   // along-facade
+    // steel-framed glass vestibule, 7 m wide × 3.4 m out × 3.4 m tall, open on the lot side (door anim plays at alsoIn, 5 m out)
+    for (const s of [-1, 1]) {
+      const sx = e.x + px * s * 3.3 + e.nx * 1.7, sy = e.y + py * s * 3.3 + e.ny * 1.7;
+      K.box(sx, sy, z, 3.2, 0.12, 3.2, glass, { c: true, a: e.yaw });   // Kit: lx along yaw (outward), ly across
+      K.box(sx, sy, z + 3.2, 3.3, 0.2, 0.2, steel, { a: e.yaw });
+    }
+    const rx = e.x + e.nx * 1.7, ry = e.y + e.ny * 1.7;
+    K.box(rx, ry, z + 3.35, 3.4, 6.8, 0.18, steel, { a: e.yaw });   // vestibule roof
+    // entry tower mass above the doors, so the 4.6 m extrusion reads as a mall
+    K.box(e.x + e.nx * 0.4, e.y + e.ny * 0.4, z + 4.6, 3.2, 9.0, 4.2, cream, { c: true, a: e.yaw });
+    K.box(e.x + e.nx * 0.4, e.y + e.ny * 0.4, z + 8.7, 3.6, 9.4, 0.35, brick, { a: e.yaw });
+    const sm = signMat('CONFEDERATION MALL', e.label, '#1a3a6a', '#ffffff', 'confed-' + e.label);
+    K.plane(e.x + e.nx * 2.15, e.y + e.ny * 2.15, z + 7.3, 7.4, 1.15, sm, e.yaw);
+  }
+  // roof mechanical penthouses (break the flat 4.6 m lid)
+  for (const [x, y, sx, sy] of [[-4188, 2100, 14, 9], [-4220, 2088, 11, 7], [-4150, 2070, 10, 8]]) {
+    const z = gz(x, y);
+    K.box(x, y, z + 4.6, sx, sy, 3.4, tint(0x9a948c), { c: true });
+    K.cyl(x + sx * 0.3, y, z + 8.0, 0.4, 2.2, steel, { c: true });
+  }
+  // pylon at the SW lot, off Confederation Dr (not in the carriageway)
+  const px = -4278, py = 2048, pz = gz(px, py);
+  K.box(px, py, pz, 0.6, 0.6, 8.2, steel, { c: true });
+  K.box(px, py, pz + 8.2, 0.7, 5.6, 2.6, tint(0x1a3a6a), { c: true });
+  K.plane(px + 0.4, py, pz + 8.2, 5.2, 2.2, signMat('CONFEDERATION', 'MALL', '#1a3a6a', '#ffffff', 'confed-pylon'), 0);
+  K.plane(px - 0.4, py, pz + 8.2, 5.2, 2.2, signMat('CONFEDERATION', 'MALL', '#1a3a6a', '#ffffff', 'confed-pylon'), Math.PI);
+  // lot lamps — parking fields only (south, west, north lots). Not in Confederation Dr / Laurier / 22nd carriageways.
+  const lamps = [
+    [-4240, 1995], [-4220, 1995], [-4200, 1995], [-4180, 1995], [-4160, 1995], [-4140, 1995],
+    [-4240, 1978], [-4220, 1978], [-4200, 1978], [-4180, 1978], [-4160, 1978], [-4140, 1978],
+    [-4288, 2040], [-4288, 2065], [-4288, 2090], [-4288, 2115], [-4288, 2140],
+    [-4240, 2195], [-4220, 2195], [-4200, 2195], [-4180, 2195], [-4160, 2195], [-4140, 2195]
+  ];
+  for (const [x, y] of lamps) {
+    const z = gz(x, y);
+    K.cyl(x, y, z, 0.12, 8, steel, { c: true });
+    K.box(x, y, z + 8, 1.4, 0.4, 0.2, steel);
+    K.box(x, y, z + 7.85, 0.7, 0.35, 0.12, lamp);
+    (window.__LAMPQ ||= []).push([x, y, 0]);
+  }
+  K.build(scene);
+}
+
 export function buildMalls({ scene, ground, col, INT, life, MS, player: P, props, camera }) {
   if (!INT) return null;
   const malls = [];
@@ -662,7 +721,9 @@ export function buildMalls({ scene, ground, col, INT, life, MS, player: P, props
     } });
 
   // =====================================================================================================================
-  // CONFEDERATION MALL (300 Confederation Dr, 22nd St W & Circle Dr) — one level, opened 1973 as Confederation Park Plaza. 2009:
+  // CONFEDERATION MALL (300 Confederation Dr, 22nd St W & Circle Dr) — one level, opened 1973 as Confederation Park Plaza, still
+  // operating in 2009 and today. Exterior keeps the real name, same as Midtown Plaza / Market Mall / The Centre (also still open).
+  // Interior stores follow parody-if-open / real-if-closed (Wallymart, Safeweigh, Petlandia; Sport Mart closed 2011). 2009:
   // Safeway (parody) and Walmart (parody; it left after the 2009 holidays), Petland (parody) in the third anchor bay, Sport Mart (real:
   // closed 2011), the 1994 food court in the old Safeway space. Never had Zellers/Sears/Eaton's. The building sits ~2.6 km west of the
   // built map now includes the real Confederation Mall footprint at ≈(-4183, 2089). Street doors sit on that building
@@ -764,6 +825,8 @@ export function buildMalls({ scene, ground, col, INT, life, MS, player: P, props
           objectives: [reach('Grab a stick at Sport Mart', sm[0], sm[1], 3.0, null, () => MS.give('Hockey Stick')), clear('Clear Petlandia', Array.from({ length: 7 }, (_, i) => [pl[0] - 9 + (i % 4) * 6, pl[1] - 4 + Math.floor(i / 4) * 7])), reach('Back to Dale in the mall office', D0[0], D0[1] + 1.5, 2.5)],
           onComplete() { cash(260, 'the Sport Mart float'); MS.give('Baseball Bat'); } });
       } });
+
+  dressConfedStreet(scene, ground, col, confedStreet);
 
   // QA hooks
   api.goto = (id, at) => { const m = malls.find(q => q.spec.id === id); if (m) INT.swapIn(m.def, at); };

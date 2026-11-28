@@ -113,8 +113,8 @@ export function prepEastCoast(S, ground, E) {
   if (E.west) S.play.extra.push([-1680, 1637, -700, 3300]);   // WEST W1: Caswell Hill / west Central Industrial (life + traffic spawn there too)
   // WEST W2 (m17): Mayfair west of x=-700 (life + traffic spawn there too)
   if (E.west && (E.west.chunks || []).includes('W2')) S.play.extra.push([-1460, 3200, -700, 4480]);
-  if (E.west && (E.west.chunks || []).includes('W3')) S.play.extra.push([-1680, 3000, 4000, 6408], [-1680, 1637, -700, 3300]);   // W3 in-grid north hoods + west slivers already in W1 box
-  if (E.west && (E.west.chunks || []).includes('W4')) S.play.extra.push([-7480, -2000, -1680, 6408]);   // m38: far west (Parkridge to Pleasant Hill / Confed Mall)
+  if (E.west && (E.west.chunks || []).includes('W3')) S.play.extra.push([-1680, 3000, 4000, 6880], [-1680, 1637, -700, 3300]);   // W3 + m39 Lawson Heights north (height grid now to y=6880)
+  if (E.west && (E.west.chunks || []).includes('W4')) S.play.extra.push([-7480, -2000, -1680, 6880]);   // m38/m39: far west (Parkridge to Pleasant Hill / Confed Mall), north to Lawson grid
   S.meta.waterExt = [-5000, -5200, 11000, 9500];
   S.meta.seaMask = seaMaskCanvas(CO);
   try { S.meta.leadMask = leadMask(E, ground); } catch (e) { console.warn('leadMask', e); }   // M8a: distance-to-bank for shore ice vs open channel
@@ -229,6 +229,34 @@ export function buildEastSide({ scene, S, ground, T, col, DAY, treeCards, camera
         cl.addPlatform({ minx: mnx, miny: mny, maxx: mxx, maxy: mxy, h: (x, y) => inR(x, y) ? zt(x, y) : null }); }
       const g1 = gg.build(), g2 = gk.build(); if (g1) grp.add(new THREE.Mesh(g1, medGrass)); if (g2) grp.add(new THREE.Mesh(g2, medKerb)); }
     if (D.p.length) { const K = new Kit({ col: cl, ground, name: 'el' }); for (const [, x, y, a, gr] of D.p) { const z = ground.at(x, y), ar = a * Math.PI / 180 + Math.PI / 2, pm = gr ? poleG : poleM; K.cyl(x, y, z, 0.09, 7.5, pm, { c: true }); K.box(x + Math.cos(ar) * 1.2, y + Math.sin(ar) * 1.2, z + 7.4, 2.4, 0.2, 0.15, pm, { a: ar }); K.box(x + Math.cos(ar) * 2.2, y + Math.sin(ar) * 2.2, z + 7.25, 0.6, 0.3, 0.12, lampM, { a: ar }); } K.build(grp); }
+    // m39: west yard / OSM fences stored on the tile (`f`). Wood, chain-link, or low walls. No debris, no invisible walls.
+    if (D.f && D.f.length) try {
+      const wood = new Geo(), chain = new Geo(), posts = new Geo(), wall = new Geo();
+      for (const f of D.f) {
+        const pts = f.pts || [], h = f.h || 1.2;
+        for (let i = 0; i < pts.length - 1; i++) {
+          const a = pts[i], b = pts[i + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.3) continue;
+          const za = ground.at(a[0], a[1]), zb = ground.at(b[0], b[1]);
+          cl.addSeg?.(a, b, { zTop: Math.max(za, zb) + h, kind: f.k || 'fence', thin: true });
+          if (f.k === 'wall' || f.k === 'retaining_wall') {
+            const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+            wall.box((a[0] + b[0]) / 2, (za + zb) / 2 + h / 2 - 0.2, -(a[1] + b[1]) / 2, L, h + 0.4, 0.3, ang, undefined, 0.5);
+            continue;
+          }
+          const g = f.style === 'chainlink' ? chain : wood, n = Math.max(1, Math.round(L / 2.4));
+          for (let k = 0; k < n; k++) {
+            const t0 = k / n, t1 = (k + 1) / n, x0 = a[0] + (b[0] - a[0]) * t0, y0 = a[1] + (b[1] - a[1]) * t0, x1 = a[0] + (b[0] - a[0]) * t1, y1 = a[1] + (b[1] - a[1]) * t1;
+            const z0 = ground.at(x0, y0), z1 = ground.at(x1, y1), sl = L / n;
+            g.quad(V(x0, y0, z0 - 0.05), V(x1, y1, z1 - 0.05), V(x1, y1, z1 + h), V(x0, y0, z0 + h), [0, 0, sl / 1.2, 0, sl / 1.2, h / 1.2, 0, h / 1.2]);
+            posts.beam(V(x0, y0, z0 - 0.1), V(x0, y0, z0 + h + 0.06), f.style === 'chainlink' ? 0.06 : 0.1);
+          }
+          if (i === pts.length - 2) posts.beam(V(b[0], b[1], zb - 0.1), V(b[0], b[1], zb + h + 0.06), f.style === 'chainlink' ? 0.06 : 0.1);
+        }
+      }
+      const addF = (geo, opts) => { const g = geo.build(); if (!g) return; const m = new THREE.Mesh(g, psxMaterial(opts)); m.frustumCulled = false; grp.add(m); };
+      addF(wood, { map: T.fence_wood, side: THREE.DoubleSide }); addF(chain, { map: T.chainlink, alphaTest: 0.03, blend: true, side: THREE.DoubleSide });
+      addF(posts, { map: T.steel, tint: 0x8a8a84 }); addF(wall, { map: T.concrete, tint: 0xc8c4bc });
+    } catch (e) { console.warn('east fence', t.k, e); }
     t.col = true; return grp;
   }
   const poleM = mat({ map: T.steel, tint: 0x8a8e90 }), poleG = mat({ map: T.steel, tint: 0x4f6a52 }) /* m20: green steel (Nutana/Broadway 2009 refs) */, lampM = mat(0xffc070);
