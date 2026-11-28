@@ -71,8 +71,8 @@ export async function loadEast(vurl) {
 
 // ---------- coast: polyline (land on the left), spatial hash, signed distance ----------
 const SEG = [[0, 880, 'cliff'], [880, 1300, 'docks'], [1300, 1650, 'cliff'], [1650, 2200, 'beach'], [2200, 2380, 'cliff'], [2380, 2770, 'seawall'], [2770, 3290, 'harbour'],
-  [3290, 4150, 'cliff'], [4150, 4800, 'beach'], [4800, 8500, 'cliff'], [8500, 9300, 'beach'], [9300, 11900, 'cliff'], [11900, 12700, 'beach'], [12700, 16280, 'cliff'],
-  [16280, 16680, 'bank'],   // m44: last 400 m of the north shore is a bank, not a knife-edge cliff
+  [3290, 4150, 'cliff'], [4150, 4800, 'beach'], [4800, 8500, 'cliff'], [8500, 9300, 'beach'], [9300, 11900, 'cliff'], [11900, 12700, 'beach'], [12700, 15700, 'cliff'],
+  [15700, 16680, 'bank'],   // m45: bank starts before the southward jog so the east headland is not a blocky mesa
   // m41 west / NW / SW shore: grass banks, beaches at Hampton / Parkridge / Montgomery (s after the east coast ≈ 16680 m)
   [16680, 21000, 'bank'], [21000, 22400, 'cliff'], [22400, 25000, 'beach'], [25000, 30200, 'bank'], [30200, 31800, 'beach'], [31800, 33800, 'bank'], [33800, 1e9, 'beach']];
 const QP = { harbour: [45, 0.14, 420], seawall: [14, 0.5, 260], docks: [30, 0.2, 360] };   // apron width, bank grade, reach
@@ -86,19 +86,15 @@ function closeAlongSouth(from, P0) {
   return pts;
 }
 function northCap(a, b) {
-  // m44: rounded cap north of the 62 m join so the coast cut doesn't slash a canyon through the 31 m plateau
-  const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
-  const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1;
-  let nx = -dy / L, ny = dx / L; if (ny < 0) { nx = -nx; ny = -ny; }
-  const R = 90;
-  return [
-    [a[0] + nx * R * 0.35 + dx * 0.12, a[1] + ny * R * 0.35 + dy * 0.12],
-    [mx + nx * R * 0.75, my + ny * R * 0.75],
-    [mx + nx * R, my + ny * R],
-    [b[0] + nx * R * 0.75 - dx * 0.12, b[1] + ny * R * 0.75 - dy * 0.12],
-    [b[0] + nx * R * 0.35 - dx * 0.12, b[1] + ny * R * 0.35 - dy * 0.12]
-  ];
+  // m45: sine bulge due north of the chord (a perpendicular bulge hooked east of the east shore and gouged the plateau)
+  const dx = b[0] - a[0], dy = b[1] - a[1], R = 55, pts = [];
+  for (let i = 1; i <= 10; i++) {
+    const u = i / 11, bulge = Math.sin(u * Math.PI);
+    pts.push([a[0] + dx * u, a[1] + dy * u + R * bulge]);
+  }
+  return pts;
 }
+
 function makeCoast(east, west) {
   const P0 = east[0], Pn = east[east.length - 1];
   // m44: close the north join with a rounded cap (replaces the m43 midpoint slash)
@@ -145,7 +141,7 @@ const wig = (s) => 8 * Math.sin(s / 41) + 4 * Math.sin(s / 13.7 + 1) + 2 * Math.
 const nz = (x, y) => Math.sin(x * 1.7) * Math.cos(y * 1.3) * 0.6 + Math.sin(x * 0.53 + y * 0.31) * 0.9;
 function profile(d, s, x, y) {
   // m44: long bank at the north join so the 31 m plateau ramps down instead of knifing
-  if (s >= 16280 && s < 18500) {
+  if (s >= 15700 && s < 18500) {
     return d >= 80 ? 31 + (d - 80) * 0.05 + nz(x, y) * 0.3
       : d >= 8 ? 1.35 + (d - 8) / 72 * 29.65
       : d >= -8 ? -1.0 + (d + 8) / 16 * 2.35
@@ -193,7 +189,7 @@ export function prepEastCoast(S, ground, E) {
   const cut = (x, y, h) => { const r = CO.q(x, y); if (!r) return CO.landFar(x, y) ? h : Math.min(h, -10); const p = profile(r.d, r.s, x, y);
     // m42: the coast cut is a min, so a higher west-beach profile alone would leave the old ice-level shelf. Force the shelf.
     const ty = typeAt(r.s);
-    if (r.s >= 16280 && r.s < 18500 && r.d >= -8 && r.d < 90) return p;   // m44: force the long north-join bank
+    if (r.s >= 15700 && r.s < 18500 && r.d >= -8 && r.d < 110) return p;   // m44: force the long north-join bank
     if (r.s >= 16680 && r.d >= -8 && r.d < 36 && (ty === 'beach' || ty === 'bank')) return p;
     return p < h ? p : h; };
   ground.at = (x, y) => cut(x, y, pre(x, y));
@@ -426,6 +422,10 @@ export function buildEastSide({ scene, S, ground, T, col, DAY, treeCards, camera
     if (!pos.length) return null;
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(colA, 3));
     groups.forEach(([st, c], m) => c && g.addGroup(st, c, m)); g.computeVertexNormals();
+    // m45: sand (and west beach rock) use up-normals so the 2 m skin doesn't Gouraud-stripe the slope
+    { const nor = g.getAttribute('normal');
+      for (const m of [1, 2]) { const [st, c] = groups[m]; if (!c) continue; for (let i = 0; i < c; i++) { const vi = st + i; if (m === 2 || SS[buf[m][i]] >= 16680) nor.setXYZ(vi, 0, 1, 0); } }
+      nor.needsUpdate = true; }
     const me = new THREE.Mesh(g, skinMats); me.frustumCulled = false; me.name = 'east-skin'; return me;
   }
   // --- coast props (built once) ---
@@ -676,15 +676,16 @@ K.box(x, y, z, lx, ly, h, wm, { a, c: true, rep: 3 }); K.box(x, y, z + h, lx + 0
   // m42: a sand dress on the west shelf. Far-west 8 m land-cover is ice-pale, and streamed coast skins often miss the first look.
   { const sand = mat({ map: seamlessMap(T.dirt), tint: 0xc4a074 }); sand.polygonOffset = true; sand.polygonOffsetFactor = -2; sand.polygonOffsetUnits = -4;
     const pos = [], uv = [], idx = []; let prevN = 0;
-    for (let s = 16680; s <= L + 0.1; s += 4) {
+    for (let s = 16680; s <= L + 0.1; s += 2) {
       const t = typeAt(Math.min(s, L - 0.01)), dMax = t === 'beach' ? 28 : t === 'bank' ? 16 : 0;
       if (dMax <= 0) { prevN = 0; continue; }
-      const nD = dMax / 4, n = nD + 1;
-      for (let j = 0; j <= nD; j++) { const d = j * 4, [x, y] = at(s, d), z = Math.max(0.25, ground.at(x, y) + 0.04); pos.push(x, z, -y); uv.push((x * 0.574 + y * 0.819) / 17, (-x * 0.819 + y * 0.574) / 17); }   // m44: seamless dirt + a different world rotation / looser scale
+      const nD = dMax / 2, n = nD + 1;
+      for (let j = 0; j <= nD; j++) { const d = j * 2, [x, y] = at(s, d), z = Math.max(0.25, ground.at(x, y) + 0.04); pos.push(x, z, -y); uv.push((x * 0.574 + y * 0.819) / 17, (-x * 0.819 + y * 0.574) / 17); }   // m45: 2 m grid; UVs stay world-rotated on seamless dirt
       if (prevN === n) { const b0 = pos.length / 3 - n, a0 = b0 - n; for (let j = 0; j < nD; j++) idx.push(a0 + j, b0 + j, a0 + j + 1, a0 + j + 1, b0 + j, b0 + j + 1); }
       prevN = n;
     }
     if (idx.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+      const nor = g.getAttribute('normal'); for (let i = 0; i < nor.count; i++) nor.setXYZ(i, 0, 1, 0); nor.needsUpdate = true;   // m45: up-normals, no Gouraud furrows on the slope
       const me = new THREE.Mesh(g, sand); me.name = 'west-sand-dress'; me.frustumCulled = false; root.add(me); }
   }
   // m41: packed-dirt shore path along west beaches and grass banks (land side). Not a grind rail.

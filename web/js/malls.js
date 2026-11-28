@@ -51,10 +51,11 @@ const carpet = (c) => M('cp' + c, () => psxMaterial({ map: canvasTex(128, 128, (
 const wallM = (c) => M('w' + c, () => psxMaterial({ map: canvasTex(128, 128, (g, w, h) => { g.fillStyle = c; g.fillRect(0, 0, w, h); noise(g, w, h, 500, 0.08); g.fillStyle = 'rgba(0,0,0,0.12)'; g.fillRect(0, h - 10, w, 10); }) }));
 const glass = () => M('glass', () => new THREE.MeshBasicMaterial({ color: 0x9ab8c8, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide }));
 function signMat(text, sub, bg, fg = '#ffffff', key) {
-  return M('sg' + (key || text + sub + bg), () => { const c = document.createElement('canvas'); c.width = 512; c.height = 96; const g = c.getContext('2d'); g.fillStyle = bg; g.fillRect(0, 0, 512, 96);
-    g.fillStyle = 'rgba(255,255,255,0.08)'; g.fillRect(0, 0, 512, 8); g.fillStyle = fg; g.textAlign = 'center'; let fs = 52; g.font = `bold ${fs}px Questrial, sans-serif`; while (g.measureText(text).width > 480 && fs > 20) { fs -= 2; g.font = `bold ${fs}px Questrial, sans-serif`; }
-    g.fillText(text, 256, sub ? 54 : 66); if (sub) { g.globalAlpha = 0.85; g.font = '22px Questrial, sans-serif'; g.fillText(sub, 256, 84); g.globalAlpha = 1; }
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return new THREE.MeshBasicMaterial({ map: t }); }); }
+  return M('sg' + (key || text + sub + bg), () => { const c = document.createElement('canvas'); c.width = 768; c.height = 128; const g = c.getContext('2d'); g.fillStyle = bg; g.fillRect(0, 0, 768, 128);
+    g.fillStyle = 'rgba(255,255,255,0.08)'; g.fillRect(0, 0, 768, 10); g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
+    let fs = 44; g.font = `bold ${fs}px Questrial, sans-serif`; while (g.measureText(text).width > 700 && fs > 22) { fs -= 2; g.font = `bold ${fs}px Questrial, sans-serif`; }
+    g.fillText(text, 384, sub ? 52 : 68); if (sub) { g.globalAlpha = 0.9; g.font = '24px Questrial, sans-serif'; g.fillText(sub, 384, 100); g.globalAlpha = 1; }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return new THREE.MeshBasicMaterial({ map: t, side: THREE.DoubleSide }); }); }
 const shaftMat = () => M('shaft', () => { const t = canvasTex(16, 128, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(255,248,226,0.9)'); gr.addColorStop(0.7, 'rgba(255,244,214,0.25)'); gr.addColorStop(1, 'rgba(255,240,200,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); }, false);
   return new THREE.MeshBasicMaterial({ map: t, transparent: true, opacity: 0.09, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }); });
 const fcCeil = () => M('fcceil2', () => new THREE.MeshBasicMaterial({ map: canvasTex(128, 128, (g, w, h) => { g.fillStyle = '#4a4640'; g.fillRect(0, 0, w, h); noise(g, w, h, 500, 0.08); g.strokeStyle = '#3a3834'; g.lineWidth = 3; g.strokeRect(0, 0, w, h); g.beginPath(); g.moveTo(w / 2, 0); g.lineTo(w / 2, h); g.moveTo(0, h / 2); g.lineTo(w, h / 2); g.stroke(); }) }));   // m36: baked-dark tiles so the well lip doesn't read as a lit band
@@ -166,7 +167,7 @@ function dressConfedStreet(scene, ground, col, doors) {
     K.box(e.x + e.nx * 0.6, e.y + e.ny * 0.6, z + 4.6, 4.0, tw, th, cream, { c: true, a: e.yaw });
     K.box(e.x + e.nx * 0.6, e.y + e.ny * 0.6, z + 4.6 + th, 4.4, tw + 0.8, 0.45, brick, { a: e.yaw });
     const sm = signMat('CONFEDERATION MALL', e.label, '#1a3a6a', '#ffffff', 'confed-' + e.label);
-    K.plane(e.x + e.nx * 2.7, e.y + e.ny * 2.7, z + 4.6 + th - 1.4, e.label === 'PARKING' ? 12.0 : 8.4, 1.5, sm, e.yaw);
+    K.plane(e.x + e.nx * 2.7, e.y + e.ny * 2.7, z + 4.6 + th - 1.4, e.label === 'PARKING' ? 12.0 : 8.4, 1.5, sm, e.yaw + Math.PI / 2);
   }
 
   // ---------- m43 massing: anchor boxes (parody if still open, real if closed), stepped roof, loading docks ----------
@@ -178,7 +179,7 @@ function dressConfedStreet(scene, ground, col, doors) {
     const sm = signMat(name, sub, bg, fg, 'anc-' + name);
     for (const [al, ou, yaw] of sides) {
       const [sx, sy] = P(fac, along + al, out + ou);
-      K.plane(sx, sy, z + h - 1.7, Math.min(lx * 0.78, 18), 2.5, sm, yaw);
+      K.plane(sx, sy, z + h - 1.55, Math.min(lx * 0.5, 11.2), 2.9, sm, yaw + Math.PI / 2);   // m45: compact + kit heading (yaw+90) so the whole name faces the lot
     }
     return [x, y, z, h];
   };
@@ -194,17 +195,17 @@ function dressConfedStreet(scene, ground, col, doors) {
   // WALLYMART — east end (interior u=150–178). Biggest box, blue + gold. Back face sits ~18 m out; docks go just beyond it.
   const wmWall = tint(0xc8c4bc), wmFas = tint(0x1a5aa8);
   anchorBox(FAC.east, 0, 8, 44, 20, 8.8, wmWall, wmFas, 'WALLYMART', 'always low prices-ish', '#1a5aa8', '#f0c81a', [
-    [0, 10.1, FAC.east.yaw], [-18, 4, FAC.north.yaw], [18, 4, FAC.south.yaw]
+    [16, 10.1, FAC.east.yaw], [-18, 4, FAC.north.yaw], [18, 4, FAC.south.yaw]
   ]);
   // SPORT MART (real, closed 2011) — west half of the south facade.
   const smWall = tint(0xb8c0c8), smFas = tint(0x1a3a8a);
   anchorBox(FAC.south, -28, 4, 22, 10, 6.4, smWall, smFas, 'SPORT MART', 'hockey · skate · ball', '#1a3a8a', '#ffffff', [
-    [0, 5.1, FAC.south.yaw]
+    [4, 5.1, FAC.south.yaw]
   ]);
   // PETLANDIA (parody) — east half of the south facade, third anchor bay.
   const plWall = tint(0xd0c4b0), plFas = tint(0xe8701a);
   anchorBox(FAC.south, 28, 4, 24, 10, 6.6, plWall, plFas, 'PETLANDIA', 'pets · aquariums · supplies', '#e8701a', '#1a1a1a', [
-    [0, 5.1, FAC.south.yaw]
+    [6, 5.1, FAC.south.yaw]
   ]);
   // stepped roofline along the mall spine (above the 4.6 m OSM lid), plus mechanical penthouses
   const roofA = FAC.south.a, roofM = tint(0x9a948c), roofD = tint(0x7a746c);
@@ -222,7 +223,7 @@ function dressConfedStreet(scene, ground, col, doors) {
     const [x, y] = P(FAC.south, 0, 0.4), z = gz(x, y);
     K.box(x, y, z + 4.6, 0.5, 18, 1.5, cream, { a: FAC.south.a });
     const fascia = signMat('CONFEDERATION MALL', '', '#1a3a6a', '#ffffff', 'confed-south-fascia');
-    K.plane(...P(FAC.south, 0, 0.7), z + 5.45, 16, 1.15, fascia, FAC.south.yaw);
+    K.plane(...P(FAC.south, 0, 0.7), z + 5.45, 16, 1.15, fascia, FAC.south.yaw + Math.PI / 2);
   }
   // loading docks on the east / Wallymart back (~22–28 m out), still well west of Circle Drive (~40 m)
   for (let i = 0; i < 4; i++) {
@@ -260,6 +261,18 @@ function dressConfedStreet(scene, ground, col, doors) {
     for (let i = 0; i < 4; i++) {
       const along = -16 + i * 9;
       dockTruck(FAC.east, along, 31.5, kinds[i], bodies[i]);
+    }
+  }
+  // m45: packed concrete dock yard so the east apron isn't a terrain/landcover seam (kept west of Circle Drive)
+  {
+    const yard = tint(0x9a9690);
+    const along0 = -20, along1 = 16, out0 = 18, out1 = 42;
+    const midA = (along0 + along1) / 2, midO = (out0 + out1) / 2;
+    const [x, y] = P(FAC.east, midA, midO);
+    if (!nearRoad(x, y, 12)) {
+      const lx = (along1 - along0), ly = (out1 - out0);   // lx along facade, ly outward
+      const z = gz(x, y);
+      K.box(x, y, z - 0.02, lx, ly, 0.1, yard, { c: true, a: FAC.east.a, top: true });
     }
   }
   // grocery receiving on the north end of the Safeweigh pad, still south of Laurier
