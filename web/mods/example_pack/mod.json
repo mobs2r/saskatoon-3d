@@ -1,0 +1,75 @@
+{
+  "exhibit": 1,
+  "id": "example_pack",
+  "name": "Example Pack: Curling Night",
+  "version": "1.0",
+  "author": "EXHiBiT team",
+  "description": "A small sample mod: a curling rock, two curling combos, a survivor, a case file, Lloyd and PA lines, a radio station, a blue tunnel texture and an opt-in script.",
+  "defaultEnabled": false,
+
+  "items": [
+    { "id": "curling_rock", "name": "Curling Rock", "desc": "42 lb of Ailsa Craig granite from the Nutana Curling Club. Handle's red.",
+      "quips": ["ROCK!", "HURRY!"], "icon": "icons/curling_rock.svg",
+      "mel": { "cls": "blunt", "dmg": 3, "boss": 2, "ko": 0.6, "kd": 0.9 }, "thr": { "ko": 0.5, "kd": 1 },
+      "size": 0.32, "hold": "top", "heavy": true, "kg": 19, "w": 2, "h": 2, "$": 60, "wear": 40,
+      "swap": ["Trash Can", "Jones Soda Bottle"], "street": true,
+      "model": [
+        { "s": "c", "d": [0.15, 0.15, 0.06, 12], "c": "#5a5e64", "p": [0, 0.03, 0] },
+        { "s": "c", "d": [0.15, 0.15, 0.06, 12], "c": "#9aa0a6", "p": [0, 0.09, 0] },
+        { "s": "b", "d": [0.03, 0.05, 0.03], "c": "#c81e1e", "p": [-0.05, 0.145, 0] },
+        { "s": "b", "d": [0.14, 0.025, 0.03], "c": "#c81e1e", "p": [0.01, 0.17, 0] }
+      ] }
+  ],
+
+  "combos": [
+    { "id": "takeout_shot", "name": "Takeout Shot", "ing": [["Curling Rock"], ["Hockey Stick"]],
+      "desc": "A curling rock bolted to a hockey stick. Clears the house.", "quips": ["TAKEOUT!", "HOG LINE!"],
+      "icon": "icons/takeout_shot.svg", "pp": 300, "dr": 120,
+      "atk": { "t": "melee", "reach": 2.6, "arc": 160, "cleave": 5, "rate": 0.55, "fx": [{ "t": "kb", "v": 3.5 }, { "t": "gore" }] },
+      "mel": { "cls": "blunt", "dmg": 6, "boss": 3, "ko": 0.9, "kd": 1 },
+      "size": 1.6, "hold": "bottom", "heavy": true, "kg": 20, "w": 1, "h": 4, "$": 160,
+      "model": [
+        { "s": "c", "d": [0.016, 0.016, 1.4, 8], "c": "#2a2a2a", "p": [0, 0.7, 0] },
+        { "s": "g", "p": [0, 1.42, 0], "parts": [
+          { "s": "c", "d": [0.15, 0.15, 0.06, 12], "c": "#5a5e64", "p": [0, 0, 0] },
+          { "s": "c", "d": [0.15, 0.15, 0.06, 12], "c": "#9aa0a6", "p": [0, 0.06, 0] },
+          { "s": "b", "d": [0.14, 0.025, 0.03], "c": "#2a5aa8", "p": [0, 0.11, 0] } ] }
+      ] },
+    { "id": "stone_cold", "name": "Stone Cold", "ing": [["Curling Rock"], ["Fire Extinguisher"]],
+      "desc": "A rock packed with dry chem. Slide it into a crowd: everything in the house freezes.", "quips": ["ICE IN THE HOUSE!"],
+      "icon": "icons/stone_cold.svg", "pp": 200, "dr": 60,
+      "atk": { "t": "throw", "fx": [{ "t": "freeze", "dur": 8, "r": 4.5 }], "delay": 0, "bounce": 1, "stick": false },
+      "mel": { "cls": "blunt", "dmg": 2, "boss": 2, "ko": 0.4, "kd": 1 },
+      "size": 0.34, "hold": "top", "kg": 20, "w": 2, "h": 2, "$": 110, "wear": 100,
+      "model": [
+        { "s": "c", "d": [0.15, 0.15, 0.06, 12], "c": "#7ab0d8", "p": [0, 0.03, 0] },
+        { "s": "c", "d": [0.15, 0.15, 0.06, 12], "c": "#d8f0ff", "p": [0, 0.09, 0] },
+        { "s": "c", "d": [0.035, 0.035, 0.16, 8], "c": "#c81e1e", "p": [0, 0.2, 0] }
+      ] }
+  ],
+
+  "survivors": [
+    { "name": "Lorne \"Skip\" Bergen", "bio": "Nutana Curling Club skip. Won't leave without his broom." }
+  ],
+
+  "cases": [
+    { "id": "X-1", "name": "Clear the House", "txt": "Kill 150 zombies", "due": 8, "goal": { "type": "kills", "n": 150 } }
+  ],
+
+  "lloyd": {
+    "tips": ["Somebody's been sliding curling rocks down the concourse. Rock plus hockey stick. Think about it.",
+             "Rock plus an extinguisher? That'll put the whole house on ice."],
+    "idle": ["Curling's on channel 4. Nobody's watching."]
+  },
+  "pa": ["Attention shoppers: the bonspiel has been postponed.", "Would the skip of rink three please report to the food court."],
+
+  "radio": [
+    { "id": "cfmd", "name": "CFMD 99.9 · MOD FM", "sub": "\"the example station\"", "src": "audio/cfmd_loop.ogg" }
+  ],
+
+  "textures": {
+    "tex/tunnel_concrete.png": "textures/tunnel_concrete_blue.png"
+  },
+
+  "scripts": ["hooks.js"]
+}

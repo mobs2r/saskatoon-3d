@@ -16,6 +16,8 @@ const CASES = [
 ];
 
 export function installExtras({ P, L, MS, dr, camera: cam0 }) {
+  for (const c of window.__MODS?.cases || []) if (!CASES.some(q => q.id === c.id)) CASES.push(c);   // DR T-6: mod case files
+  CASES.sort((a, b) => a.due - b.due);
   const CAM = () => cam0 || window.__camera;
   const SV = MS.S; SV.dr ??= {}; const C = SV.dr.cases ??= { t0: null, done: [], lost: [] }; const H = () => window.__DAY?.h ?? 13;
   const st = document.createElement('style'); st.textContent = `#drphoto{position:fixed;inset:6% 9%;border:2px solid rgba(255,255,255,.85);pointer-events:none;display:none;z-index:31}
@@ -50,7 +52,7 @@ export function installExtras({ P, L, MS, dr, camera: cam0 }) {
   addEventListener('mousedown', (e) => { if (!photo || e.button !== 0) return; e.stopImmediatePropagation(); e.preventDefault(); snap(); }, true);
   // case files on the wristwatch
   const watch = document.getElementById('drwatch'); const cl = document.createElement('div'); cl.id = 'drcase'; watch?.appendChild(cl);
-  function q() { const D = dr.D || {}; return { safe: !!window.__MALLS?.safe?.some?.((s) => s.has?.(P.p.x, P.p.y)) || !!C.safe, saved: (SV.dr.esc?.saved || []).length, boss: SV.dr.boss?.kowalski === 'dead', cards: (D.cards || []).length, lvl: D.lvl || 1 }; }
+  function q() { const D = dr.D || {}; return { safe: !!window.__MALLS?.safe?.some?.((s) => s.has?.(P.p.x, P.p.y)) || !!C.safe, saved: (SV.dr.esc?.saved || []).length, boss: SV.dr.boss?.kowalski === 'dead', cards: (D.cards || []).filter(id => !window.__REG?.combos?.find(c => c.id === id)?.mod).length, lvl: D.lvl || 1, kills: dr.feel?.K?.kills || 0, pp: D.pp || 0 }; }
   let ct = 0;
   function tickCases(dt) { if (snapT > 0) snapT -= dt; if (shoveT > 0) shoveT -= dt; if (photo && (P.driving || MS.blocking)) setPhoto(false);
     if ((ct += dt) < 0.5) return; ct = 0; if (C.t0 == null) C.t0 = H(); if (!C.safe && window.__G?.LIFE && (P.p.y < -20000) && window.__DR?.benches?.some?.(b => Math.hypot(b.x - P.p.x, b.y - P.p.y) < 30)) C.safe = true;

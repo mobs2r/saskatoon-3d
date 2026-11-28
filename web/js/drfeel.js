@@ -15,6 +15,7 @@ const PA = ['Attention shoppers: the mall will remain open. Please stay calm.', 
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 
 export function installFeel({ P, L, MS, dr }) {
+  const MD = window.__MODS; if (MD) { LINES.hello.push(...MD.lloyd.hello); LINES.idle.push(...MD.lloyd.idle); PA.push(...MD.pa); }   // DR T-6: mod radio/PA lines
   const SV = MS.S; SV.dr ??= {}; const K = SV.dr.feel ??= { kills: 0, calls: 0, dropped: false };
   const st = document.createElement('style'); st.textContent = `#drcall{position:fixed;right:18px;top:150px;width:300px;z-index:22;display:none;font:600 13px Questrial,sans-serif;color:#f4ecd8;background:rgba(10,14,12,.78);border:2px solid #7aff5a;border-radius:6px;padding:8px 10px;text-shadow:0 1px 2px #000;pointer-events:none}
 #drcall b{color:#7aff5a;letter-spacing:1px;display:block;margin-bottom:3px}#drcall.drop{border-color:#ff7a5a}#drcall.drop b{color:#ff7a5a}
@@ -35,6 +36,7 @@ export function installFeel({ P, L, MS, dr }) {
     if (cur) opts.push(`Case ${cur.id}: ${cur.txt.toLowerCase()}. Clock's ticking.`);
     if (un.length) { const c = pick(un), ing = (c.ing || []).map(a => a[0]); opts.push(`Heard ${ing.join(' + ')} makes a ${c.name}. Try it at a workbench.`); }
     if ((L.hp ?? 100) < 50) opts.push(pick(LINES.food));
+    const mt = window.__MODS?.lloyd?.tips; if (mt?.length) opts.push(pick(mt));
     opts.push(pick(LINES.bench), pick(LINES.idle)); return opts[0] && Math.random() < 0.75 ? opts[0] : pick(opts); }
   function ring() { const lead = K.dropped ? pick(LINES.drop) : pick(LINES.hello); K.dropped = false; K.calls++;
     call = { t: 0, dur: 7, text: lead + ' ' + tip() }; box.className = ''; box.innerHTML = `<b>📻 LLOYD · SECURITY</b>${call.text}`; box.style.display = 'block'; tone([880, 660, 880, 660], 0.1, 0.13); }

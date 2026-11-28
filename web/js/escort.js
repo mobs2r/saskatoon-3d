@@ -39,7 +39,7 @@ export function installEscort({ scene, ground, P, L, MS, dr }) {
     const ring = new THREE.Mesh(ringGeo, ringMat); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.04; ring.userData.ol = true; g.add(ring); }
   function hpBar() { const g = new THREE.Group(); const bg = new THREE.Mesh(bx, new THREE.MeshBasicMaterial({ color: 0x000000 })); bg.scale.set(0.62, 0.08, 0.02); const fg = new THREE.Mesh(bx, new THREE.MeshBasicMaterial({ color: 0x7aff5a })); fg.scale.set(0.58, 0.05, 0.03); fg.position.z = 0.01; g.add(bg, fg); g.userData.fg = fg; return g; }
   const rnd = (s) => () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
-  function build() { const A = window.__MALLS; if (!A?.malls?.length) return false; if (E.t0 == null) E.t0 = H(); let n = 0;
+  function build() { const A = window.__MALLS; if (!A?.malls?.length) return false; if (window.__MODS?.survivors?.length && !NAMES._mod) { NAMES.unshift(...window.__MODS.survivors); NAMES._mod = true; }   /* DR T-6: mod survivors take the first slots */ if (E.t0 == null) E.t0 = H(); let n = 0;
     for (const m of A.malls) { const sp = m.spec, O = m.def.O, r = rnd((sp.seed || 7) * 31 + 5), safe = m.safe || []; if (!sp.walk?.length || !safe.length) continue;
       const sc0 = safe[0], su = (sc0[0] + sc0[2]) / 2, sv = (sc0[1] + sc0[3]) / 2; let k = 0;
       for (let tries = 0; tries < 400 && k < 3; tries++) { const w = sp.walk[Math.floor(r() * sp.walk.length)]; if ((w[5] || 0) !== 0) continue; const u = w[0] + 1 + r() * Math.max(0.1, w[2] - w[0] - 2), v = w[1] + 1 + r() * Math.max(0.1, w[3] - w[1] - 2);

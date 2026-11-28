@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { PROPS, MELEE_WEAR } from './weapons.js';
 import { ITEMS } from './items.js';
 import { psxMaterial } from './psx.js';
+import { MODS } from './modloader.js';   // DR T-6: mods/ folder + dropped mods (validated data), see mods/MODDING.md
 const get = (u) => fetch(u, { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).catch(() => null);
 const base = (await get('data/dr/registry.json')) || { items: [], combos: [], patch: {}, startCards: [] };
 const mods = (await get('data/dr/mods.json'))?.files || [];
@@ -15,6 +16,11 @@ export const REG = { items: [...base.items], combos: [...base.combos], bikes: ba
 for (const f of mods) { const m = await get('data/dr/' + f); if (!m) continue; REG.mods.push(f);
   for (const k of ['items', 'combos']) for (const it of m[k] || []) { const i = REG[k].findIndex(q => q.id === it.id); if (i >= 0) REG[k][i] = it; else REG[k].push(it); }
   Object.assign(REG.patch, m.patch || {}); }
+// DR T-6: mod-loader content (already validated + clamped in modloader.js); later mods win by id, like the legacy list above
+for (const k of ['items', 'combos']) for (const it of MODS[k]) { const i = REG[k].findIndex(q => q.id === it.id); if (i >= 0) REG[k][i] = it; else REG[k].push(it); }
+for (const [n, p] of Object.entries(MODS.patch)) REG.patch[n] = { ...(REG.patch[n] || {}), ...p };
+for (const c of MODS.combos) if (c.startCard && !REG.startCards.includes(c.id)) REG.startCards.push(c.id);
+REG.mods.push(...MODS.list.filter(m => m.enabled && !m.error).map(m => m.id));
 export const BYID = {}, BYNAME = {};
 for (const it of [...REG.items, ...REG.combos]) { BYID[it.id] = it; BYNAME[it.name] = it; }
 // recipes: unordered ingredient pair -> combo (each ingredient slot may list alternatives, e.g. any shotgun)

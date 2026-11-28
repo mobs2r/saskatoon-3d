@@ -58,6 +58,7 @@ body.titling #hud,body.titling #gta,body.titling #garea,body.titling #radar,body
       { t: 'New Game', go: () => hasSave ? show('confirm') : start() },
       { t: 'Options', go: () => show('options') },
       { t: 'Controls', go: () => show('controls') },
+      { t: 'Mods', go: () => window.__MODMGR?.open() },   // DR T-6 mod manager (also F10 in game)
       { t: 'Quit', go: () => quit() }],
     confirm: () => [{ t: 'Start a new game? Your save will be erased.', off: true }, { t: 'Yes, start over', go: () => { for (const k of Object.keys(localStorage)) if (k.startsWith('saskatoon07.')) localStorage.removeItem(k); location.reload(); } }, { t: 'No', go: () => show('main') }],
     options: () => [
