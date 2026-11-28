@@ -107,7 +107,7 @@ const lotM = () => M('lot', () => new THREE.MeshBasicMaterial({ fog: false, map:
 function dressConfedStreet(scene, ground, col, doors) {
   const K = new Kit({ col, ground, name: 'confed-ext' });
   const brick = tint(0xb8a090), steel = tint(0x3a3a3e), glass = tint(0x6a8aaa), cream = tint(0xd8d0c4), lamp = tint(0xffd890);
-  const asphalt = tint(0x35363a), lineW = tint(0xf4f0d8), concrete = tint(0xc4c0b4), hedge = tint(0x4e5e3c);
+  const asphalt = tint(0x35363a), lineW = tint(0xfff6dc), concrete = tint(0xc4c0b4), hedge = tint(0x4e5e3c);
   const gz = (x, y) => ground.at(x, y);
   // facade midpoints (on the OSM footprint) and outward normals (math yaw: 0=+X)
   const entries = [
@@ -156,21 +156,21 @@ function dressConfedStreet(scene, ground, col, doors) {
   // ---------- m40 lot: asphalt, stall paint, islands (south / west / north fields only; not in carriageways) ----------
   const pave = (x, y, lx, ly, a = 0) => { const z = gz(x, y); K.box(x, y, z - 0.04, lx, ly, 0.08, asphalt, { a }); };
   const stallRow = (x0, y0, n, alongX, ang) => {
-    // m41: 2.7 m stalls, 5.0 m deep, 0.22 m pale lines + concrete wheel stops so the lot reads at street level
-    const z = gz(x0, y0);
+    // m42: 2.7 m stalls, 5.0 m deep; 0.30 × 0.14 m white lines + 0.22 m yellow wheel stops so they silhouette at eye height
+    const z = gz(x0, y0), stop = tint(0xe0b83a);
     for (let i = 0; i <= n; i++) {
       const x = alongX ? x0 + i * 2.7 : x0, y = alongX ? y0 : y0 + i * 2.7;
-      if (alongX) K.box(x, y, z + 0.03, 0.22, 5.0, 0.05, lineW);
-      else K.box(x, y, z + 0.03, 5.0, 0.22, 0.05, lineW);
+      if (alongX) K.box(x, y, z + 0.04, 0.30, 5.0, 0.14, lineW);
+      else K.box(x, y, z + 0.04, 5.0, 0.30, 0.14, lineW);
     }
     if (alongX) {
-      K.box(x0 + n * 2.7 * 0.5, y0 + 2.5, z + 0.03, n * 2.7, 0.22, 0.05, lineW);
-      K.box(x0 + n * 2.7 * 0.5, y0 - 2.5, z + 0.03, n * 2.7, 0.22, 0.05, lineW);
-      for (let i = 0; i < n; i++) { const x = x0 + (i + 0.5) * 2.7; K.box(x, y0 + 2.15, z + 0.02, 1.7, 0.16, 0.14, concrete, { c: true }); K.box(x, y0 - 2.15, z + 0.02, 1.7, 0.16, 0.14, concrete, { c: true }); }
+      K.box(x0 + n * 2.7 * 0.5, y0 + 2.5, z + 0.04, n * 2.7, 0.30, 0.14, lineW);
+      K.box(x0 + n * 2.7 * 0.5, y0 - 2.5, z + 0.04, n * 2.7, 0.30, 0.14, lineW);
+      for (let i = 0; i < n; i++) { const x = x0 + (i + 0.5) * 2.7; K.box(x, y0 + 2.15, z + 0.03, 1.8, 0.22, 0.22, stop, { c: true }); K.box(x, y0 - 2.15, z + 0.03, 1.8, 0.22, 0.22, stop, { c: true }); }
     } else {
-      K.box(x0 + 2.5, y0 + n * 2.7 * 0.5, z + 0.03, 0.22, n * 2.7, 0.05, lineW);
-      K.box(x0 - 2.5, y0 + n * 2.7 * 0.5, z + 0.03, 0.22, n * 2.7, 0.05, lineW);
-      for (let i = 0; i < n; i++) { const y = y0 + (i + 0.5) * 2.7; K.box(x0 + 2.15, y, z + 0.02, 0.16, 1.7, 0.14, concrete, { c: true }); K.box(x0 - 2.15, y, z + 0.02, 0.16, 1.7, 0.14, concrete, { c: true }); }
+      K.box(x0 + 2.5, y0 + n * 2.7 * 0.5, z + 0.04, 0.30, n * 2.7, 0.14, lineW);
+      K.box(x0 - 2.5, y0 + n * 2.7 * 0.5, z + 0.04, 0.30, n * 2.7, 0.14, lineW);
+      for (let i = 0; i < n; i++) { const y = y0 + (i + 0.5) * 2.7; K.box(x0 + 2.15, y, z + 0.03, 0.22, 1.8, 0.22, stop, { c: true }); K.box(x0 - 2.15, y, z + 0.03, 0.22, 1.8, 0.22, stop, { c: true }); }
     }
   };
   const island = (x, y, lx, ly) => {

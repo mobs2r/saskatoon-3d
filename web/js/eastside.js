@@ -92,8 +92,15 @@ function profile(d, s, x, y) {
   if (d > reach) return Infinity;
   for (const k in w) { let p;
     if (k === 'cliff') { const dd = d + wig(s) * 0.7; p = dd >= 0 ? -4 + dd * 3.2 + nz(x, y) * 1.5 : Math.max(-10, -4 + dd * 0.3); }
-    else if (k === 'beach') p = d >= 40 ? 3 + (d - 40) * 0.42 : d >= -30 ? -2.4 + 5.4 * sstep(-30, 40, d) : Math.max(-8, -2.4 + (d + 30) * 0.12);
-    else if (k === 'bank') p = d >= 24 ? 2.2 + (d - 24) * 0.18 + nz(x, y) * 0.4 : d >= -12 ? -1.6 + 3.8 * sstep(-12, 24, d) : Math.max(-8, -1.6 + (d + 12) * 0.15);
+    else if (k === 'beach') {
+      if (s >= 16680) {
+        // m42: a sandy shelf above the ice line (leadMask treats h < 0.8 as water, so the old 0.6 m shelf read as shore ice)
+        p = d >= 28 ? 2.2 + (d - 28) * 0.22 + nz(x, y) * 0.3 : d >= 4 ? 1.15 + (d - 4) / 24 * 1.05 : d >= -6 ? -1.0 + (d + 6) / 10 * 2.15 : Math.max(-8, -1.0 + (d + 6) * 0.15);
+      } else p = d >= 40 ? 3 + (d - 40) * 0.42 : d >= -30 ? -2.4 + 5.4 * sstep(-30, 40, d) : Math.max(-8, -2.4 + (d + 30) * 0.12);
+    } else if (k === 'bank') {
+      if (s >= 16680) p = d >= 16 ? 1.8 + (d - 16) * 0.18 + nz(x, y) * 0.4 : d >= -6 ? -0.8 + 2.6 * sstep(-6, 16, d) : Math.max(-8, -0.8 + (d + 6) * 0.15);
+      else p = d >= 24 ? 2.2 + (d - 24) * 0.18 + nz(x, y) * 0.4 : d >= -12 ? -1.6 + 3.8 * sstep(-12, 24, d) : Math.max(-8, -1.6 + (d + 12) * 0.15);
+    }
     else { const [Q, g] = QP[k]; p = d >= 0 ? (d < Q ? 3.0 : 3.0 + (d - Q) * g) : -6.5; }
     P += p * w[k]; ws += w[k]; }
   return P / ws;
@@ -119,7 +126,10 @@ export function installEastGround(E, ground) {
 export function prepEastCoast(S, ground, E) {
   const CO = makeCoast(E.coast, E.west_coast); E.CO = CO;
   const pre = ground.at.bind(ground); E.pre = pre;
-  const cut = (x, y, h) => { const r = CO.q(x, y); if (!r) return CO.landFar(x, y) ? h : Math.min(h, -10); const p = profile(r.d, r.s, x, y); return p < h ? p : h; };
+  const cut = (x, y, h) => { const r = CO.q(x, y); if (!r) return CO.landFar(x, y) ? h : Math.min(h, -10); const p = profile(r.d, r.s, x, y);
+    // m42: the coast cut is a min, so a higher west-beach profile alone would leave the old ice-level shelf. Force the shelf.
+    const ty = typeAt(r.s); if (r.s >= 16680 && r.d >= -8 && r.d < 36 && (ty === 'beach' || ty === 'bank')) return p;
+    return p < h ? p : h; };
   ground.at = (x, y) => cut(x, y, pre(x, y));
   E.lowered = (x, y) => { const r = CO.q(x, y); if (!r) return CO.landFar(x, y) ? 0 : 99; const p = profile(r.d, r.s, x, y); return p === Infinity ? 0 : Math.max(0, pre(x, y) - p); };
   const seaPrev = S.seaAt; S.seaAt = (x, y) => (seaPrev?.(x, y)) || ((() => { const r = CO.q(x, y); return r ? r.d < 3 : !CO.landFar(x, y); })() && ground.at(x, y) < 0.05);
@@ -289,7 +299,7 @@ export function buildEastSide({ scene, S, ground, T, col, DAY, treeCards, camera
     for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) { const x = x0 + i * s, y = y0 + j * s, k = j * W + i, h = ground.at(x, y); P.push(x, y, h); const r = CO.q(x, y); if (!r) continue; D[k] = r.d; SS[k] = r.s;
       if (r.d < -80 || r.d > 175) continue; keep[k] = 1; const ty = typeAt(r.s);
       const sl = Math.abs(ground.at(x + 1.5, y) - ground.at(x - 1.5, y)) + Math.abs(ground.at(x, y + 1.5) - ground.at(x, y - 1.5));
-      let c = 0; if (h < 0.5) c = 3; else if (sl > 2.4) c = 1; else if (ty === 'beach' && r.d < 44) c = 2; else if (ty === 'bank' && r.d < 8) c = 2; else if (QP[ty] && r.d >= 0 && r.d < QP[ty][0] + 1) c = 4; else if (ty === 'cliff' && r.d < 30 && vn(x * 0.2, y * 0.2) > 0.62) c = 1;
+      let c = 0; if (h < 0.35 && r.d < 0) c = 3; else if (sl > 2.4) c = 1; else if (ty === 'beach' && r.d < (r.s >= 16680 ? 32 : 44) && r.d > -2) c = 2; else if (ty === 'bank' && r.d < (r.s >= 16680 ? 14 : 8) && r.d > -2) c = 2; else if (QP[ty] && r.d >= 0 && r.d < QP[ty][0] + 1) c = 4; else if (ty === 'cliff' && r.d < 30 && vn(x * 0.2, y * 0.2) > 0.62) c = 1;
       cls[k] = c; }
     const PRI = [0, 4, 2, 3, 1], buf = [[], [], [], [], []];
     const push = (m, k) => buf[m].push(k);
@@ -331,10 +341,11 @@ export function buildEastSide({ scene, S, ground, T, col, DAY, treeCards, camera
         if (t.lod0 && d > 1500) { root.remove(t.lod0); t.lod0.traverse(o => { if (o.geometry) o.geometry.dispose(); }); t.lod0 = null; }
         const near = !!t.lod0 && d < 1000; if (t.lod0) t.lod0.visible = near; if (t.lod1) t.lod1.visible = !near && d < 3000; if (t.roads) t.roads.visible = d < 1300;
       } }
-    // coast skin
+    // coast skin (own budget — far-west tile streaming used to starve the beach dress)
+    let skinBudget = 4;
     for (const sk of skins.values()) { const d = Math.hypot(sk.cx - cx, sk.cy - cy);
-      if (!sk.mesh && d < 520 && budget > 0) { sk.mesh = skinMesh(sk) || 0; if (sk.mesh) root.add(sk.mesh); budget--; }
-      else if (sk.mesh && d > 800) { root.remove(sk.mesh); sk.mesh.geometry.dispose(); sk.mesh = null; } else if (sk.mesh === 0 && d > 800) sk.mesh = null; }
+      if (!sk.mesh && d < 640 && skinBudget > 0) { sk.mesh = skinMesh(sk) || 0; if (sk.mesh) root.add(sk.mesh); skinBudget--; }
+      else if (sk.mesh && d > 900) { root.remove(sk.mesh); sk.mesh.geometry.dispose(); sk.mesh = null; } else if (sk.mesh === 0 && d > 900) sk.mesh = null; }
   }
   const ready = () => tiles.filter(t => t.st >= 2).length;
   // pre-warm around the player's start
@@ -402,16 +413,20 @@ function buildCoastProps({ root, S, ground, T, col, DAY, CO, E }) {
   const beaches = []; { let st = null; for (let s = 0; s < L; s += 10) { const b = ok(s, 'beach', 0.95); if (b && st === null) st = s; if (!b && st !== null) { beaches.push([st, s]); st = null; } } }
   const boul = [];
   for (const [sa, sb] of beaches) {
-    for (let i = 0; i < (sb - sa) / 16; i++) { const s = sa + r() * (sb - sa), d = 2 + r() * 34, [x, y] = at(s, d), z = ground.at(x, y); if (z < 0.2) continue; K.cyl(x, y, z + 0.15, 0.16 + r() * 0.12, 3 + r() * 4, bark, { rz: Math.PI / 2, a: r() * 6 }); }
-    for (let i = 0; i < (sb - sa) / 9; i++) { const s = sa + r() * (sb - sa), d = -6 + r() * 50, [x, y] = at(s, d); boul.push([x, y, ground.at(x, y) - 0.3, 0.4 + r() * 1.2, r() * 6]); }
+    for (let i = 0; i < (sb - sa) / 16; i++) { const s = sa + r() * (sb - sa), d = 5 + r() * 28, [x, y] = at(s, d), z = ground.at(x, y); if (z < 0.7) continue;
+      const len = 3 + r() * 4, rad = 0.16 + r() * 0.12; K.cyl(x, y, z - len / 2 + rad, rad, len, bark, { rz: Math.PI / 2, a: r() * 6 }); }   // m42: z0+h/2 after rz was floating the log by half its length
+    for (let i = 0; i < (sb - sa) / 9; i++) { const s = sa + r() * (sb - sa), westB = sa >= 16680, d = westB ? 4 + r() * 26 : -6 + r() * 50, [x, y] = at(s, d), z = ground.at(x, y); if (z < (westB ? 0.7 : 0.15)) continue;
+      if (westB) { const pd = typeAt(s) === 'beach' ? 10 : 13; if (Math.abs(d - pd) < 3.2) continue; }
+      boul.push([x, y, z - 0.15, 0.4 + r() * 1.2, r() * 6]); }
     const sm = (sa + sb) / 2, [lx, ly] = at(sm, 26), lz = ground.at(lx, ly);
     for (const [dx, dy] of [[-0.7, -0.7], [0.7, -0.7], [-0.7, 0.7], [0.7, 0.7]]) K.box(lx + dx, ly + dy, lz, 0.12, 0.12, 2.6, white); K.box(lx, ly, lz + 2.6, 1.8, 1.8, 0.12, white, { top: true }); K.box(lx, ly, lz + 2.72, 1.2, 0.5, 0.6, red);
     { const stx = signTex(512, 256, '#f2f0e8', [{ t: 'NO LIFEGUARD ON DUTY', size: 40, color: '#c81e14', y: 80 }, { t: 'SWIM AT YOUR OWN RISK', size: 32, color: '#1a1a1a', y: 150 }, { t: 'WATER TEMP 2°C', size: 28, color: '#1a1a1a', y: 205 }]);
       const [sx, sy] = at(sm + 12, 46), sz = ground.at(sx, sy); K.box(sx, sy, sz, 0.12, 0.12, 2.2, steel); K.plane(sx, sy, sz + 2.1, 1.6, 0.8, mat({ map: stx, side: THREE.DoubleSide }), fr(sm).a); }
     { const [fx, fy] = at(sm - 40, 20), fz = ground.at(fx, fy); for (let k = 0; k < 9; k++) { const a = k / 9 * Math.PI * 2; boul.push([fx + Math.cos(a) * 1.1, fy + Math.sin(a) * 1.1, fz - 0.1, 0.28, k]); } K.cyl(fx, fy, fz, 0.6, 0.05, mat(0x1a1612)); }
     { const [cx, cy] = at(sm + 60, 14), cz = ground.at(cx, cy); K.box(cx, cy, cz, 5.2, 0.9, 0.45, red, { a: fr(sm).a + 0.4, c: true, top: true }); }
-    // timber stair down the bluff (d 40 → 110)
-    { const s = sa + (sb - sa) * 0.3, f = fr(s); for (let d = 110; d >= 38; d -= 1.2) { const [x, y] = at(s, d), z = ground.at(x, y); K.box(x, y, z - 0.05, 2.2, 1.2, 0.22, plankW, { a: f.a, top: true }); if (Math.round(d * 10) % 6 === 0) { const [hx, hy] = at(s + 1.2, d); K.cyl(hx, hy, z, 0.05, 1.0, wood); } } }
+    // timber stair down the bluff (d 40 → 110) — skip flat west shelves (no bluff = floating stair treads)
+    { const s = sa + (sb - sa) * 0.3, f = fr(s), zLo = ground.at(...at(s, 38)), zHi = ground.at(...at(s, 110)); if (zHi - zLo >= 2.5) {
+      for (let d = 110; d >= 38; d -= 1.2) { const [x, y] = at(s, d), z = ground.at(x, y); K.box(x, y, z - 0.05, 2.2, 1.2, 0.22, plankW, { a: f.a, top: true }); if (Math.round(d * 10) % 6 === 0) { const [hx, hy] = at(s + 1.2, d); K.cyl(hx, hy, z, 0.05, 1.0, wood); } } } }
   }
   // ---------- cliffs: talus at the foot, outcrops on the face, sea stacks off the headlands, guard rail where streets end ----------
   const talus = [], outc = [];
@@ -552,18 +567,39 @@ K.box(x, y, z, lx, ly, h, wm, { a, c: true, rep: 3 }); K.box(x, y, z + h, lx + 0
           float a = clamp(edge * 1.2 + line * lace * (1.0 - v * 0.7), 0.0, 1.0) * vF.z * smoothstep(0.25, 0.6, br + 0.35) * 0.95;
           float f = smoothstep(uFog.x, uFog.y, vD); gl_FragColor = vec4(mix(vec3(0.88, 0.9, 0.9), uFogCol, f), a * (1.0 - f)); }` });
     const fo = new THREE.Mesh(g, fm); fo.name = 'east-foam'; fo.renderOrder = 2; root.add(fo); }
+  // m42: a sand dress on the west shelf. Far-west 8 m land-cover is ice-pale, and streamed coast skins often miss the first look.
+  { const sand = mat({ map: T.dirt, tint: 0xc4a074 }); sand.polygonOffset = true; sand.polygonOffsetFactor = -2; sand.polygonOffsetUnits = -4;
+    const pos = [], uv = [], idx = []; let prevN = 0;
+    for (let s = 16680; s <= L + 0.1; s += 4) {
+      const t = typeAt(Math.min(s, L - 0.01)), dMax = t === 'beach' ? 28 : t === 'bank' ? 16 : 0;
+      if (dMax <= 0) { prevN = 0; continue; }
+      const nD = dMax / 4, n = nD + 1;
+      for (let j = 0; j <= nD; j++) { const d = j * 4, [x, y] = at(s, d), z = Math.max(0.25, ground.at(x, y) + 0.04); pos.push(x, z, -y); uv.push(s / 7, d / 7); }
+      if (prevN === n) { const b0 = pos.length / 3 - n, a0 = b0 - n; for (let j = 0; j < nD; j++) idx.push(a0 + j, b0 + j, a0 + j + 1, a0 + j + 1, b0 + j, b0 + j + 1); }
+      prevN = n;
+    }
+    if (idx.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+      const me = new THREE.Mesh(g, sand); me.name = 'west-sand-dress'; me.frustumCulled = false; root.add(me); }
+  }
   // m41: packed-dirt shore path along west beaches and grass banks (land side). Not a grind rail.
-  { const dirt = mat({ map: T.dirt, tint: 0xb8ab96 });
-    for (let s = 16680; s < L; s += 3) { const t = typeAt(s); if (t !== 'beach' && t !== 'bank') continue; const d = t === 'beach' ? 10 : 13; const [x, y] = at(s, d), z = ground.at(x, y); if (z < 0.15) continue; const f = fr(s); K.box(x, y, z - 0.02, 3.2, 2.2, 0.08, dirt, { a: f.a, top: true });
+  // m41b: instanced slabs — the original 3 m K.box+top loop (~5k geos + platforms, merged at K.build)
+  //       blew the play-page 300 s load budget on live 0a107221e8 (heap 511 MB). Visual path only; terrain is the walk surface.
+  { const dirt = mat({ map: T.dirt, tint: 0x5a4536 });   // m42: dark packed earth, distinct from the tan sand
+    const ays = []; const xyz = [];
+    for (let s = 16680; s < L; s += 3) { const t = typeAt(s); if (t !== 'beach' && t !== 'bank') continue; const d = t === 'beach' ? 10 : 13; const [x, y] = at(s, d), z = ground.at(x, y); if (z < 0.6) continue; const f = fr(s);
+      xyz.push(x, z + 0.07, -y); ays.push(f.a);
       if (Math.round(s) % 48 === 0) { const [bx, by] = at(s, d + 3.2), bz = ground.at(bx, by); if (bz > 0.2) K.box(bx, by, bz, 1.8, 0.5, 0.45, wood, { c: true, top: true, kind: 'bench', a: f.a }); }
       if (Math.round(s) % 96 === 0) { const [lx, ly] = at(s, d + 2.0), lz = ground.at(lx, ly); if (lz > 0.2) { K.cyl(lx, ly, lz, 0.07, 3.6, steel); K.box(lx, ly, lz + 3.6, 0.35, 0.35, 0.15, mat(0xffd890)); } } }
+    if (ays.length) { const im = new THREE.InstancedMesh(new THREE.BoxGeometry(3.2, 0.12, 2.0), dirt, ays.length), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), ax = new THREE.Vector3(0, 1, 0);
+      for (let i = 0; i < ays.length; i++) { q.setFromAxisAngle(ax, ays[i]); m4.compose(new THREE.Vector3(xyz[i * 3], xyz[i * 3 + 1], xyz[i * 3 + 2]), q, new THREE.Vector3(1, 1, 1)); im.setMatrixAt(i, m4); }
+      im.frustumCulled = false; im.name = 'west-shore-path'; root.add(im); }
   }
   // m41: a few short fishing docks on the west beaches (Hampton, Parkridge, Montgomery). Planks are skateable.
   { const spots = [23690, 30940, 34360];
     for (const s0 of spots) { if (s0 >= L - 40) continue; const f = fr(s0);
-      for (let d = 2; d > -30; d -= 2.4) { const [x, y] = at(s0, d); K.box(x, y, 0.35, 2.3, 2.5, 0.28, plankW, { a: f.a, top: true }); }
+      for (let d = 2; d > -30; d -= 2.4) { const [x, y] = at(s0, d), g = ground.at(x, y), zDeck = g > 0.45 ? g - 0.02 : 0.32; K.box(x, y, zDeck, 2.3, 2.5, 0.28, plankW, { a: f.a, top: true }); }
       for (const d of [-8, -18, -28]) { const [x, y] = at(s0, d); for (const o of [-1.05, 1.05]) { const px = x + f.ux * o, py = y + f.uy * o; K.cyl(px, py, -4, 0.22, 5.0, wood); } }
-      const [ex, ey] = at(s0, -30); K.box(ex, ey, 0.35, 8, 2.4, 0.28, plankW, { a: f.a + Math.PI / 2, top: true });
+      const [ex, ey] = at(s0, -30); K.box(ex, ey, 0.32, 8, 2.4, 0.28, plankW, { a: f.a + Math.PI / 2, top: true });
       const [bx, by] = at(s0 + 6, 4), bz = Math.max(0.1, ground.at(bx, by)); K.box(bx, by, bz, 4.6, 1.6, 0.7, [white, navy, green][Math.floor(r() * 3)], { a: f.a + Math.PI / 2, c: true, top: true }); }
   }
   // ---------- shore ice pans ----------
