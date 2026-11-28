@@ -23,6 +23,7 @@ import { installFood } from './foodheal.js';
 import { installBikes } from './bikes.js';
 import { installHordes } from './hordes.js';
 import { installExtras } from './drextras.js';
+import { installFeel } from './drfeel.js';
 
 const LV_PP = (l) => Math.round(2500 * Math.pow(Math.max(0, l - 1), 1.55));   // total PP needed to reach level l
 const MAXLV = 50;
@@ -333,5 +334,6 @@ export function installDR({ scene, ground, col, player: P, life: L, MS, props })
   try { api.bikesApi = installBikes({ scene, ground, col, P, L, MS, dr: api }); } catch (e) { console.warn('dr bikes', e); }
   try { api.hordes = installHordes({ L, P, col, ground }); } catch (e) { console.warn('dr hordes', e); }
   try { api.extras = installExtras({ P, L, MS, dr: api, camera: window.__camera }); } catch (e) { console.warn('dr extras', e); }
+  try { api.feel = installFeel({ P, L, MS, dr: api }); } catch (e) { console.warn('dr feel', e); }
   return api;
 }

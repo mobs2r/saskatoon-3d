@@ -128,7 +128,7 @@ export class Player {
   }
   spawn(x, y, yaw = 0) { this.p.x = x; this.p.y = y; this.z = this.W.surface(x, y, 1e9); this.yaw = yaw; this.v = 0; this.vz = 0; this.hv = { x: 0, y: 0 }; this.sub = 'ground'; this.pk = null; this.hang = null; }
   say(t, d = 1.6) { this.msg = t; this.msgT = d; }
-  pop(t, d = 1.6) { this.pops.push({ t, life: d, max: d }); if (this.pops.length > 4) this.pops.shift(); }
+  pop(t, d = 1.6) { const q = this.pops.find(q => q.t === t); if (q) { q.life = q.max = Math.max(q.life, d); return; } this.pops.push({ t, life: d, max: d }); if (this.pops.length > 4) this.pops.shift(); }   // DR: same text refreshes instead of stacking
   onFoot() { return this.mode === 'walk'; }
   hasBoard() { return /skateboard/i.test(this.loadout.primary || '') || /skateboard/i.test(this.loadout.secondary || ''); }
   // the weapon you shoot with: the active slot if it's a gun/melee, otherwise the other slot
