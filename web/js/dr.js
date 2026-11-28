@@ -22,6 +22,7 @@ import { installBoss } from './boss.js';
 import { installFood } from './foodheal.js';
 import { installBikes } from './bikes.js';
 import { installHordes } from './hordes.js';
+import { installExtras } from './drextras.js';
 
 const LV_PP = (l) => Math.round(2500 * Math.pow(Math.max(0, l - 1), 1.55));   // total PP needed to reach level l
 const MAXLV = 50;
@@ -163,14 +164,16 @@ export function installDR({ scene, ground, col, player: P, life: L, MS, props })
       const m = projMesh(pr); fxg.add(m); PROJ.push({ it, A, pr, m, x: P.p.x + Math.cos(a) * 0.6, y: P.p.y + Math.sin(a) * 0.6, z: P.z + 1.35, vx: Math.cos(a) * v, vy: Math.sin(a) * v, vz: up * v + (pr.grav ? 1.5 : 0), t: 0, pierce: pr.pierce || 0, bounce: pr.bounce || 0, hit: new Set(), back: false }); }
     wearHeld(P, (A.wear || 4) / Math.max(0.01, it.wear), pop); sfx('thud', 0.4); L.noise?.(P.p.x, P.p.y, 18);
   }
+  // swept test: a fast round moves ~1 m per frame and would skip a body between frames
+  const segD = (x, y, ax, ay, bx, by) => { const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy, t = l2 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2)) : 0; return Math.hypot(x - ax - dx * t, y - ay - dy * t); };
   function stepProj(dt) {
     for (let i = PROJ.length - 1; i >= 0; i--) { const s = PROJ[i], pr = s.pr; s.t += dt;
       if (pr.ret && !s.back && s.t > (pr.life || 2) * 0.45) { s.back = true; s.hit.clear(); }
       if (s.back) { const dx = P.p.x - s.x, dy = P.p.y - s.y, d = Math.hypot(dx, dy) || 1, v = pr.spd || 18; s.vx = dx / d * v; s.vy = dy / d * v; s.vz = (P.z + 1.3 - s.z) * 3; if (d < 1.0) { fxg.remove(s.m); PROJ.splice(i, 1); continue; } }
       else s.vz -= (pr.grav || 0) * dt;
-      s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt; s.m.position.copy(V(s.x, s.y, s.z)); s.m.rotation.set(0, Math.atan2(s.vx, -s.vy) + Math.PI, 0); s.m.lookAt(V(s.x + s.vx, s.y + s.vy, s.z + s.vz)); if (s.m.userData.spin) s.m.rotateX(Math.PI / 2), s.m.rotateZ(s.t * 25);
+      const px0 = s.x, py0 = s.y; s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt; s.m.position.copy(V(s.x, s.y, s.z)); s.m.rotation.set(0, Math.atan2(s.vx, -s.vy) + Math.PI, 0); s.m.lookAt(V(s.x + s.vx, s.y + s.vy, s.z + s.vz)); if (s.m.userData.spin) s.m.rotateX(Math.PI / 2), s.m.rotateZ(s.t * 25);
       let end = false; const boom = s.A.fx.find(f => f.t === 'explode');
-      for (const z of alive()) { if (s.hit.has(z)) continue; const p = zpos(z); if (Math.hypot(p.x - s.x, p.y - s.y) < 0.55 + (pr.sz || 0.1) && s.z > p.z + 0.1 && s.z < p.z + 2.0) { s.hit.add(z);
+      for (const z of alive()) { if (s.hit.has(z)) continue; const p = zpos(z); if (segD(p.x, p.y, px0, py0, s.x, s.y) < 0.55 + (pr.sz || 0.1) && s.z > p.z + 0.1 && s.z < p.z + 2.0) { s.hit.add(z);
           if (boom) { explode(s.x, s.y, p.z, boom.r, { x: s.x, y: s.y }); end = true; break; } hit(z, s.it, s.A.fx, { x: s.x - s.vx * 0.05, y: s.y - s.vy * 0.05 }, 1); if (s.pierce-- <= 0 && !pr.ret) { end = true; break; } } }
       const g = ground.at(s.x, s.y);
       if (!end && s.z <= g + 0.05) { if (boom) { explode(s.x, s.y, g, boom.r); end = true; } else if (s.bounce-- > 0) { s.z = g + 0.06; s.vz = Math.abs(s.vz) * 0.5; s.vx *= 0.7; s.vy *= 0.7; } else { const fire = s.A.fx.find(f => f.t === 'fire' && f.r); if (fire) area(s.x, s.y, fire.r, [fire]); end = true; } }
@@ -329,5 +332,6 @@ export function installDR({ scene, ground, col, player: P, life: L, MS, props })
   try { api.food = installFood({ ground, P, L, MS }); } catch (e) { console.warn('dr food', e); }
   try { api.bikesApi = installBikes({ scene, ground, col, P, L, MS, dr: api }); } catch (e) { console.warn('dr bikes', e); }
   try { api.hordes = installHordes({ L, P, col, ground }); } catch (e) { console.warn('dr hordes', e); }
+  try { api.extras = installExtras({ P, L, MS, dr: api, camera: window.__camera }); } catch (e) { console.warn('dr extras', e); }
   return api;
 }

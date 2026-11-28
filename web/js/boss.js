@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { V } from './world.js';
 import { makePerson } from './life.js';
+import { forgetRig, rotModel } from './npc.js';
 import { reactHit } from './npc.js';
 import { sfx } from './dialogue.js';
 
@@ -37,7 +38,8 @@ export function installBoss({ scene, ground, P, L, MS, dr }) {
     state = 'cine'; cineT = 3.2; cine.style.display = 'block'; dr.cine = true; dr.hideBanner?.(); for (const k of [...(P.keys || [])]) P.keyUp?.(k); MS.pop(`KOWALSKI: ${BOSS.lines[0]}`, '#ff7a5a'); sfx?.('thud', 0.9);
     const prev = window.__POST; api.prevPost = prev; window.__POST = (cam) => { if (!z) return; const k = 1 - cineT / 3.2, a = -0.9 + k * 1.3, u = z.userData, zz = z.position.y; cam.position.set(u.x + Math.cos(a) * 3.4, zz + 1.7 - k * 0.3, -(u.y + Math.sin(a) * 3.4)); cam.lookAt(u.x, zz + 1.45, -u.y); }; }
   function endIntro() { cine.style.display = 'none'; dr.cine = false; window.__POST = api.prevPost || null; state = 'fight'; hud.style.display = 'block'; }
-  function tick(dt) { t += dt; if (state === 'dead') return; if (!z) { if (!spawn()) return; }
+  function tick(dt) { tick0(dt); if (z) anim(dt); }
+  function tick0(dt) { t += dt; if (state === 'dead') return; if (!z) { if (!spawn()) return; }
     const u = z.userData; if (!L.zombies.includes(z) && !u.dead && Math.hypot(P.p.x - u.x, P.p.y - u.y) < 90) { scene.add(z); L.zombies.push(z); }   // life drops zombies > 110 m away; re-enlist when you come back
     if (u.dead) { if (state !== 'dead') { state = 'dead'; B[BOSS.id] = 'dead'; hud.style.display = 'none'; dr.addPP?.(10000, 'PSYCHOPATH DOWN'); const c = dr.learnRandom?.(); dr.banner?.('PSYCHOPATH DEFEATED', `Officer Randy Kowalski${c ? ' · COMBO CARD: ' + c.name : ''}`); SV.inv ||= {}; SV.inv['Cattle Prod'] = (SV.inv['Cattle Prod'] || 0) + 1; MS.save?.(); } return; }
     u.biteT = 99; const dx = P.p.x - u.x, dy = P.p.y - u.y, d = Math.hypot(dx, dy), same = Math.abs(P.z - z.position.y) < 2.2;
@@ -49,11 +51,30 @@ export function installBoss({ scene, ground, P, L, MS, dr }) {
     if (u.kdT > 0 || u.hitT > 0 || u.frozenT > 0 || u.stopT > 0) return;   // flinching / frozen / hit-stop
     const a = Math.atan2(dy, dx); z.rotation.y = a; let sp = d > 2 ? 3.1 : 0;
     if (chargeT > 0) { chargeT -= dt; sp = 8.5; if (d < 1.3) { chargeT = 0; hurt(22, 'Shoulder-checked!'); P.hv && (P.hv.x += Math.cos(a) * 6, P.hv.y += Math.sin(a) * 6); } }
-    else if ((tazT -= dt) <= 0 && d > 3 && d < 9) { tazT = 7 + Math.random() * 3; hurt(10, 'TASED!'); MS.pop('KOWALSKI: Don\'t make me use this! (TASER)', '#9ad8ff'); }
+    else if ((tazT -= dt) <= 0 && d > 3 && d < 9) { tazT = 7 + Math.random() * 3; tazeT = 0.8; hurt(10, 'TASED!'); MS.pop('KOWALSKI: Don\'t make me use this! (TASER)', '#9ad8ff'); }
     else if (d > 6 && d < 16 && Math.random() < dt * 0.25) { chargeT = 1.1; MS.pop('KOWALSKI: CODE REEEED!', '#ff7a5a'); }
-    if ((atkT -= dt) <= 0 && d < 1.6) { atkT = 1.1; hurt(14, 'Baton!'); sfx?.('thud', 0.7); }
+    if ((atkT -= dt) <= 0 && d < 1.6) { atkT = 1.1; hurt(14, 'Baton!'); sfx?.('thud', 0.7); swingT = 0.45; }
     if (sp) { const q = { x: u.x + Math.cos(a) * sp * dt, y: u.y + Math.sin(a) * sp * dt }; window.__G?.col?.resolve?.(q, 0.35, z.position.y, 0.3); u.x = q.x; u.y = q.y; }
     z.position.copy(V(u.x, u.y, ground.at(u.x, u.y))); }
+
+  // DR: his own animation (life drops far zombies from the scene, which also unregisters the shared rig ticker, so he'd freeze in the
+  // bind T-pose): idle (arms folded on watch), walk / jog from real speed, baton swing + taser jab as bone overlays on the right arm
+  let swingT = 0, tazeT = 0, lastX = null, lastY = null, spd = 0, owned = false;
+  function play(r, name, fade = 0.2) { const a = r.actions[name] || r.actions.Idle_Loop; if (!a || r.cur === a) return; a.reset(); a.play(); if (r.cur && fade) { a.fadeIn(fade); r.cur.fadeOut(fade); } else if (r.cur) r.cur.stop(); r.cur = a; }
+  function anim(dt) { const u = z.userData, r = u.rig; if (!r) return; if (!owned) { forgetRig(z); owned = true; } if (!z.parent) return;
+    if (lastX != null) spd = spd * 0.8 + (Math.hypot(u.x - lastX, u.y - lastY) / Math.max(dt, 1e-3)) * 0.2; lastX = u.x; lastY = u.y;
+    if (u.dead) { if (r.actions.Death01 && r.cur !== r.actions.Death01) { play(r, 'Death01', 0.12); r.cur.clampWhenFinished = true; r.cur.setLoop(THREE.LoopOnce, 1); } }
+    else if (u.kdT > 0 && r.actions.Hit_Knockback) play(r, u.kdT > 1.45 ? 'Hit_Knockback' : 'LayToIdle', 0.08);
+    else if (u.hitT > 0 && r.actions[u.hitClip]) play(r, u.hitClip, 0.05);
+    else if (spd > 4) { play(r, 'Jog_Fwd_Loop'); if (r.cur) r.cur.timeScale = Math.min(1.8, 0.6 + spd * 0.12); }
+    else if (spd > 0.3) { play(r, 'Walk_Loop'); if (r.cur) r.cur.timeScale = Math.min(1.5, 0.5 + spd * 0.4); }
+    else play(r, state === 'wait' ? 'Idle_FoldArms_Loop' : 'Idle_Loop');
+    const hold = u.frozenT > 0 || u.stopT > 0; if (u.frozenT > 0) u.frozenT -= dt; if (u.stopT > 0) u.stopT -= dt; if (u.kdT > 0) u.kdT -= dt; if (u.hitT > 0) u.hitT -= dt;
+    r.mixer.update(hold ? 0 : dt); const B = r.bones;
+    if (swingT > 0 && !u.dead) { swingT -= dt; const k = 1 - swingT / 0.45, w = k < 0.35 ? k / 0.35 : 1 - (k - 0.35) / 0.65;   // wind up high, chop down across
+      rotModel(r, B.upperarm_r, [1, 0, 0], -2.4 * w + 0.9 * (1 - w) * (k > 0.35 ? 1 : 0)); rotModel(r, B.lowerarm_r, [1, 0, 0], -0.8 * w); rotModel(r, B.spine_02 || B.spine_03, [0, 1, 0], 0.35 * (k - 0.5)); }
+    else if (tazeT > 0 && !u.dead) { tazeT -= dt; rotModel(r, B.upperarm_r, [1, 0, 0], -1.45); rotModel(r, B.lowerarm_r, [1, 0, 0], -0.15); }   // arm out, taser levelled at you
+  }
   (window.__TICKS ||= []).push(tick);
   const api = { BOSS, get state() { return state; }, intro, z: null };
   return api;
