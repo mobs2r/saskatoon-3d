@@ -22,8 +22,17 @@ export async function loadEast(vurl) {
   meta.H = new Int16Array(buf); meta.roads = roads; meta.vurl = vurl;
   // m28: the south coast moved ~900 m south; the 8 m height grid gains 125 rows below its old south edge (y -2720 -> -3720). Heights south of
   // Ruth St come from south.js's synthetic plateau anyway, so the pad just repeats the edge row. meta.grid stays as-is (tile keys use it).
-  { const G = meta.hgrid || meta.grid, PAD = 125, H2 = new Int16Array((G.h + PAD) * G.w); for (let j = 0; j < PAD; j++) H2.set(meta.H.subarray(0, G.w), j * G.w); H2.set(meta.H, PAD * G.w);
-    meta.H = H2; meta.hgrid = { ...G, y0: G.y0 - PAD * G.step, h: G.h + PAD }; }   // m38: meta.hgrid is the west-extended raster; meta.grid stays at x0=-1680 so tile keys do not shift
+  // m28: 125 rows south (y -2720 -> -3720). m43: 110 columns west (x -7480 -> -8360) so the terrain mesh
+  // reaches the west_coast (min x ≈ -8126). Without this pad the far-west shore sat over a void: ground.at
+  // was profile-cut, but chunks only covered the raster. New cells copy the old west/south edge (the coast
+  // cut then carves the beach). meta.grid stays put so tile keys do not shift.
+  { const G = meta.hgrid || meta.grid, PADY = 125, PADX = 110, W0 = G.w, H0 = G.h, W2 = W0 + PADX, H2h = H0 + PADY, src = meta.H;
+    const H2 = new Int16Array(H2h * W2);
+    for (let j = 0; j < H2h; j++) {
+      const srow = Math.max(0, Math.min(H0 - 1, j - PADY)), base = srow * W0, edge = src[base];
+      const dest = j * W2; for (let i = 0; i < PADX; i++) H2[dest + i] = edge; H2.set(src.subarray(base, base + W0), dest + PADX);
+    }
+    meta.H = H2; meta.hgrid = { ...G, x0: G.x0 - PADX * G.step, w: W2, y0: G.y0 - PADY * G.step, h: H2h }; }
   try { meta.farms = await fetch(vurl('data/east/farms.json')).then(r => r.json()); for (const r of meta.farms.roads) roads.push({ n: r.n, k: 'gravel', w: 8, pts: r.pts, e: 1, oneway: 0, gravel: 1 }); } catch (e) { console.warn('farms', e); }   // M8b
   return meta;
 }
@@ -45,7 +54,8 @@ function closeAlongSouth(from, P0) {
 }
 function makeCoast(east, west) {
   const P0 = east[0], Pn = east[east.length - 1];
-  const P = (west && west.length) ? east.concat(west) : east;
+  // m43: close the 62 m north join between east-coast end and west-coast start with a midpoint so the skin doesn't stretch
+  const P = (west && west.length) ? (() => { const a = east[east.length - 1], b = west[0], d = Math.hypot(b[0] - a[0], b[1] - a[1]); return d > 40 ? east.concat([[(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]], west) : east.concat(west); })() : east;
   const n = P.length, S = new Float64Array(n), tx = new Float64Array(n), ty = new Float64Array(n);
   for (let i = 1; i < n; i++) S[i] = S[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]);
   for (let i = 0; i < n - 1; i++) { const L = Math.hypot(P[i + 1][0] - P[i][0], P[i + 1][1] - P[i][1]) || 1; tx[i] = (P[i + 1][0] - P[i][0]) / L; ty[i] = (P[i + 1][1] - P[i][1]) / L; }
@@ -179,8 +189,38 @@ function seaMaskCanvas(CO) {
 // ---------- build: terrain chunks, content tiles, coast skin + coast props ----------
 export function buildEastSide({ scene, S, ground, T, col, DAY, treeCards, camera }) {
   const E = window.__EASTDATA, CO = E.CO, G = E.hgrid || E.grid, GT = E.grid;   // m28: raster grid (padded) vs tile grid
-  const lcTex = new THREE.TextureLoader().load(E.vurl('data/east/lc_e.png')); lcTex.colorSpace = THREE.NoColorSpace; lcTex.generateMipmaps = false; lcTex.magFilter = lcTex.minFilter = THREE.NearestFilter; lcTex.wrapS = lcTex.wrapT = THREE.ClampToEdgeWrapping; lcTex.flipY = true;
-  const L = E.lc, tmat = terrainMaterial({ ...T, groundmap: lcTex }, { region: [L.x0, L.y0, L.x0 + L.w * L.step, L.y0 + L.h * L.step] });
+  const L = E.lc, padM = Math.max(0, L.x0 - G.x0);
+  let tmat;
+  const lcTex = new THREE.TextureLoader().load(E.vurl('data/east/lc_e.png'), (tex) => expandWestLc(tex));
+  lcTex.colorSpace = THREE.NoColorSpace; lcTex.generateMipmaps = false; lcTex.magFilter = lcTex.minFilter = THREE.NearestFilter; lcTex.wrapS = lcTex.wrapT = THREE.ClampToEdgeWrapping; lcTex.flipY = true;
+  tmat = terrainMaterial({ ...T, groundmap: lcTex }, { region: [L.x0, L.y0, L.x0 + L.w * L.step, L.y0 + L.h * L.step] });
+  function expandWestLc(tex) {
+    // m43: lc_e.png stops at x=-7480, but the height pad now reaches x=-8360. ClampToEdge
+    // smeared the west-edge column across the new pad (a featureless tan field). Mirror the
+    // western strip into the pad, with a little jitter so it doesn't look like a stamp.
+    if (!tmat || padM < 8 || !tex || !tex.image || tex.userData.westPad) return;
+    const pad = Math.round(padM / L.step), img = tex.image;
+    if (img.width >= L.w + pad - 1) { tex.userData.westPad = 1; tmat.uniforms.uRegion.value.set(L.x0 - padM, L.y0, L.w * L.step + padM, L.h * L.step); return; }
+    const c = document.createElement('canvas'); c.width = img.width + pad; c.height = img.height;
+    const ctx = c.getContext('2d'); ctx.drawImage(img, pad, 0);
+    const sw = Math.min(pad, img.width), sh = img.height;
+    const strip = ctx.getImageData(pad, 0, sw, sh), out = ctx.createImageData(pad, sh);
+    const s = strip.data, d = out.data;
+    for (let y = 0; y < sh; y++) for (let x = 0; x < pad; x++) {
+      const mx = Math.min(sw - 1, pad - 1 - x);
+      const n = Math.abs(Math.sin(x * 12.9898 + y * 78.233) * 43758.5453);
+      const f = n - Math.floor(n);
+      const jy = Math.max(0, Math.min(sh - 1, y + Math.round((f - 0.5) * 6)));
+      const si = (jy * sw + mx) * 4, di = (y * pad + x) * 4, jit = (f - 0.5) * 16;
+      d[di] = Math.max(0, Math.min(255, s[si] + jit));
+      d[di + 1] = Math.max(0, Math.min(255, s[si + 1] + jit * 0.85));
+      d[di + 2] = Math.max(0, Math.min(255, s[si + 2] + jit * 0.65));
+      d[di + 3] = 255;
+    }
+    ctx.putImageData(out, 0, 0); tex.image = c; tex.needsUpdate = true; tex.userData.westPad = 1;
+    tmat.uniforms.uRegion.value.set(L.x0 - padM, L.y0, L.w * L.step + padM, L.h * L.step);
+  }
+  if (lcTex.image && lcTex.image.width) expandWestLc(lcTex);
   if (E.farms) { const ft = new THREE.TextureLoader().load(E.vurl('data/east/farm_e.png')); ft.colorSpace = THREE.NoColorSpace; ft.generateMipmaps = false; ft.magFilter = ft.minFilter = THREE.NearestFilter; ft.flipY = true;
     tmat.uniforms.uFarm.value = ft; tmat.uniforms.uFarmR.value.set(...E.farms.region); tmat.uniforms.uFarmOn.value = 1; }   // M8b farmland surface classes
   const root = new THREE.Group(); root.name = 'eastside'; scene.add(root);
@@ -311,7 +351,7 @@ export function buildEastSide({ scene, S, ground, T, col, DAY, treeCards, camera
         const n1 = vn(x * 0.09, y * 0.11), n2 = vn(x * 0.5 + 9, y * 0.5), n3 = vn(x * 1.9, y * 2.3);
         let br = 0.8 + 0.3 * n1 + 0.12 * (n2 - 0.5), cr = 1, cg = 1, cb = 1;
         if (m === 1) { uv.push(SS[k] / 5, h / 5); const strata = 0.9 + 0.08 * Math.sin(h * 1.3 + 3.0 * n1 + 2.2 * Math.sin(SS[k] * 0.045)) + 0.2 * (n3 - 0.5) + 0.15 * (vn(SS[k] * 0.3, h * 0.5) - 0.5); br *= strata; if (h > 6 && n2 > 0.66) { cr = 0.86; cg = 0.92; cb = 0.78; } if (h < 2.2) { br *= 0.7; } }   // banded rock, lichen, wet foot
-        else if (m === 2) { uv.push(x / 7, y / 7); br *= 0.92 + 0.1 * Math.sin(D[k] * 2.1 + n2 * 3); if (D[k] < 6) br *= 0.85; }   // ripples, darker toward the water
+        else if (m === 2) { uv.push((x * 0.737 + y * 0.676) / 11 + (n1 - 0.5) * 0.18, (-x * 0.676 + y * 0.737) / 11); br *= 0.92 + 0.1 * Math.sin(D[k] * 2.1 + n2 * 3); if (D[k] < 6) br *= 0.85; }   // m43: rotated + jittered UV so the dirt-tex seam doesn't stripe the sand
         else if (m === 3) { uv.push(x / 6, y / 6); br *= 0.75 + 0.3 * n2; }
         else if (m === 0) { uv.push(x / 6, y / 6); if (n3 > 0.8) br *= 0.8; cr = 1.02; cb = 0.9; }
         else uv.push(x / 6, y / 6);
@@ -574,7 +614,7 @@ K.box(x, y, z, lx, ly, h, wm, { a, c: true, rep: 3 }); K.box(x, y, z + h, lx + 0
       const t = typeAt(Math.min(s, L - 0.01)), dMax = t === 'beach' ? 28 : t === 'bank' ? 16 : 0;
       if (dMax <= 0) { prevN = 0; continue; }
       const nD = dMax / 4, n = nD + 1;
-      for (let j = 0; j <= nD; j++) { const d = j * 4, [x, y] = at(s, d), z = Math.max(0.25, ground.at(x, y) + 0.04); pos.push(x, z, -y); uv.push(s / 7, d / 7); }
+      for (let j = 0; j <= nD; j++) { const d = j * 4, [x, y] = at(s, d), z = Math.max(0.25, ground.at(x, y) + 0.04); pos.push(x, z, -y); uv.push((x * 0.737 + y * 0.676) / 11, (-x * 0.676 + y * 0.737) / 11); }   // m43: world-rotated UV, not coast-aligned (s/d was striping the dirt seam)
       if (prevN === n) { const b0 = pos.length / 3 - n, a0 = b0 - n; for (let j = 0; j < nD; j++) idx.push(a0 + j, b0 + j, a0 + j + 1, a0 + j + 1, b0 + j, b0 + j + 1); }
       prevN = n;
     }
@@ -582,17 +622,26 @@ K.box(x, y, z, lx, ly, h, wm, { a, c: true, rep: 3 }); K.box(x, y, z + h, lx + 0
       const me = new THREE.Mesh(g, sand); me.name = 'west-sand-dress'; me.frustumCulled = false; root.add(me); }
   }
   // m41: packed-dirt shore path along west beaches and grass banks (land side). Not a grind rail.
-  // m41b: instanced slabs — the original 3 m K.box+top loop (~5k geos + platforms, merged at K.build)
-  //       blew the play-page 300 s load budget on live 0a107221e8 (heap 511 MB). Visual path only; terrain is the walk surface.
-  { const dirt = mat({ map: T.dirt, tint: 0x5a4536 });   // m42: dark packed earth, distinct from the tan sand
-    const ays = []; const xyz = [];
-    for (let s = 16680; s < L; s += 3) { const t = typeAt(s); if (t !== 'beach' && t !== 'bank') continue; const d = t === 'beach' ? 10 : 13; const [x, y] = at(s, d), z = ground.at(x, y); if (z < 0.6) continue; const f = fr(s);
-      xyz.push(x, z + 0.07, -y); ays.push(f.a);
+  // m41b: visual path only (no platforms) — a merged K.box loop blew the play-page load budget.
+  // m43: a continuous ribbon instead of instanced 3.2 m slabs, so the edges follow the coast instead of stepping.
+  { const dirt = mat({ map: T.dirt, tint: 0x5a4536 });
+    const pos = [], uv = [], idx = []; let run = 0;
+    const flush = () => { run = 0; };
+    for (let s = 16680; s < L; s += 2) {
+      const t = typeAt(s); if (t !== 'beach' && t !== 'bank') { flush(); continue; }
+      const d = t === 'beach' ? 10 : 13; const [x, y] = at(s, d), z = ground.at(x, y); if (z < 0.6) { flush(); continue; }
+      const f = fr(s), hw = 1.05;
+      for (const o of [-hw, 0, hw]) {
+        const px = x + f.ux * o, py = y + f.uy * o, pz = ground.at(px, py) + 0.07;
+        pos.push(px, pz, -py); uv.push(s / 9, (o + hw) / (2 * hw));
+      }
+      if (run) { const b = pos.length / 3 - 3, a = b - 3; idx.push(a, b, a + 1, a + 1, b, b + 1, a + 1, b + 1, a + 2, a + 2, b + 1, b + 2); }
+      run++;
       if (Math.round(s) % 48 === 0) { const [bx, by] = at(s, d + 3.2), bz = ground.at(bx, by); if (bz > 0.2) K.box(bx, by, bz, 1.8, 0.5, 0.45, wood, { c: true, top: true, kind: 'bench', a: f.a }); }
-      if (Math.round(s) % 96 === 0) { const [lx, ly] = at(s, d + 2.0), lz = ground.at(lx, ly); if (lz > 0.2) { K.cyl(lx, ly, lz, 0.07, 3.6, steel); K.box(lx, ly, lz + 3.6, 0.35, 0.35, 0.15, mat(0xffd890)); } } }
-    if (ays.length) { const im = new THREE.InstancedMesh(new THREE.BoxGeometry(3.2, 0.12, 2.0), dirt, ays.length), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), ax = new THREE.Vector3(0, 1, 0);
-      for (let i = 0; i < ays.length; i++) { q.setFromAxisAngle(ax, ays[i]); m4.compose(new THREE.Vector3(xyz[i * 3], xyz[i * 3 + 1], xyz[i * 3 + 2]), q, new THREE.Vector3(1, 1, 1)); im.setMatrixAt(i, m4); }
-      im.frustumCulled = false; im.name = 'west-shore-path'; root.add(im); }
+      if (Math.round(s) % 96 === 0) { const [lx, ly] = at(s, d + 2.0), lz = ground.at(lx, ly); if (lz > 0.2) { K.cyl(lx, ly, lz, 0.07, 3.6, steel); K.box(lx, ly, lz + 3.6, 0.35, 0.35, 0.15, mat(0xffd890)); } }
+    }
+    if (idx.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+      const me = new THREE.Mesh(g, dirt); me.name = 'west-shore-path'; me.frustumCulled = false; root.add(me); }
   }
   // m41: a few short fishing docks on the west beaches (Hampton, Parkridge, Montgomery). Planks are skateable.
   { const spots = [23690, 30940, 34360];

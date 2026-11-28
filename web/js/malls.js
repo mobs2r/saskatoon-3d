@@ -9,7 +9,7 @@
 // Naming (standing rule): real names for businesses that have since closed (Zellers, Rainbow Cinemas), parody names for ones still
 // operating, invented names for 2009 unit fills we could not verify (noted in r4notes/m29/NOTES.md).
 import * as THREE from 'three';
-import { V } from './world.js';
+import { V, boxPlatform } from './world.js';
 import { makePerson } from './life.js';
 import { canvasTex, noise } from './interiors.js';
 import { psxMaterial } from './psx.js';
@@ -108,24 +108,59 @@ function dressConfedStreet(scene, ground, col, doors) {
   const K = new Kit({ col, ground, name: 'confed-ext' });
   const brick = tint(0xb8a090), steel = tint(0x3a3a3e), glass = tint(0x6a8aaa), cream = tint(0xd8d0c4), lamp = tint(0xffd890);
   const asphalt = tint(0x35363a), lineW = tint(0xfff6dc), concrete = tint(0xc4c0b4), hedge = tint(0x4e5e3c);
+  const dockC = tint(0xb8b4aa), rustS = tint(0x5a3a2a), dark = tint(0x2a2a2e);
   const gz = (x, y) => ground.at(x, y);
-  // facade midpoints (on the OSM footprint) and outward normals (math yaw: 0=+X)
+  // OSM way/261298860 facades (door midpoints). `a` is along-facade, outward points away from the mall centre.
+  const MC = [-4182.0, 2094.4];
+  const outV = (a, ox, oy) => {
+    const r1 = [Math.sin(a), -Math.cos(a)], r2 = [-Math.sin(a), Math.cos(a)];
+    return (ox - MC[0]) * r1[0] + (oy - MC[1]) * r1[1] > 0 ? r1 : r2;
+  };
+  const FAC = {
+    south: { o: [-4211.0, 2026.2], a: Math.atan2(-28.8, 95.2), L: 99.5, yaw: -Math.PI / 2, label: 'PARKING' },
+    west: { o: [-4254.65, 2068.5], a: Math.atan2(65.4, 19.7), L: 68.3, yaw: Math.PI, label: 'CONFEDERATION DR' },
+    north: { o: [-4162.6, 2145.9], a: Math.atan2(62.4, 118.4), L: 133.8, yaw: Math.PI / 2, label: 'LAURIER DR' },
+    east: { o: [-4104.0, 2145.5], a: Math.atan2(-57.2, -17.4), L: 59.8, yaw: 0, label: 'CIRCLE DR' }
+  };
+  for (const f of Object.values(FAC)) { f.ux = Math.cos(f.a); f.uy = Math.sin(f.a); const v = outV(f.a, f.o[0], f.o[1]); f.vx = v[0]; f.vy = v[1]; f.yaw = Math.atan2(f.vy, f.vx); }
+  const P = (f, along, out) => [f.o[0] + f.ux * along + f.vx * out, f.o[1] + f.uy * along + f.vy * out];
+  // keep cars/paint out of the mall, the west PetLand pad, arterials, and door aprons
+  const MALLP = [[-4095.30, 2174.10], [-4112.70, 2116.90], [-4122.20, 2111.70], [-4123.40, 2108.40], [-4131.50, 2110.80], [-4133.10, 2105.30], [-4135.00, 2104.10], [-4163.40, 2011.80], [-4258.60, 2040.60], [-4264.50, 2035.80], [-4244.80, 2101.20], [-4268.60, 2108.80], [-4265.50, 2119.10], [-4223.50, 2107.60], [-4221.80, 2114.70], [-4103.40, 2177.10]];
+  const PETP = [[-4290.60, 2115.60], [-4244.80, 2101.20], [-4264.50, 2035.80], [-4305.40, 2048.30], [-4292.70, 2090.60], [-4297.70, 2093.00]];
+  const pip = (poly, x, y) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [xi, yi] = poly[i], [xj, yj] = poly[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / ((yj - yi) || 1e-9) + xi) c = !c; } return c; };
+  const dseg = (x, y, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / L2)); return Math.hypot(x - (a[0] + dx * t), y - (a[1] + dy * t)); };
+  const ROADS = [
+    [[-4156, 1757], [-4300, 1991], [-4346, 2090], [-4365, 2138], [-4381, 2184]],
+    [[-4315, 2150], [-4223, 2174], [-4146, 2241]],
+    [[-4055, 1757], [-4049, 1724], [-3957, 2039], [-3929, 2172]]
+  ];
+  const nearRoad = (x, y, rad = 9) => { for (const pl of ROADS) for (let i = 0; i < pl.length - 1; i++) if (dseg(x, y, pl[i], pl[i + 1]) < rad) return true; return false; };
+  const inApron = (x, y) => ['south', 'west', 'north'].some(k => { const f = FAC[k], dx = x - f.o[0], dy = y - f.o[1], al = dx * f.ux + dy * f.uy, ou = dx * f.vx + dy * f.vy; return Math.abs(al) < 10 && ou > -1 && ou < 8; });
+  const blocked = (x, y) => pip(MALLP, x, y) || pip(PETP, x, y) || nearRoad(x, y, 9) || inApron(x, y);
+
   const entries = [
-    { x: -4162.6, y: 2145.9, nx: 0, ny: 1, label: 'LAURIER DR', yaw: Math.PI / 2 },
-    { x: -4254.7, y: 2068.5, nx: -1, ny: 0, label: 'CONFEDERATION DR', yaw: Math.PI },
-    { x: -4211.0, y: 2026.2, nx: 0, ny: -1, label: 'PARKING', yaw: -Math.PI / 2 }
+    { k: 'north', x: FAC.north.o[0], y: FAC.north.o[1], nx: FAC.north.vx, ny: FAC.north.vy, label: 'LAURIER DR', yaw: FAC.north.yaw },
+    { k: 'west', x: FAC.west.o[0], y: FAC.west.o[1], nx: FAC.west.vx, ny: FAC.west.vy, label: 'CONFEDERATION DR', yaw: FAC.west.yaw },
+    { k: 'south', x: FAC.south.o[0], y: FAC.south.o[1], nx: FAC.south.vx, ny: FAC.south.vy, label: 'PARKING', yaw: FAC.south.yaw }
   ];
   for (const e of entries) {
-    const z = gz(e.x, e.y), px = -e.ny, py = e.nx;   // along-facade
+    const z = gz(e.x, e.y), px = -e.ny, py = e.nx;
     // steel-framed glass vestibule, 7 m wide × 3.4 m out × 3.4 m tall, open on the lot side (door anim plays at alsoIn, 5 m out)
     for (const s of [-1, 1]) {
       const sx = e.x + px * s * 3.3 + e.nx * 1.7, sy = e.y + py * s * 3.3 + e.ny * 1.7;
-      K.box(sx, sy, z, 3.2, 0.12, 3.2, glass, { c: true, a: e.yaw });   // Kit: lx along yaw (outward), ly across
+      K.box(sx, sy, z, 3.2, 0.12, 3.2, glass, { c: true, a: e.yaw });
       K.box(sx, sy, z + 3.2, 3.3, 0.2, 0.2, steel, { a: e.yaw });
     }
     const rx = e.x + e.nx * 1.7, ry = e.y + e.ny * 1.7;
-    K.box(rx, ry, z + 3.35, 3.4, 6.8, 0.18, steel, { a: e.yaw });   // vestibule roof
-    // m40: taller, wider entry towers so the mass reads from the SW-lot camera
+    K.box(rx, ry, z + 3.35, 3.4, 6.8, 0.18, steel, { a: e.yaw });
+    // m43: a wider steel entrance canopy over the vestibule (does not skip the door)
+    const cw = e.label === 'PARKING' ? 14.0 : 11.0;
+    K.box(e.x + e.nx * 5.2, e.y + e.ny * 5.2, z + 3.85, 6.4, cw, 0.22, steel, { a: e.yaw });
+    K.box(e.x + e.nx * 5.2, e.y + e.ny * 5.2, z + 4.07, 6.6, cw + 0.4, 0.28, cream, { a: e.yaw });
+    for (const s of [-1, 1]) {
+      const sx = e.x + px * s * (cw * 0.42) + e.nx * 7.8, sy = e.y + py * s * (cw * 0.42) + e.ny * 7.8;
+      K.cyl(sx, sy, z, 0.12, 3.9, steel, { c: true });
+    }
     const th = e.label === 'PARKING' ? 7.8 : 5.4;
     const tw = e.label === 'PARKING' ? 16.0 : 11.0;
     K.box(e.x + e.nx * 0.6, e.y + e.ny * 0.6, z + 4.6, 4.0, tw, th, cream, { c: true, a: e.yaw });
@@ -133,83 +168,263 @@ function dressConfedStreet(scene, ground, col, doors) {
     const sm = signMat('CONFEDERATION MALL', e.label, '#1a3a6a', '#ffffff', 'confed-' + e.label);
     K.plane(e.x + e.nx * 2.7, e.y + e.ny * 2.7, z + 4.6 + th - 1.4, e.label === 'PARKING' ? 12.0 : 8.4, 1.5, sm, e.yaw);
   }
-  // long south fascia so the 4.6 m extrusion reads as a mall wall from the SW camera (clear of the south door apron)
-  {
-    const z = gz(-4180, 2026);
-    K.box(-4185, 2026.3, z + 4.6, 0.5, 86, 1.5, cream, { a: 0 });
-    K.box(-4185, 2026.3, z + 6.1, 0.6, 86.4, 0.3, brick, { a: 0 });
-    const fascia = signMat('CONFEDERATION MALL', '', '#1a3a6a', '#ffffff', 'confed-south-fascia');
-    K.plane(-4185, 2025.9, z + 5.45, 28, 1.15, fascia, -Math.PI / 2);
+
+  // ---------- m43 massing: anchor boxes (parody if still open, real if closed), stepped roof, loading docks ----------
+  const anchorBox = (fac, along, out, lx, ly, h, wall, fascia, name, sub, bg, fg, sides) => {
+    const [x, y] = P(fac, along, out), z = gz(x, y), a = fac.a + Math.PI / 2;
+    // Kit.box lx is along yaw; yaw = facade tangent, so lx = along-facade, ly = depth (outward)
+    K.box(x, y, z, lx, ly, h, wall, { c: true, a: fac.a });
+    K.box(x, y, z + h, lx + 0.8, ly + 0.8, 0.45, fascia, { a: fac.a });
+    const sm = signMat(name, sub, bg, fg, 'anc-' + name);
+    for (const [al, ou, yaw] of sides) {
+      const [sx, sy] = P(fac, along + al, out + ou);
+      K.plane(sx, sy, z + h - 1.6, Math.min(lx * 0.85, 22), 2.2, sm, yaw);
+    }
+    return [x, y, z, h];
+  };
+  // SAFEWEIGH — on the existing west pad (OSM PetLand bump; 2009 grocery bay), split around the west door so the vestibule stays open.
+  const swWall = tint(0xc8b8b0), swFas = tint(0xc81e1e);
+  // out=18, ly=18: front at out=9 (past the 8 m door canopy), 18 m gap at the west door (along ±9)
+  anchorBox(FAC.west, -22, 18, 22, 18, 7.4, swWall, swFas, 'SAFEWEIGH', 'ingredients for life', '#c81e1e', '#ffffff', [
+    [0, 9.1, FAC.west.yaw], [0, 0, FAC.south.yaw]
+  ]);
+  anchorBox(FAC.west, 22, 18, 22, 18, 7.4, swWall, swFas, 'SAFEWEIGH', 'ingredients for life', '#c81e1e', '#ffffff', [
+    [0, 9.1, FAC.west.yaw]
+  ]);
+  // WALLYMART — east end (interior u=150–178). Biggest box, blue + gold. Back face sits ~18 m out; docks go just beyond it.
+  const wmWall = tint(0xc8c4bc), wmFas = tint(0x1a5aa8);
+  anchorBox(FAC.east, 0, 8, 44, 20, 8.8, wmWall, wmFas, 'WALLYMART', 'always low prices-ish', '#1a5aa8', '#f0c81a', [
+    [0, 10.1, FAC.east.yaw], [-18, 4, FAC.north.yaw]
+  ]);
+  // SPORT MART (real, closed 2011) — west half of the south facade.
+  const smWall = tint(0xb8c0c8), smFas = tint(0x1a3a8a);
+  anchorBox(FAC.south, -28, 4, 22, 10, 6.4, smWall, smFas, 'SPORT MART', 'hockey · skate · ball', '#1a3a8a', '#ffffff', [
+    [0, 5.1, FAC.south.yaw]
+  ]);
+  // PETLANDIA (parody) — east half of the south facade, third anchor bay.
+  const plWall = tint(0xd0c4b0), plFas = tint(0xe8701a);
+  anchorBox(FAC.south, 28, 4, 24, 10, 6.6, plWall, plFas, 'PETLANDIA', 'pets · aquariums · supplies', '#e8701a', '#1a1a1a', [
+    [0, 5.1, FAC.south.yaw]
+  ]);
+  // stepped roofline along the mall spine (above the 4.6 m OSM lid), plus mechanical penthouses
+  const roofA = FAC.south.a, roofM = tint(0x9a948c), roofD = tint(0x7a746c);
+  for (const [x, y, sx, sy, h] of [[-4198, 2088, 48, 22, 2.4], [-4164, 2118, 36, 18, 1.6], [-4224, 2064, 28, 16, 1.8], [-4136, 2096, 22, 14, 3.2]]) {
+    const z = gz(x, y);
+    K.box(x, y, z + 4.6, sx, sy, h, h > 2.5 ? roofD : roofM, { c: true, a: roofA });
   }
-  // roof mechanical penthouses (break the flat 4.6 m lid); extra mass toward the SW corner
   for (const [x, y, sx, sy] of [[-4188, 2100, 14, 9], [-4220, 2088, 11, 7], [-4150, 2070, 10, 8], [-4228, 2042, 16, 10], [-4180, 2046, 12, 8]]) {
     const z = gz(x, y);
-    K.box(x, y, z + 4.6, sx, sy, 3.8, tint(0x9a948c), { c: true });
-    K.cyl(x + sx * 0.3, y, z + 8.4, 0.4, 2.4, steel, { c: true });
+    K.box(x, y, z + 6.8, sx, sy, 2.8, tint(0x8a8680), { c: true, a: roofA });
+    K.cyl(x + sx * 0.25, y, z + 9.6, 0.4, 2.4, steel, { c: true });
   }
-  // pylon moved into the SW lot (not in Confederation Dr) so it sits in the SW-lot camera
+  // long south fascia between the two junior anchors (clear of the door apron)
+  {
+    const [x, y] = P(FAC.south, 0, 0.4), z = gz(x, y);
+    K.box(x, y, z + 4.6, 0.5, 18, 1.5, cream, { a: FAC.south.a });
+    const fascia = signMat('CONFEDERATION MALL', '', '#1a3a6a', '#ffffff', 'confed-south-fascia');
+    K.plane(...P(FAC.south, 0, 0.7), z + 5.45, 16, 1.15, fascia, FAC.south.yaw);
+  }
+  // loading docks on the east / Wallymart back (~22–28 m out), still well west of Circle Drive (~40 m)
+  for (let i = 0; i < 4; i++) {
+    const along = -16 + i * 9, [x, y] = P(FAC.east, along, 24), z = gz(x, y);
+    if (nearRoad(x, y, 10)) continue;
+    K.box(x, y, z, 8.5, 7.2, 1.25, dockC, { c: true, a: FAC.east.a, top: true });
+    K.box(...P(FAC.east, along, 20.2), z + 1.25, 0.25, 5.2, 0.22, rustS, { a: FAC.east.a });
+    K.box(...P(FAC.east, along, 18.4), z + 1.25, 0.16, 4.4, 3.6, dark, { a: FAC.east.a });
+    K.box(...P(FAC.east, along, 22.5), z + 4.6, 5.5, 6.0, 0.18, steel, { a: FAC.east.a });
+    for (const s of [-2.6, 2.6]) { const [px, py] = P(FAC.east, along + s, 26.5); K.cyl(px, py, z + 1.25, 0.1, 3.4, steel, { c: true }); }
+  }
+  // grocery receiving on the north end of the Safeweigh pad, still south of Laurier
+  for (let i = 0; i < 2; i++) {
+    const along = 28 + i * 8, [x, y] = P(FAC.west, along, 16), z = gz(x, y);
+    if (nearRoad(x, y, 10) || pip(MALLP, x, y)) continue;
+    K.box(x, y, z, 8.0, 6.5, 1.2, dockC, { c: true, a: FAC.west.a, top: true });
+    K.box(...P(FAC.west, along, 12.8), z + 1.2, 0.16, 4.2, 3.4, dark, { a: FAC.west.a });
+  }
+
+  // pylon in the SW lot (not in Confederation Dr)
   const px = -4316, py = 1988, pz = gz(px, py);
   K.box(px, py, pz, 0.7, 0.7, 12.4, steel, { c: true });
   K.box(px, py, pz + 12.4, 0.8, 6.6, 3.2, tint(0x1a3a6a), { c: true });
   K.plane(px + 0.45, py, pz + 12.4, 6.2, 2.6, signMat('CONFEDERATION', 'MALL', '#1a3a6a', '#ffffff', 'confed-pylon'), 0);
   K.plane(px - 0.45, py, pz + 12.4, 6.2, 2.6, signMat('CONFEDERATION', 'MALL', '#1a3a6a', '#ffffff', 'confed-pylon'), Math.PI);
-  // ---------- m40 lot: asphalt, stall paint, islands (south / west / north fields only; not in carriageways) ----------
+
+  // ---------- m43 lot: facade-aligned stalls, paint, islands, cart corrals, banners, crosswalks ----------
   const pave = (x, y, lx, ly, a = 0) => { const z = gz(x, y); K.box(x, y, z - 0.04, lx, ly, 0.08, asphalt, { a }); };
-  const stallRow = (x0, y0, n, alongX, ang) => {
-    // m42: 2.7 m stalls, 5.0 m deep; 0.30 × 0.14 m white lines + 0.22 m yellow wheel stops so they silhouette at eye height
-    const z = gz(x0, y0), stop = tint(0xe0b83a);
+  const stallRow = (fac, along0, out0, n, face) => {
+    const stop = tint(0xe0b83a), a = fac.a, yawStall = a + Math.PI / 2;
+    const midA = along0 + n * 2.7 * 0.5;
+    const [cx, cy] = P(fac, midA, out0), z = gz(cx, cy);
     for (let i = 0; i <= n; i++) {
-      const x = alongX ? x0 + i * 2.7 : x0, y = alongX ? y0 : y0 + i * 2.7;
-      if (alongX) K.box(x, y, z + 0.04, 0.30, 5.0, 0.14, lineW);
-      else K.box(x, y, z + 0.04, 5.0, 0.30, 0.14, lineW);
+      const [x, y] = P(fac, along0 + i * 2.7, out0);
+      K.box(x, y, z + 0.04, 5.0, 0.42, 0.20, lineW, { a: yawStall });
     }
-    if (alongX) {
-      K.box(x0 + n * 2.7 * 0.5, y0 + 2.5, z + 0.04, n * 2.7, 0.30, 0.14, lineW);
-      K.box(x0 + n * 2.7 * 0.5, y0 - 2.5, z + 0.04, n * 2.7, 0.30, 0.14, lineW);
-      for (let i = 0; i < n; i++) { const x = x0 + (i + 0.5) * 2.7; K.box(x, y0 + 2.15, z + 0.03, 1.8, 0.22, 0.22, stop, { c: true }); K.box(x, y0 - 2.15, z + 0.03, 1.8, 0.22, 0.22, stop, { c: true }); }
-    } else {
-      K.box(x0 + 2.5, y0 + n * 2.7 * 0.5, z + 0.04, 0.30, n * 2.7, 0.14, lineW);
-      K.box(x0 - 2.5, y0 + n * 2.7 * 0.5, z + 0.04, 0.30, n * 2.7, 0.14, lineW);
-      for (let i = 0; i < n; i++) { const y = y0 + (i + 0.5) * 2.7; K.box(x0 + 2.15, y, z + 0.03, 0.22, 1.8, 0.22, stop, { c: true }); K.box(x0 - 2.15, y, z + 0.03, 0.22, 1.8, 0.22, stop, { c: true }); }
+    K.box(...P(fac, midA, out0 + 2.5), z + 0.04, 0.42, n * 2.7, 0.20, lineW, { a: yawStall });
+    K.box(...P(fac, midA, out0 - 2.5), z + 0.04, 0.42, n * 2.7, 0.20, lineW, { a: yawStall });
+    for (let i = 0; i < n; i++) {
+      const [x1, y1] = P(fac, along0 + (i + 0.5) * 2.7, out0 + 2.15);
+      const [x2, y2] = P(fac, along0 + (i + 0.5) * 2.7, out0 - 2.15);
+      K.box(x1, y1, z + 0.03, 0.22, 1.8, 0.22, stop, { c: true, a: yawStall });
+      K.box(x2, y2, z + 0.03, 0.22, 1.8, 0.22, stop, { c: true, a: yawStall });
     }
+    // stall centres for cars (one per stall, heading along ±out)
+    const spots = [];
+    for (let i = 0; i < n; i++) {
+      const al = along0 + (i + 0.5) * 2.7, [x, y] = P(fac, al, out0);
+      if (blocked(x, y)) continue;
+      const head = Math.atan2(fac.vy, fac.vx) + (face < 0 ? Math.PI : 0);
+      spots.push({ x, y, a: head, al, out: out0 });
+    }
+    return spots;
   };
-  const island = (x, y, lx, ly) => {
+  const island = (x, y, lx, ly, a = 0) => {
+    if (blocked(x, y) && !inApron(x, y)) return;
+    if (nearRoad(x, y, 8) || pip(MALLP, x, y) || pip(PETP, x, y)) return;
     const z = gz(x, y);
-    K.box(x, y, z, lx, ly, 0.18, concrete, { c: true });
-    K.box(x, y, z + 0.18, Math.max(0.6, lx - 0.5), Math.max(0.6, ly - 0.5), 0.55, hedge);
+    K.box(x, y, z, lx, ly, 0.18, concrete, { c: true, a });
+    K.box(x, y, z + 0.18, Math.max(0.6, lx - 0.5), Math.max(0.6, ly - 0.5), 0.55, hedge, { a });
   };
-  // south lot (in front of the SW camera): east of Confederation Dr, south of the mall, clear of the 5 m door apron (y > 2016 kept clear)
-  pave(-4188, 1988, 118, 46);
-  stallRow(-4244, 1974, 40, true);
-  stallRow(-4244, 1988, 40, true);
-  stallRow(-4244, 2002, 9, true);           // stops west of the south doors (~x -4211); east row starts at -4170
-  stallRow(-4170, 2002, 16, true);
-  island(-4240, 1981, 8, 1.6); island(-4210, 1981, 8, 1.6); island(-4180, 1981, 8, 1.6); island(-4150, 1981, 8, 1.6);
-  island(-4240, 1995, 8, 1.6); island(-4210, 1995, 8, 1.6); island(-4180, 1995, 8, 1.6); island(-4150, 1995, 8, 1.6);
-  // west lot (west of Confederation Dr)
-  pave(-4290, 2090, 28, 130);
-  stallRow(-4290, 2035, 42, false);
-  island(-4288, 2060, 1.6, 8); island(-4288, 2090, 1.6, 8); island(-4288, 2120, 1.6, 8);
-  // north lot
-  pave(-4188, 2198, 118, 28);
-  stallRow(-4244, 2190, 40, true);
-  stallRow(-4244, 2204, 40, true);
-  island(-4240, 2197, 8, 1.6); island(-4210, 2197, 8, 1.6); island(-4180, 2197, 8, 1.6); island(-4150, 2197, 8, 1.6);
-  // lot lamps — parking fields only (south, west, north lots). Not in Confederation Dr / Laurier / 22nd carriageways.
-  const lamps = [
-    [-4240, 1995], [-4220, 1995], [-4200, 1995], [-4180, 1995], [-4160, 1995], [-4140, 1995],
-    [-4240, 1978], [-4220, 1978], [-4200, 1978], [-4180, 1978], [-4160, 1978], [-4140, 1978],
-    [-4288, 2040], [-4288, 2065], [-4288, 2090], [-4288, 2115], [-4288, 2140],
-    [-4240, 2195], [-4220, 2195], [-4200, 2195], [-4180, 2195], [-4160, 2195], [-4140, 2195]
+  const corral = (x, y, a) => {
+    if (blocked(x, y)) return;
+    const z = gz(x, y), rail = tint(0x8a9094), cart = tint(0x6a6e72);
+    // two steel rails, 1.05 m high, 2.4 × 1.7 m bay
+    for (const s of [-0.85, 0.85]) {
+      const rx = x + Math.cos(a + Math.PI / 2) * s, ry = y + Math.sin(a + Math.PI / 2) * s;
+      K.box(rx, ry, z, 2.4, 0.07, 1.05, rail, { c: true, a });
+      for (const t of [-1.1, 1.1]) K.cyl(rx + Math.cos(a) * t, ry + Math.sin(a) * t, z, 0.06, 1.05, rail, { c: true });
+    }
+    for (let i = 0; i < 4; i++) {
+      const cx = x + Math.cos(a) * (i * 0.42 - 0.6), cy = y + Math.sin(a) * (i * 0.42 - 0.6);
+      K.box(cx, cy, z, 0.85, 0.52, 1.0, cart, { c: true, a: a + 0.04 * (i - 1) });
+      K.box(cx, cy, z + 0.55, 0.7, 0.48, 0.08, tint(0x3a3a3e), { a });
+    }
+  };
+  const xwalk = (fac, along, out0, out1) => {
+    const n = 8, span = out1 - out0, step = span / n;
+    for (let i = 0; i < n; i++) {
+      const [x, y] = P(fac, along, out0 + (i + 0.5) * step), z = gz(x, y);
+      K.box(x, y, z + 0.045, Math.abs(step) * 0.55, 3.4, 0.14, lineW, { a: fac.a + Math.PI / 2 });
+    }
+  };
+
+  // south lot — facade-aligned, from the 8 m door apron out to ~96 m (stops north of the commercial pad at y≈1904)
+  {
+    const [cx, cy] = P(FAC.south, 0, 52);
+    pave(cx, cy, 108, 96, FAC.south.a);
+    const rows = [10.5, 22.5, 34.5, 46.5, 58.5, 70.5, 82.5, 94.5];
+    const carSpots = [];
+    rows.forEach((out, ri) => { carSpots.push(...stallRow(FAC.south, -54, out, 40, ri % 2 ? 1 : -1)); });
+    for (const al of [-40, -16, 16, 40]) for (const out of [16.5, 40.5, 64.5, 88.5]) island(...P(FAC.south, al, out), 8, 1.6, FAC.south.a);
+    for (const [al, out] of [[-40, 16.5], [16, 16.5], [-16, 40.5], [40, 64.5], [-40, 88.5]]) corral(...P(FAC.south, al, out), FAC.south.a);
+    xwalk(FAC.south, 0, 8, 22);   // from the south doors across the first aisle
+    FAC.south._cars = carSpots;
+  }
+  // west lot — only south of the PetLand pad and a thin strip west of it, never in Confederation Dr
+  {
+    const carSpots = [];
+    // south of PetLand (y ≲ 2036): two rows off the SW corner
+    carSpots.push(...stallRow(FAC.south, -70, 22.5, 12, 1));
+    carSpots.push(...stallRow(FAC.south, -70, 34.5, 12, -1));
+    pave(...P(FAC.south, -70, 28), 36, 28, FAC.south.a);
+    FAC.west._cars = carSpots.filter(s => !blocked(s.x, s.y));
+  }
+  // north lot — two rows, clipped so Laurier (west end ~y 2168) stays clear
+  {
+    const carSpots = [];
+    pave(...P(FAC.north, 20, 22), 80, 28, FAC.north.a);
+    carSpots.push(...stallRow(FAC.north, -20, 14, 28, 1));
+    carSpots.push(...stallRow(FAC.north, -20, 28, 28, -1));
+    for (const al of [-8, 16, 40]) island(...P(FAC.north, al, 21), 8, 1.6, FAC.north.a);
+    xwalk(FAC.north, 0, 6, 14);
+    FAC.north._cars = carSpots;
+  }
+
+  // lot lamps + vertical banners (parking fields only)
+  const bannerMat = (text, sub, bg, fg, key) => M('bn' + key, () => {
+    const c = document.createElement('canvas'); c.width = 128; c.height = 256; const g = c.getContext('2d');
+    g.fillStyle = bg; g.fillRect(0, 0, 128, 256);
+    g.fillStyle = 'rgba(255,255,255,0.1)'; g.fillRect(0, 0, 128, 10); g.fillRect(0, 246, 128, 10);
+    g.save(); g.translate(64, 128); g.rotate(-Math.PI / 2); g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = 'bold 28px Questrial, sans-serif'; g.fillText(text, 0, -8);
+    if (sub) { g.font = '16px Questrial, sans-serif'; g.globalAlpha = 0.85; g.fillText(sub, 0, 16); }
+    g.restore();
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+    return new THREE.MeshBasicMaterial({ map: t, side: THREE.DoubleSide });
+  });
+  const BANNERS = [
+    ['CONFEDERATION', 'MALL', '#1a3a6a', '#ffffff'],
+    ['WALLYMART', 'always low prices-ish', '#1a5aa8', '#f0c81a'],
+    ['SAFEWEIGH', 'ingredients for life', '#c81e1e', '#ffffff'],
+    ['SPORT MART', 'hockey · skate · ball', '#1a3a8a', '#ffffff'],
+    ['PETLANDIA', 'pets · supplies', '#e8701a', '#1a1a1a']
   ];
-  for (const [x, y] of lamps) {
+  const lampPts = [];
+  for (const al of [-40, -16, 8, 32, 48]) for (const out of [16.5, 40.5, 64.5, 88.5]) lampPts.push([...P(FAC.south, al, out), FAC.south.a]);
+  for (const al of [-8, 16, 40]) lampPts.push([...P(FAC.north, al, 21), FAC.north.a]);
+  lampPts.forEach(([x, y, a], i) => {
+    if (nearRoad(x, y, 8) || pip(MALLP, x, y) || pip(PETP, x, y)) return;
     const z = gz(x, y);
     K.cyl(x, y, z, 0.12, 8, steel, { c: true });
-    K.box(x, y, z + 8, 1.4, 0.4, 0.2, steel);
-    K.box(x, y, z + 7.85, 0.7, 0.35, 0.12, lamp);
+    K.box(x, y, z + 8, 1.4, 0.4, 0.2, steel, { a });
+    K.box(x, y, z + 7.85, 0.7, 0.35, 0.12, lamp, { a });
+    const [bt, bs, bg, fg] = BANNERS[i % BANNERS.length];
+    const bx = x + Math.cos(a) * 0.22, by = y + Math.sin(a) * 0.22;
+    K.plane(bx, by, z + 5.4, 0.9, 2.4, bannerMat(bt, bs, bg, fg, bt + i), a + Math.PI / 2);
     (window.__LAMPQ ||= []).push([x, y, 0]);
-  }
+  });
+
   K.build(scene);
+  const allCars = [...(FAC.south._cars || []), ...(FAC.west._cars || []), ...(FAC.north._cars || [])];
+  parkConfedCars(scene, ground, col, allCars);
+}
+
+// m43: early-2000s parked cars in Confed stalls (abandoned feel). Uses the shared cars.js prototypes when they are ready.
+// Stall centres only — never in Confederation Dr / Laurier / Circle / 22nd, never on the mall or PetLand pad.
+function parkConfedCars(scene, ground, col, spots) {
+  const C = window.__CARS, protos = C?.userData?.protos, PAINT = C?.userData?.PAINT, DIM = C?.userData?.DIM;
+  if (!protos || !spots.length) return;
+  const MODELS = ['civic', 'sunfire', 'caravan', 'crownvic', 'f150', 'silverado'];
+  const COLS = ['silver', 'white', 'maroon', 'darkgreen', 'navy', 'black', 'champagne', 'red', 'rust'];
+  const hs = (n) => { let x = Math.sin(n * 71.9 + 5.3) * 43758.5453; return x - Math.floor(x); };
+  const list = [];
+  for (const s of spots) {
+    const k = hs(s.x * 3.1 + s.y * 0.7);
+    if (k < 0.38) continue;   // ~62% occupancy
+    const m = MODELS[Math.floor(hs(s.y * 2.2) * MODELS.length) % MODELS.length];
+    if (!protos[m] || !DIM[m]) continue;
+    const burnt = k > 0.955, rust = !burnt && k > 0.88, wreck = burnt || rust || k > 0.52;
+    const jitter = (hs(s.x + s.y) - 0.5) * 0.22, jy = (hs(s.x * 1.7) - 0.5) * 0.18;
+    const yaw = s.a + (hs(s.x * 0.5 + s.y) - 0.5) * 0.22;   // slightly askew, still in the stall
+    list.push({ m, x: s.x + Math.cos(s.a + Math.PI / 2) * jitter, y: s.y + Math.sin(s.a + Math.PI / 2) * jy, a: yaw, c: burnt ? 'burnt' : rust ? 'rust' : COLS[Math.floor(hs(s.y) * COLS.length) % COLS.length], wreck: true, burnt });
+  }
+  const grp = new THREE.Group(); grp.name = 'confed-cars';
+  const by = {}; for (const c of list) (by[c.m] ||= []).push(c);
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(0, 0, 0, 'YXZ');
+  for (const [m, arr] of Object.entries(by)) {
+    const P = protos[m], [L, W, H] = DIM[m];
+    const core = new THREE.BoxGeometry(L * 0.88, H * 0.42, W * 0.82).translate(0, H * 0.36, 0);
+    const mc = psxMaterial({ tint: 0x161618 }), mp = psxMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    const md = Object.assign(psxMaterial({ side: THREE.DoubleSide, vertexColors: true }), { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+    const ic = new THREE.InstancedMesh(core, mc, arr.length);
+    const ip = P.paint && new THREE.InstancedMesh(P.paint, mp, arr.length);
+    const id = P.detail && new THREE.InstancedMesh(P.detail, md, arr.length);
+    arr.forEach((c, i) => {
+      const a = c.a, ca = Math.cos(a), sa = Math.sin(a), wb = L * 0.3, tw = W * 0.4;
+      const zf = (ground.at(c.x + ca * wb - sa * tw, c.y + sa * wb + ca * tw) + ground.at(c.x + ca * wb + sa * tw, c.y + sa * wb - ca * tw)) / 2;
+      const zr = (ground.at(c.x - ca * wb - sa * tw, c.y - sa * wb + ca * tw) + ground.at(c.x - ca * wb + sa * tw, c.y - sa * wb - ca * tw)) / 2;
+      const zl = ground.at(c.x - sa * tw, c.y + ca * tw), zrt = ground.at(c.x + sa * tw, c.y - ca * tw), z = (zf + zr) / 2 - 0.02;
+      e.set(Math.atan2(zl - zrt, 2 * tw), a, Math.atan2(zf - zr, 2 * wb)); q.setFromEuler(e);
+      m4.compose(V(c.x, c.y, z), q, new THREE.Vector3(1, 1, 1));
+      ic.setMatrixAt(i, m4);
+      if (ip) { ip.setMatrixAt(i, m4); ip.setColorAt(i, new THREE.Color(PAINT[c.c] ?? 0xcccccc)); }
+      if (id) { id.setMatrixAt(i, m4); if (arr.some(q => q.burnt)) id.setColorAt(i, new THREE.Color(c.burnt ? 0x3a302c : 0xffffff)); }
+      col.addBox(c.x, c.y, L - 0.2, W - 0.1, a, { zTop: z + H - 0.05, kind: 'car' });
+      col.addPlatform(boxPlatform(c.x, c.y, L - 0.6, W - 0.3, a, z + H - 0.05));
+    });
+    for (const im of [ic, ip, id]) { if (!im) continue; im.frustumCulled = true; im.computeBoundingSphere(); if (im.boundingSphere) im.boundingSphere.radius += 4; im.name = 'confed-car-' + m; grp.add(im); }
+  }
+  scene.add(grp);
+  grp.userData.n = list.length;
 }
 
 export function buildMalls({ scene, ground, col, INT, life, MS, player: P, props, camera }) {
