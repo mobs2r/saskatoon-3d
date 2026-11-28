@@ -10,7 +10,7 @@
 //    stud frames, OSB + house wrap, trusses, temp fencing, porta-potties, lumber / drywall / roll-off bins. All solid, all collidable;
 //    door openings are real gaps, the slab and lumber are ledges you can skate.
 import * as THREE from 'three';
-import { V, Geo, obb } from './world.js';
+import { V, Geo, obb, ringPlatform } from './world.js';
 import { psxMaterial } from './psx.js';
 
 const C = (h) => new THREE.Color(h);
@@ -19,6 +19,7 @@ function ctex(w, h, draw) { const c = document.createElement('canvas'); c.width 
 const cen = (f) => [f.reduce((s, p) => s + p[0], 0) / f.length, f.reduce((s, p) => s + p[1], 0) / f.length];
 const frame = (o) => ({ cx: o.cu * o.ux - o.cv * o.uy, cy: o.cu * o.uy + o.cv * o.ux, ux: o.ux, uy: o.uy, hu: o.hu, hv: o.hv });
 
+export const WEBSTER_ID = 1452773101;
 export const MAIN_SITE = { cx: -478, cy: 410, ux: 1, uy: 0, hu: 10.5, hv: 7.5, garage: true, label: 'mission alley (west side, behind 11th St)' };
 export const TENTH_CARS = [
   { m: 'sunfire', x: -470.9, y: 360.2, a: 92, c: 'white' },    // the white Sebring by the white shed-garage (bw67/68)
@@ -30,15 +31,15 @@ const TINT = {
   1449278456: ['#eceae2', '#55534e'],   // white shed-garage
   1449278419: ['#b8b2a4', '#4a4642'], 1449278420: ['#9a8a74', '#4a3e34'],
   1449278453: ['#8c8a84', '#3a3836'],   // the old grey house (boarded)
-  1452773101: ['#d8c9a6', '#8a8070'],   // beige 6-storey (bw62/64)
   1452773096: ['#7a4632', '#4a4038'],   // brown-brick walk-up (bw52)
 };
 // called BEFORE buildBuildings: tints + heights + which footprints the construction sites replace
 export function preTenth(S) {
   S.tint ||= {}; Object.assign(S.tint, TINT);
   for (const r of S.roads) if ([256402689, 256402645, 256402904, 256402152, 256403027].includes(r.id)) r.s = 'gravel';   // + the Penthouse back lane (refs/penthouse_south: gravel/dirt alley)   // the mission alley is gravel (bw67–70)
-  const B = (id) => S.buildings.find(b => b.id === id); const a6 = B(1452773101); if (a6) a6.e = 17.4;
-  const skip = [1449278436, 1449278429]; S.__sites = [MAIN_SITE];
+  const B = (id) => S.buildings.find(b => b.id === id);
+  // penthouse_fix: 1452773101 = 804 McPherson Ave = the 1908 Webster Block (mock-Tudor, 3 storeys + attic; Apr 2009 Street View bw62 + 2010 photo), NOT a 6-storey beige block. Built by hand in buildTenth.
+  const skip = [1449278436, 1449278429, WEBSTER_ID]; S.__sites = [MAIN_SITE];
   const pick = (x, y, filt) => { let best = null, bd = 1e9; for (const b of S.buildings) { if (b.k !== 'house' || skip.includes(b.id)) continue; const [cx, cy] = cen(b.f); if (filt && !filt(cx, cy)) continue; const d = Math.hypot(cx - x, cy - y); if (d < bd) { bd = d; best = b; } } return best; };
   for (const [x, y, label, filt] of [[-300, 336, '10th St (north side)', (cx, cy) => cy > 328 && cy < 350], [-420, -250, 'Buena Vista', null]]) {
     const b = pick(x, y, filt); if (!b) continue; const o = obb(b.f); if (!o) continue; skip.push(b.id); const fr = frame(o); S.__sites.push({ ...fr, hu: Math.max(4.5, fr.hu), hv: Math.max(4, fr.hv), label, id: b.id });
@@ -72,7 +73,8 @@ export function buildTenth({ scene, S, ground, col }) {
     for (const sd of [-1, 1]) for (let f = 1; f < floors; f++) for (let k = 0; k < per; k++) { const u = -hl + (k + 0.5) * (2 * hl / per), x = fr.cx + ax[0] * u - ax[1] * sd * (hs + 0.75), y = fr.cy + ax[1] * u + ax[0] * sd * (hs + 0.75), z = gmin + z0 + f * fh;
       box(x, y, z, 3.0, 1.5, 0.16, an, conc); if (glass) box(x - ax[1] * sd * 0.72, y + ax[0] * sd * 0.72, z + 0.16, 3.0, 0.04, 0.95, an, C(0x7a9aa4)); else { box(x - ax[1] * sd * 0.72, y + ax[0] * sd * 0.72, z + 1.0, 3.0, 0.05, 0.05, an, dark); for (let q = -6; q <= 6; q++) box(x - ax[1] * sd * 0.72 + ax[0] * q * 0.24, y + ax[0] * sd * 0.72 + ax[1] * q * 0.24, z + 0.16, 0.03, 0.03, 0.84, an, dark); }
       for (const e of [-1.5, 1.5]) box(x + ax[0] * e, y + ax[1] * e, z + 0.16, 0.05, 1.5, 0.9, an, dark); counts.balconies++; } };
-  balconies(1452773101, 6, 2.8, 0.6, 5, true); balconies(1452773096, 3, 2.8, 0.6, 4, false);
+  balconies(1452773096, 3, 2.8, 0.6, 4, false);
+  try { counts.webster = websterBlock({ S, grp, col, gz }); } catch (e) { console.warn('webster', e); }
 
   // ===================== THE MISSION ALLEY =====================
   const AX = -465;
@@ -188,4 +190,110 @@ export function buildTenth({ scene, S, ground, col }) {
   // lights go in once the day/night system exists
   (window.__TICKS ||= []).push(function addL() { if (!window.__DAY) return; for (const L of lights) window.__DAY.addLight(L); const i = window.__TICKS.indexOf(addL); if (i >= 0) window.__TICKS.splice(i, 1); });
   return { grp, counts, sites, mainSite: MAIN_SITE };
+}
+
+
+// ===================== THE WEBSTER BLOCK (804 McPherson Ave; later Dunrobin Apartments, now McPherson Court) =====================
+// Built 1908 (David Webster). Mock-Tudor walk-up across McPherson from the Penthouse: cream stucco, dark-brown half-timbering and window
+// trim, three storeys over a half-sunk ground floor, steep grey-shingle roof with front gables (stepped at the south end) and east dormers,
+// brick chimney, wooden rear balconies + stairs. Refs: Apr 2009 Street View bw62 (741 McPherson Ave), June 2010 photo of the block
+// (Wikimedia Commons 'Saskatoon Webster Block McPherson Court 2010', CC BY-SA 3.0, Canadian2006), r4notes/penthouse_fix/.
+function wtex(w, h, draw) { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.NearestFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; }
+export function websterBlock({ S, grp, col, gz }) {
+  const bd = S.buildings.find(b => b.id === WEBSTER_ID); if (!bd) return 0;
+  let ring = bd.f.map(p => [p[0], p[1]]); { let A = 0; for (let i = 0; i < ring.length; i++) { const p = ring[i], q = ring[(i + 1) % ring.length]; A += p[0] * q[1] - q[0] * p[1]; } if (A < 0) ring.reverse(); }
+  let gsum = 0; for (const p of ring) gsum += gz(p[0], p[1]); const gA = gsum / ring.length;
+  const STO = 2.9, Z0 = gA - 0.6, ZE = Z0 + 3 * STO, TAN = 1.19, RUN = 3.7, DECK = ZE + RUN * TAN, TE = (DECK - (ZE - 0.3)) / RUN;   // 50-degree slopes; flat deck behind them
+  const STUC = '#d9d0ae', TIMB = '#47302a', SASH = '#e9e6da', GLASS = '#56707e';
+  const noise = (g, w, h, n) => { for (let i = 0; i < n; i++) { g.fillStyle = Math.random() < 0.5 ? 'rgba(90,70,30,0.10)' : 'rgba(255,245,200,0.10)'; g.fillRect(Math.random() * w, Math.random() * h, 2, 1); } };
+  const win = (g, x, y, w, h) => { g.fillStyle = TIMB; g.fillRect(x - 4, y - 4, w + 8, h + 8); g.fillStyle = SASH; g.fillRect(x, y, w, h); g.fillStyle = GLASS; g.fillRect(x + 3, y + 3, w - 6, h - 6); g.fillStyle = SASH; g.fillRect(x + w / 2 - 1.5, y, 3, h); g.fillRect(x, y + h * 0.4, w, 3); };
+  const T = {
+    up: wtex(128, 128, (g, w, h) => { g.fillStyle = STUC; g.fillRect(0, 0, w, h); noise(g, w, h, 500); g.fillStyle = TIMB; g.fillRect(0, h - 9, w, 9); g.fillRect(0, 0, w, 3); g.fillRect(0, 0, 4, h); g.fillRect(w - 4, 0, 4, h); win(g, 36, 28, 56, 64); g.fillRect(w / 2 - 2, 0, 4, 22); }),
+    low: wtex(128, 128, (g, w, h) => { g.fillStyle = STUC; g.fillRect(0, 0, w, h); noise(g, w, h, 500); g.fillStyle = TIMB; g.fillRect(0, h - 9, w, 9); g.fillRect(0, 0, w, 3); g.fillRect(0, 0, 4, h); g.fillRect(w - 4, 0, 4, h); win(g, 34, 56, 60, 36); }),
+    base: wtex(32, 32, (g, w, h) => { g.fillStyle = '#8c8a82'; g.fillRect(0, 0, w, h); noise(g, w, h, 80); }),
+    gable: wtex(128, 128, (g, w, h) => { g.fillStyle = STUC; g.fillRect(0, 0, w, h); noise(g, w, h, 400); g.strokeStyle = TIMB; g.lineWidth = 7; g.beginPath(); g.moveTo(1, h); g.lineTo(w / 2, 2); g.lineTo(w - 1, h); g.stroke(); g.lineWidth = 5; g.beginPath(); g.moveTo(w / 2, 0); g.lineTo(w / 2, h); g.moveTo(w * 0.28, h); g.lineTo(w / 2, h * 0.52); g.moveTo(w * 0.72, h); g.lineTo(w / 2, h * 0.52); g.stroke(); g.fillStyle = TIMB; g.fillRect(0, h - 8, w, 8); win(g, w / 2 - 14, h * 0.58, 28, 30); }),
+    roof: wtex(64, 64, (g, w, h) => { g.fillStyle = '#4d4e53'; g.fillRect(0, 0, w, h); for (let y = 0; y < h; y += 8) { g.fillStyle = 'rgba(0,0,0,0.28)'; g.fillRect(0, y, w, 2); for (let x = (y / 8 % 2) * 8; x < w; x += 16) g.fillRect(x, y, 1, 8); } noise(g, w, h, 160); }),
+    brick: wtex(32, 32, (g, w, h) => { g.fillStyle = '#7e4a38'; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(0,0,0,0.3)'; for (let y = 0; y < h; y += 4) g.fillRect(0, y, w, 1); }),
+    door: wtex(64, 96, (g, w, h) => { g.fillStyle = TIMB; g.fillRect(0, 0, w, h); g.fillStyle = '#6a4636'; g.fillRect(6, 6, w - 12, h - 6); g.fillStyle = GLASS; g.fillRect(14, 14, w - 28, 40); g.fillStyle = TIMB; g.fillRect(w / 2 - 1.5, 14, 3, 40); g.fillRect(14, 32, w - 28, 3); }),
+    wood: wtex(32, 32, (g, w, h) => { g.fillStyle = '#d6c47e'; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(70,50,20,0.25)'; for (let x = 0; x < w; x += 4) g.fillRect(x, 0, 1, h); }),
+  };
+  const G = {}; for (const k of Object.keys(T)) G[k] = new Geo(false, false);
+  const sh = new THREE.Vector3(), nv = new THREE.Vector3(), tv = new THREE.Vector3();
+  // quad / triangle that always face the hint direction (hint in three space)
+  const Q = (g, pts, uv, hint) => { nv.subVectors(pts[1], pts[0]).cross(tv.subVectors(pts[3], pts[0])); if (nv.dot(hint) < 0) { g.quad(pts[3], pts[2], pts[1], pts[0], [uv[6], uv[7], uv[4], uv[5], uv[2], uv[3], uv[0], uv[1]]); } else g.quad(pts[0], pts[1], pts[2], pts[3], uv); };
+  const TR = (g, pts, uv, hint) => { nv.subVectors(pts[1], pts[0]).cross(tv.subVectors(pts[2], pts[0])); if (nv.dot(hint) < 0) g.triangle(pts[0], pts[2], pts[1], [uv[0], uv[1], uv[4], uv[5], uv[2], uv[3]]); else g.triangle(pts[0], pts[1], pts[2], uv); };
+  const UP = new THREE.Vector3(0, 1, 0), out3 = (nx, ny) => new THREE.Vector3(nx, 0, -ny);
+  // ---- walls: concrete foundation, then 3 stucco storeys (low half-sunk ground floor), per footprint edge
+  for (let i = 0; i < ring.length; i++) {
+    const p = ring[i], q = ring[(i + 1) % ring.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (L < 0.15) continue;
+    const nx = (q[1] - p[1]) / L, ny = -(q[0] - p[0]) / L, hint = out3(nx, ny), gp = gz(p[0], p[1]), gq = gz(q[0], q[1]);
+    const u1 = L > 1.8 ? Math.max(1, Math.round(L / 3.4)) : 0.5;
+    if (Math.min(gp, gq) - 0.5 < Z0) Q(G.base, [V(p[0], p[1], gp - 0.5), V(q[0], q[1], gq - 0.5), V(q[0], q[1], Math.max(Z0, gq - 0.4)), V(p[0], p[1], Math.max(Z0, gp - 0.4))], [0, 0, L / 3, 0, L / 3, 1, 0, 1], hint);
+    for (let k = 0; k < 3; k++) { const za = Z0 + k * STO, zb = za + STO; if (gp > zb && gq > zb) continue;
+      Q(k === 0 ? G.low : G.up, [V(p[0], p[1], za), V(q[0], q[1], za), V(q[0], q[1], zb), V(p[0], p[1], zb)], [0, 0, u1, 0, u1, 1, 0, 1], hint); }
+  }
+  // ---- roofs
+  const rq = (a, b, c, d, uvs) => Q(G.roof, [a, b, c, d], uvs, UP);
+  const slopeUV = (len, run) => [0, 0, len / 4, 0, len / 4, run / 4, 0, run / 4];
+  // main block: hip with a flat deck (outer rect = wall rect + 0.5 m eave)
+  { const X0 = -563.0, X1 = -543.3, Y0 = 293.5, Y1 = 308.5, ez = ZE - 0.3, dz = DECK, d = RUN;
+    const c = (x, y, z) => V(x, y, z);
+    rq(c(X0, Y0, ez), c(X1, Y0, ez), c(X1 - d, Y0 + d, dz), c(X0 + d, Y0 + d, dz), slopeUV(X1 - X0, d));
+    rq(c(X1, Y1, ez), c(X0, Y1, ez), c(X0 + d, Y1 - d, dz), c(X1 - d, Y1 - d, dz), slopeUV(X1 - X0, d));
+    rq(c(X0, Y1, ez), c(X0, Y0, ez), c(X0 + d, Y0 + d, dz), c(X0 + d, Y1 - d, dz), slopeUV(Y1 - Y0, d));
+    rq(c(X1, Y0, ez), c(X1, Y1, ez), c(X1 - d, Y1 - d, dz), c(X1 - d, Y0 + d, dz), slopeUV(Y1 - Y0, d));
+    rq(c(X0 + d, Y0 + d, dz), c(X1 - d, Y0 + d, dz), c(X1 - d, Y1 - d, dz), c(X0 + d, Y1 - d, dz), [0, 0, 3, 0, 3, 2, 0, 2]);
+    // brick chimney through the deck + the east dormers
+    const cx = -552.2, cy = 300.2; for (const [dx, dy, ox, oy] of [[0.55, 0, 0, 1], [-0.55, 0, 0, -1], [0, 0.55, -1, 0], [0, -0.55, 1, 0]]) { const a = dy === 0 ? [cx + dx, cy - 0.55, cx + dx, cy + 0.55] : [cx - 0.55, cy + dy, cx + 0.55, cy + dy]; Q(G.brick, [V(a[0], a[1], DECK - 0.2), V(a[2], a[3], DECK - 0.2), V(a[2], a[3], DECK + 2.6), V(a[0], a[1], DECK + 2.6)], [0, 0, 1, 0, 1, 2, 0, 2], out3(ox, oy)); }
+    Q(G.brick, [V(cx - 0.6, cy - 0.6, DECK + 2.6), V(cx + 0.6, cy - 0.6, DECK + 2.6), V(cx + 0.6, cy + 0.6, DECK + 2.6), V(cx - 0.6, cy + 0.6, DECK + 2.6)], [0, 0, 1, 0, 1, 1, 0, 1], UP);
+    const slopeZ = (x) => ZE - 0.3 + (X1 - x) * TE;   // east slope height at x
+    for (const yc of [297.4, 301.4, 305.4]) { const xf = -543.85, hw = 1.25, zb = ZE + 0.15, zr = zb + 2.2, zA = zr + 1.0;
+      Q(G.up, [V(xf, yc - hw, zb), V(xf, yc + hw, zb), V(xf, yc + hw, zr), V(xf, yc - hw, zr)], [0, 0, 0.75, 0, 0.75, 0.8, 0, 0.8], out3(1, 0));   // dormer face: walls with a window
+      TR(G.gable, [V(xf, yc - hw, zr), V(xf, yc + hw, zr), V(xf, yc, zA)], [0, 0, 1, 0, 0.5, 0.7], out3(1, 0));
+      const xb = X1 - (zA + 0.2 - (ZE - 0.3)) / TE - 0.1;
+      for (const sg of [-1, 1]) { rq(c(xf + 0.25, yc + sg * (hw + 0.2), zr - 0.15), c(xf + 0.25, yc, zA + 0.1), c(xb, yc, zA + 0.1), c(xb, yc + sg * (hw + 0.2), zr - 0.15), [0, 0, 1, 0, 1, 2, 0, 2]);
+        const xc = X1 - (zr + 0.1 - (ZE - 0.3)) / TE; Q(G.up, [V(xf, yc + sg * hw, Math.max(zb, slopeZ(xf))), V(xf, yc + sg * hw, zr), V(xc, yc + sg * hw, zr), V(xc, yc + sg * hw, slopeZ(xc))], [0, 0, 0.5, 0, 0.5, 0.5, 0, 0.5], out3(0, sg)); } }
+  }
+  // gabled wings: ridge axis 'y' (N-S, gable ends face N/S) or 'x'
+  const gable = (x0, x1, y0, y1, axis, rise, gzTop, endA, endB) => {
+    const ov = 0.45, z = ZE - 0.3, c = (x, y, zz) => V(x, y, zz);
+    if (axis === 'y') { const xm = (x0 + x1) / 2, r = ZE + rise;
+      rq(c(x0 - ov, y0 - ov, z), c(x0 - ov, y1 + ov, z), c(xm, y1 + ov, r), c(xm, y0 - ov, r), [0, 0, (y1 - y0) / 4, 0, (y1 - y0) / 4, 2, 0, 2]);
+      rq(c(x1 + ov, y1 + ov, z), c(x1 + ov, y0 - ov, z), c(xm, y0 - ov, r), c(xm, y1 + ov, r), [0, 0, (y1 - y0) / 4, 0, (y1 - y0) / 4, 2, 0, 2]);
+      if (endB) TR(G.gable, [V(x1, y1, ZE), V(x0, y1, ZE), V(xm, y1, r)], [0, 0, 1, 0, 0.5, 1], out3(0, 1));
+      if (endA) TR(G.gable, [V(x0, y0, ZE), V(x1, y0, ZE), V(xm, y0, r)], [0, 0, 1, 0, 0.5, 1], out3(0, -1));
+    } else { const ym = (y0 + y1) / 2, r = ZE + rise;
+      rq(c(x0 - ov, y0 - ov, z), c(x1 + ov, y0 - ov, z), c(x1 + ov, ym, r), c(x0 - ov, ym, r), [0, 0, (x1 - x0) / 4, 0, (x1 - x0) / 4, 2, 0, 2]);
+      rq(c(x1 + ov, y1 + ov, z), c(x0 - ov, y1 + ov, z), c(x0 - ov, ym, r), c(x1 + ov, ym, r), [0, 0, (x1 - x0) / 4, 0, (x1 - x0) / 4, 2, 0, 2]);
+      if (endB) TR(G.gable, [V(x1, y0, ZE), V(x1, y1, ZE), V(x1, ym, r)], [0, 0, 1, 0, 0.5, 1], out3(1, 0));
+      if (endA) TR(G.gable, [V(x0, y1, ZE), V(x0, y0, ZE), V(x0, ym, r)], [0, 0, 1, 0, 0.5, 1], out3(-1, 0));
+    } };
+  gable(-552.6, -543.75, 306.0, 312.15, 'y', 4.425 * TAN + 0.2, 0, false, true);        // north front gable (faces 10th St E)
+  gable(-565.8, -549.65, 286.4, 293.6, 'x', 3.6, 0, true, true);                           // south block, ridge E-W, gable ends W + E
+  gable(-562.7, -556.45, 280.05, 286.5, 'y', 3.1 * TAN, 0, true, false);                  // stepped south gable (W1)
+  // small lean-over for the notch between the south block and W1 (flat tar roof)
+  Q(G.roof, [V(-556.4, 284.5, ZE + 0.05), V(-549.65, 284.5, ZE + 0.05), V(-549.65, 286.5, ZE + 0.05), V(-556.4, 286.5, ZE + 0.05)], [0, 0, 2, 0, 2, 1, 0, 1], UP);
+  // ---- wooden rear balconies + stair on the south face of W1 (y = 280.05): two levels over the half-sunk ground floor
+  { const y0 = 280.05, xa = -562.7, xb = -556.5, yc = (a, b) => (a + b) / 2;
+    const slab = (x0, x1, ya, yb, zz, t = 0.18) => { for (const f of [[x0, ya, x1, ya, 0, -1], [x1, yb, x0, yb, 0, 1], [x0, yb, x0, ya, -1, 0], [x1, ya, x1, yb, 1, 0]]) Q(G.wood, [V(f[0], f[1], zz - t), V(f[2], f[3], zz - t), V(f[2], f[3], zz), V(f[0], f[1], zz)], [0, 0, 2, 0, 2, 0.2, 0, 0.2], out3(f[4], f[5])); Q(G.wood, [V(x0, ya, zz), V(x1, ya, zz), V(x1, yb, zz), V(x0, yb, zz)], [0, 0, 3, 0, 3, 1, 0, 1], UP); };
+    for (const k of [1, 2]) { const zz = Z0 + k * STO - 0.1; slab(xa, xb, y0 - 1.5, y0, zz);
+      const rz = zz + 1.0; for (const [ax, ay, bx, by, ox, oy] of [[xa, y0 - 1.5, xb, y0 - 1.5, 0, -1], [xa, y0 - 1.5, xa, y0, -1, 0], [xb, y0 - 1.5, xb, y0, 1, 0]]) { Q(G.wood, [V(ax, ay, zz), V(bx, by, zz), V(bx, by, rz), V(ax, ay, rz)], [0, 0, 6, 0, 6, 0.9, 0, 0.9], out3(ox, oy)); Q(G.wood, [V(bx, by, zz), V(ax, ay, zz), V(ax, ay, rz), V(bx, by, rz)], [0, 0, 6, 0, 6, 0.9, 0, 0.9], out3(-ox, -oy)); } }
+    for (const [px, py] of [[xa + 0.1, y0 - 1.45], [xb - 0.1, y0 - 1.45], [xa + 0.1, y0 - 0.1], [xb - 0.1, y0 - 0.1]]) { const bz = gz(px, py) - 0.3, tz = Z0 + 2 * STO + 1.1; G.wood.box(px, (bz + tz) / 2, -py, 0.16, tz - bz, 0.16, 0); }
+    // dark steel stair zig-zag down the east side
+    const gs = gz(xb + 0.5, y0 - 3.0); for (let s = 0; s < 8; s++) { const t0 = s / 8, t1 = (s + 1) / 8; G.base.box(xb + 0.5 + t0 * 0.0, Z0 + 2 * STO - 0.1 - (t0 + t1) / 2 * (Z0 + 2 * STO - 0.1 - gs), -(y0 - 0.2 - (t0 + t1) / 2 * 3.0), 0.9, 0.12, 0.45, 0); }
+  }
+  // ---- north door: raised concrete stoop + steps (ground falls away to 10th St E), dark-timber porch roof
+  { const px = -557.6, py = 307.85, gS = gz(px, py + 4.2), zs = Z0 - 0.2;
+    G.base.box(px, (gS - 0.4 + zs) / 2, -(py + 0.9), 2.6, zs - gS + 0.4, 1.8, 0); col.addBox(px, py + 0.9, 2.6, 1.8, 0, { zTop: zs, kind: 'ledge' });
+    const NS = 5; for (let s2 = 1; s2 <= NS; s2++) { const zt = zs - s2 * (zs - gS) / (NS + 0.5), yy = py + 1.8 + (s2 - 0.5) * 0.45; G.base.box(px, (gS - 0.4 + zt) / 2, -yy, 2.0, zt - gS + 0.4, 0.45, 0); col.addBox(px, yy, 2.0, 0.45, 0, { zTop: zt, kind: 'ledge' }); }
+    Q(G.door, [V(px - 0.9, py + 0.03, zs), V(px + 0.9, py + 0.03, zs), V(px + 0.9, py + 0.03, zs + 2.4), V(px - 0.9, py + 0.03, zs + 2.4)], [0, 0, 1, 0, 1, 1, 0, 1], out3(0, 1));
+    for (const dx of [-1.15, 1.15]) G.wood.box(px + dx, zs + 1.45, -(py + 1.6), 0.18, 2.9, 0.18, 0);
+    const pr = (a, b, c, d) => Q(G.roof, [a, b, c, d], [0, 0, 1, 0, 1, 1, 0, 1], UP);
+    pr(V(px - 1.5, py + 1.9, zs + 2.85), V(px + 1.5, py + 1.9, zs + 2.85), V(px + 1.5, py, zs + 3.6), V(px - 1.5, py, zs + 3.6)); }
+  const mk = (g, map, side = THREE.FrontSide) => { const geo = g.build(); if (!geo) return; const m = new THREE.Mesh(geo, psxMaterial({ map, side })); m.frustumCulled = false; m.name = 'webster_' + map.uuid.slice(0, 4); grp.add(m); };
+  mk(G.up, T.up); mk(G.low, T.low); mk(G.base, T.base, THREE.DoubleSide); mk(G.gable, T.gable); mk(G.roof, T.roof, THREE.DoubleSide); mk(G.brick, T.brick); mk(G.wood, T.wood, THREE.DoubleSide); mk(G.door, T.door);
+  // solid: footprint wall ring + a walkable deck
+  col.addRing(ring, true, { zTop: DECK, kind: 'building' });
+  col.addPlatform(ringPlatform(ring, DECK, null, 'flat', 0));
+  return 1;
 }
