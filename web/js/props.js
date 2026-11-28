@@ -122,7 +122,11 @@ export function buildProps({ scene, S, ground, col, player: P, life: L, MS }) {
     P.oneShot?.('OverhandThrow', 0.55); P.loadout[slot] = null; if (P.cond) delete P.cond[slot]; const SV = MS.S; if (SV) { SV.loadout = { ...P.loadout }; SV.lc = { ...(P.cond || {}) }; }
     setTimeout(() => { const heavy = !!pr.heavy, sp = heavy ? 7.5 : 14, pitch = -(window.__G?.cam?.pitch ?? -0.15), mesh = propModel(pr.key); grp.add(mesh);
       const z0 = P.z + 1.6, x0 = P.p.x + Math.cos(P.yaw) * 0.5, y0 = P.p.y + Math.sin(P.yaw) * 0.5;
-      shots.push({ name, pr, mesh, x: x0, y: y0, z: z0, vx: Math.cos(P.yaw) * sp, vy: Math.sin(P.yaw) * sp, vz: (heavy ? 3.2 : 4.2) + Math.max(-0.3, Math.min(0.6, pitch)) * 6, spin: 0, t: 0, hit: new Set() }); sfx('thud', 0.25); }, 330);
+      const S0 = { name, pr, mesh, x: x0, y: y0, z: z0, vx: Math.cos(P.yaw) * sp, vy: Math.sin(P.yaw) * sp, vz: (heavy ? 3.2 : 4.2) + Math.max(-0.3, Math.min(0.6, pitch)) * 6, spin: 0, t: 0, hit: new Set() };
+      if (pr.dr?.atk?.t === 'throw') {   // DR: combo throwables lob onto the nearest zombie in front (within 16 m / 30 deg) so a molotov lands ON the crowd, not short
+        let best = null, bd = 1e9; for (const z of [...(L?.zombies || []), ...(MS.zombies || [])]) { const u = z.userData; if (u.dead || !z.parent) continue; const zx = u.x ?? z.position.x, zy = u.y ?? -z.position.z, dx = zx - x0, dy = zy - y0, d = Math.hypot(dx, dy); if (d < 1.5 || d > 16 || (dx * Math.cos(P.yaw) + dy * Math.sin(P.yaw)) / d < 0.86) continue; if (d < bd) { bd = d; best = { x: zx, y: zy, z: z.position.y }; } }
+        if (best) { const T = Math.max(0.35, bd / 13), dx = best.x - x0, dy = best.y - y0; S0.vx = dx / T; S0.vy = dy / T; S0.vz = (best.z + 0.3 - z0) / T + 0.5 * 15 * T; } }
+      shots.push(S0); sfx('thud', 0.25); }, 330);
     return true;
   }
   addEventListener('keydown', (e) => { if (e.repeat || MS.blocking || P.paused || window.__INV?.open || P.driving || L?.dead) return;
@@ -143,7 +147,7 @@ export function buildProps({ scene, S, ground, col, player: P, life: L, MS }) {
     broke(Pl, slot, name) { const key = PROPS[name]?.key; Pl.loadout[slot] = null; if (Pl.cond) delete Pl.cond[slot]; const SV = MS.S; if (SV) { SV.loadout = { ...Pl.loadout }; SV.lc = { ...(Pl.cond || {}) }; }
       const fr = PROPS[name]?.thr?.fragile; debris(Pl.p.x + Math.cos(Pl.yaw) * 0.8, Pl.p.y + Math.sin(Pl.yaw) * 0.8, Pl.z + 1.1, key, fr ? 16 : 12, fr); MS.pop(`${name.toUpperCase()} BROKE!`, '#ff9040'); window.__sfxBreak?.(); L?.noise?.(Pl.p.x, Pl.p.y, 14); },
     inLane, near: () => near, count: () => [...all()].length, taken, loose, shots, stream,
-    place(nameOrKey, x, y, yaw = 0, fixed = true, z) { let n = PROPS[nameOrKey] ? nameOrKey : NAME_OF[nameOrKey]; const sw = SWAP[n];   // DR: ~55% of a shop's stock becomes related combo ingredients (deterministic per spot, cycles so every ingredient shows up)
+    place(nameOrKey, x, y, yaw = 0, fixed = true, z) { (window.__DRSPOTS ||= []).push({ x, y, yaw, z }); let n = PROPS[nameOrKey] ? nameOrKey : NAME_OF[nameOrKey]; const sw = SWAP[n];   // DR: ~55% of a shop's stock becomes related combo ingredients (deterministic per spot, cycles so every ingredient shows up)
       if (sw?.length && fixed && hs(x, y, 3) < 0.55) { swapN[n] = (swapN[n] || 0) + 1; n = sw[(swapN[n] + Math.floor(hs(y, x, 5) * 3)) % sw.length]; }
       return dropToWorld(n, x, y, yaw, 0, fixed, z); },   // m29 malls: stocked shop junk   // m29 malls: stocked shop junk
     spawnNear(key, dx = 2, dy = 0) { dropToWorld(NAME_OF[key], P.p.x + dx, P.p.y + dy, 0); },   // QA

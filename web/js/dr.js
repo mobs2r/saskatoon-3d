@@ -17,6 +17,9 @@ import { reactHit } from './npc.js';
 import { sever, initGore } from './gore.js';
 import { sfx } from './dialogue.js';
 import { wearHeld } from './gtahud.js';
+import { installEscort } from './escort.js';
+import { installBoss } from './boss.js';
+import { installFood } from './foodheal.js';
 
 const LV_PP = (l) => Math.round(2500 * Math.pow(Math.max(0, l - 1), 1.55));   // total PP needed to reach level l
 const MAXLV = 50;
@@ -35,7 +38,7 @@ export function installDR({ scene, ground, col, player: P, life: L, MS, props })
   const MB = new Map(), SHARED = new WeakSet(); const mb = (c, o = 1) => { const k = c + o; let m = MB.get(k); if (!m) { MB.set(k, m = new THREE.MeshBasicMaterial({ color: new THREE.Color(c), transparent: o < 1, opacity: o, depthWrite: o >= 1 })); SHARED.add(m); } return m; };
   const fxg = new THREE.Group(); fxg.name = 'drfx'; scene.add(fxg);
   const vfx = [];   // {m, t, dur, f(m,k)}
-  const addV = (m, dur, f, parent = fxg) => { if (m.material && SHARED.has(m.material) && m.material.transparent) { m.material = m.material.clone(); m.userData.ownMat = true; } parent.add(m); vfx.push({ m, t: 0, dur, f }); return m; };   // fading vfx get their own material copy (cached ones are shared)
+  const addV = (m, dur, f, parent = fxg) => { if (m.material && SHARED.has(m.material) && m.material.transparent) { m.material = m.material.clone(); m.userData.ownMat = true; } else if (m.material && !SHARED.has(m.material) && m.material !== FQ && m.material !== AQ && !m.material.map) m.userData.ownMat = true; parent.add(m); vfx.push({ m, t: 0, dur, f }); return m; };   // fading vfx get their own material copy (cached ones are shared)
   const box = new THREE.BoxGeometry(1, 1, 1), sph = new THREE.SphereGeometry(1, 8, 6), cone = new THREE.ConeGeometry(1, 1, 8, 1, true);
   // ---------- PP / levels ----------
   let ppAcc = 0, ppT = 0;
@@ -74,9 +77,19 @@ export function installDR({ scene, ground, col, player: P, life: L, MS, props })
   const addM = (c, o) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c), transparent: true, opacity: o, blending: THREE.AdditiveBlending, depthWrite: false });
   const FO = addM('#ff5a10', 0.75), FI = addM('#ffd040', 0.9), AO = addM('#3ad83a', 0.7), AI = addM('#d8ff7a', 0.85); SHARED.add(FO);
   // additive two-layer flame (outer orange, inner yellow core) so fire reads as fire, not as a traffic cone; flick() each frame
-  function flame(acid = false) { const g = new THREE.Group(); for (const [m, s, k] of [[acid ? AO : FO, 1, 0], [acid ? AI : FI, 0.55, 1], [acid ? AO : FO, 0.6, 2]]) { const o = new THREE.Mesh(cone, m); o.scale.set(s, s * (k === 2 ? 0.7 : 1), s); o.position.set(k === 2 ? 0.25 : 0, (k === 1 ? -0.18 : 0) - (k === 2 ? 0.15 : 0), 0); g.add(o); } g.userData.flick = () => { const c = g.children; c[0].scale.y = 0.85 + Math.random() * 0.35; c[1].scale.y = 0.45 + Math.random() * 0.25; c[2].position.x = Math.sin(performance.now() / 90) * 0.22; }; return g; }
+  // flame sprite: a procedural teardrop gradient on 3 crossed additive quads (reads as fire from any angle, PS2-style)
+  const flameTex = (() => { const c = document.createElement('canvas'); c.width = 64; c.height = 128; const x = c.getContext('2d'); const g = x.createRadialGradient(32, 100, 3, 32, 84, 70);
+    g.addColorStop(0, 'rgba(255,250,210,1)'); g.addColorStop(0.22, 'rgba(255,214,80,1)'); g.addColorStop(0.5, 'rgba(255,110,20,.85)'); g.addColorStop(1, 'rgba(140,20,0,0)'); x.fillStyle = g;
+    x.beginPath(); x.moveTo(32, 2); x.bezierCurveTo(46, 34, 62, 70, 57, 100); x.quadraticCurveTo(32, 130, 7, 100); x.bezierCurveTo(2, 70, 18, 34, 32, 2); x.fill();
+    x.globalCompositeOperation = 'destination-out'; x.beginPath(); x.moveTo(20, 0); x.quadraticCurveTo(24, 40, 14, 58); x.quadraticCurveTo(10, 30, 20, 0); x.fill(); x.beginPath(); x.moveTo(46, 10); x.quadraticCurveTo(42, 44, 51, 62); x.quadraticCurveTo(56, 36, 46, 10); x.fill();
+    const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; return t; })();
+  const quad = new THREE.PlaneGeometry(1, 1); quad.translate(0, 0.5, 0);
+  const fMat = (c) => new THREE.MeshBasicMaterial({ map: flameTex, color: new THREE.Color(c), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  const FQ = fMat('#ffffff'), AQ = fMat('#7dff5a');
+  function flame(acid = false) { const g = new THREE.Group(), m = acid ? AQ : FQ; for (let i = 0; i < 3; i++) { const o = new THREE.Mesh(quad, m); o.rotation.y = i * Math.PI / 3; o.position.y = -0.5; g.add(o); }
+    const ph = Math.random() * 6.28; g.userData.flick = () => { const t = performance.now() / 1000 + ph; g.children.forEach((o, i) => { o.scale.set(0.8 + 0.25 * Math.sin(t * 11 + i * 2), 0.85 + 0.3 * Math.abs(Math.sin(t * 7.3 + i)), 1); }); g.rotation.y += 0.07; }; return g; }
   const fireMat = mb('#ff8a1a', 0.85), iceMat = mb('#bfe8ff', 0.45), boltMat = new THREE.LineBasicMaterial({ color: 0x9ad8ff });
-  function burn(z, dur = 2.5, acid = false) { const u = z.userData; if (u.dead) return; if (!u.burnT) { const f = flame(acid); f.scale.set(0.34, 0.95, 0.34); f.position.y = 1.35; z.add(f); u.flame = f; } u.burnT = Math.max(u.burnT || 0, dur); u.burnBy = acid ? 'acid' : 'fire'; }
+  function burn(z, dur = 1.5, acid = false) { const u = z.userData; if (u.dead) return; if (!u.burnT) { const f = flame(acid); f.scale.set(0.75, 1.35, 0.75); f.position.y = 0.95; z.add(f); u.flame = f; } u.burnT = Math.max(u.burnT || 0, dur); u.burnBy = acid ? 'acid' : 'fire'; }
   function freeze(z, dur = 8) { const u = z.userData; if (u.dead) return; u.frozenT = dur; if (!u.ice) { const m = new THREE.Mesh(box, iceMat); m.scale.set(0.8, 1.95, 0.6); m.position.y = 0.95; z.add(m); u.ice = m; } }
   function shock(z) { const u = z.userData; if (u.dead || u.shockT > 0) return; u.shockT = 0.7; u.stopT = 0.7; const pts = []; for (let i = 0; i < 8; i++) pts.push(new THREE.Vector3((Math.random() - .5) * .5, 0.2 + i * 0.24, (Math.random() - .5) * .5));
     const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), boltMat); z.add(ln); u.bolt = ln; }
@@ -92,7 +105,7 @@ export function installDR({ scene, ground, col, player: P, life: L, MS, props })
     if (u.bossHp > 1) { u.bossHp -= Math.max(1, Math.round((it.mel?.boss || 2) * api.atk)); reactHit(z, from.x, from.y, 0.8); if (u.bossHp > 0) { pop(`${u.bossName || 'BOSS'} — ${u.bossHp} HP`, '#ff8040'); return true; } }
     if (u.frozenT > 0) { initGore(scene, ground); sever(z, 'head', from, { power: 2 }); kill(z, from, 2.2, 'SHATTERED'); pop('SHATTERED!', '#bfe8ff'); return true; }
     for (const f of fx) {
-      if (f.t === 'fire') burn(z, f.dur || 2.5); else if (f.t === 'acid') burn(z, f.dur || 2.5, true); else if (f.t === 'freeze') freeze(z, f.dur || 8); else if (f.t === 'shock') shock(z);
+      if (f.t === 'fire') burn(z, Math.min(1.8, (f.dur || 2.5) * 0.6)); else if (f.t === 'acid') burn(z, Math.min(1.8, (f.dur || 2.5) * 0.6), true); else if (f.t === 'freeze') freeze(z, f.dur || 8); else if (f.t === 'shock') shock(z);   // DR2 pace: lit zombies drop in ~1.5 s
       else if (f.t === 'chain') { let last = z; const done = new Set([z]); for (let i = 0; i < (f.n || 3); i++) { const lp = zpos(last); let best = null, bd = 6; for (const o of alive()) { if (done.has(o)) continue; const p = zpos(o), d = Math.hypot(p.x - lp.x, p.y - lp.y); if (d < bd) { bd = d; best = o; } } if (!best) break; done.add(best); shock(best); boltLine(zpos(last), zpos(best)); last = best; } }
       else if (f.t === 'bucket') { bucketHead(z); return true; }
       else if (f.t === 'legs') { initGore(scene, ground); if (z.userData.rig) sever(z, Math.random() < .5 ? 'legL' : 'legR', from, { power: 1.6, full: true }); }
@@ -164,7 +177,8 @@ export function installDR({ scene, ground, col, player: P, life: L, MS, props })
       if (end) { fxg.remove(s.m); PROJ.splice(i, 1); } }
   }
   function area(x, y, r, fx, it = { name: 'FIRE', mel: { ko: 0.5 } }) { for (const z of alive()) { const p = zpos(z); if (Math.hypot(p.x - x, p.y - y) <= r) hit(z, it, fx, { x, y }); }
-    if (fx.some(f => f.t === 'fire')) for (let i = 0; i < 6; i++) { const m = flame(); m.position.copy(V(x + (Math.random() - .5) * r, y + (Math.random() - .5) * r, ground.at(x, y) + 0.35)); addV(m, 2.5, (mm, k) => { const s = 0.4 * (1 - k) + 0.12; mm.scale.set(s, s * 1.8, s); mm.userData.flick(); }); }
+    if (fx.some(f => f.t === 'fire')) { const gz = ground.at(x, y) + 0.04, pool = new THREE.Mesh(new THREE.CircleGeometry(r * 0.55, 14), addM('#ff6a10', 0.4)); pool.rotation.x = -Math.PI / 2; pool.position.copy(V(x, y, gz)); addV(pool, 3, (mm, k) => { mm.material.opacity = 0.4 * (1 - k * k) * (0.85 + Math.random() * 0.15); });
+      for (let i = 0; i < 11; i++) { const m = flame(), a2 = Math.random() * 6.28, rr = Math.sqrt(Math.random()) * r * 0.5, h = 0.45 + Math.random() * 0.75; m.position.copy(V(x + Math.cos(a2) * rr, y + Math.sin(a2) * rr, ground.at(x, y) + 0.5 * h)); m.userData.h = h; addV(m, 2.6 + Math.random() * 0.6, (mm, k) => { const s2 = mm.userData.h * (1 - k * 0.8); mm.scale.set(s2 * 0.7, s2, s2 * 0.7); mm.userData.flick(); }); } }
     if (fx.some(f => f.t === 'freeze')) { const m = new THREE.Mesh(sph, mb('#e8f6ff', 0.55)); m.position.copy(V(x, y, ground.at(x, y) + 0.5)); addV(m, 0.6, (mm, k) => { mm.scale.setScalar(0.5 + r * k); mm.material.opacity = 0.55 * (1 - k); }); } }
   // ---------- beam / cone / stream ----------
   function beam(it, A) { const f = fwd(), from = { x: P.p.x, y: P.p.y }, Lb = A.len || 30, w = (A.w || 0.06) + 0.45; dispatchEvent(new CustomEvent('exhibit-shot', { detail: { melee: false } }));
@@ -174,7 +188,7 @@ export function installDR({ scene, ground, col, player: P, life: L, MS, props })
     m.position.copy(V(from.x + f.x * L2 / 2, from.y + f.y * L2 / 2, P.z + 1.35 + f.up * L2 / 2)); m.lookAt(V(from.x + f.x * L2, from.y + f.y * L2, P.z + 1.35 + f.up * L2)); addV(m, 0.14, (mm, k) => { mm.material.opacity = 0.8 * (1 - k); });
     wearHeld(P, (A.wear || 4) / Math.max(0.01, it.wear), pop); sfx('thud', 0.5); L.noise?.(P.p.x, P.p.y, 20); }
   function coneAtk(it, A, isStream) { const f = fwd(), from = { x: P.p.x, y: P.p.y }, Lc = A.len || 7, cosA = Math.cos(Math.min(179, (A.arc || 70) / 2) * Math.PI / 180); if (!isStream) dispatchEvent(new CustomEvent('exhibit-shot', { detail: { melee: false } }));
-    for (const z of alive()) { const p = zpos(z), dx = p.x - from.x, dy = p.y - from.y, d = Math.hypot(dx, dy); if (d > Lc || Math.abs(p.z - P.z) > 2.5) continue; if ((A.arc || 70) < 360 && d > 0.3 && (dx * f.x + dy * f.y) / d < cosA) continue; if (isStream && Math.random() < 0.55) continue; hit(z, it, A.fx, from, isStream ? 0.5 : 1); }
+    for (const z of alive()) { const p = zpos(z), dx = p.x - from.x, dy = p.y - from.y, d = Math.hypot(dx, dy); if (d > Lc || Math.abs(p.z - P.z) > 2.5) continue; if ((A.arc || 70) < 360 && d > 0.3 && (dx * f.x + dy * f.y) / d < cosA) continue; if (isStream && Math.random() < 0.3) continue; hit(z, it, A.fx, from, isStream ? 0.5 : 1); }
     if (isStream) { for (let i = 0; i < 3; i++) { const m = new THREE.Mesh(sph, (A.fx || []).some(q => q.t === 'fire') ? FO : mb(A.c || '#ff8a1a', 0.75)); const a = Math.atan2(f.y, f.x) + (Math.random() - .5) * (A.arc || 30) * Math.PI / 180, sp = 9 + Math.random() * 5; m.position.copy(V(P.p.x + Math.cos(a) * 0.7, P.p.y + Math.sin(a) * 0.7, P.z + 1.3)); m.scale.setScalar(0.1);
         addV(m, Lc / sp, (mm, k, dt) => { mm.position.x += Math.cos(a) * sp * dt; mm.position.z -= Math.sin(a) * sp * dt; mm.position.y += f.up * sp * dt; mm.scale.setScalar(0.1 + 0.5 * k); mm.material.opacity = 0.75 * (1 - k); }); } }
     else { const m = new THREE.Mesh(cone, mb(A.c || '#ffffff', 0.35)); const ang = (A.arc || 70) >= 360 ? Math.PI : Math.min(1.4, (A.arc || 70) / 2 * Math.PI / 180); m.position.copy(V(P.p.x, P.p.y, P.z + 1.2)); m.lookAt(V(P.p.x + f.x, P.p.y + f.y, P.z + 1.2)); m.rotateX(-Math.PI / 2);
@@ -245,8 +259,26 @@ export function installDR({ scene, ground, col, player: P, life: L, MS, props })
   api.benches = benches;
   const prompt = document.createElement('div'); prompt.style.cssText = 'position:fixed;left:50%;bottom:31%;transform:translateX(-50%);font:600 15px Questrial,sans-serif;color:#ffd040;text-shadow:0 2px 3px #000;pointer-events:none;display:none;z-index:30'; document.body.appendChild(prompt);
   let nearB = null;
-  function tickBench() { if (!benchesBuilt) benchesBuilt = buildBenches(); nearB = null; for (const b of benches) if (Math.hypot(P.p.x - b.x, P.p.y - b.y) < 2.0 && Math.abs(P.z - b.z) < 1.5) nearB = b;
-    const show = nearB && !wb.open && !MS.blocking && !window.__INV?.open; prompt.style.display = show ? 'block' : 'none'; if (show) prompt.textContent = 'B — WORKBENCH  (combine two items into a combo weapon)'; }
+  function tickBench() { if (!benchesBuilt) benchesBuilt = buildBenches(); tickPosters(); nearB = null; for (const b of benches) if (Math.hypot(P.p.x - b.x, P.p.y - b.y) < 2.0 && Math.abs(P.z - b.z) < 1.5) nearB = b;
+    const show = nearB && !wb.open && !MS.blocking && !window.__INV?.open; const showP = !show && nearPo && !wb.open && !MS.blocking && !window.__INV?.open; prompt.style.display = show || showP ? 'block' : 'none'; if (show) prompt.textContent = 'B — WORKBENCH  (combine two items into a combo weapon)'; else if (showP) prompt.textContent = D.cards.includes(nearPo.c.id) ? `${nearPo.c.name} (known)` : `B — READ COMBO CARD: ${nearPo.c.name}`; }
+  // ---------- combo-card posters ----------
+  const posters = []; let postersBuilt = false; const PH = (a, b) => { const h = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return h - Math.floor(h); };
+  function posterTex(c) { const cv = document.createElement('canvas'); cv.width = 128; cv.height = 176; const x = cv.getContext('2d'); x.fillStyle = '#1a1612'; x.fillRect(0, 0, 128, 176); x.fillStyle = '#ffd040'; x.fillRect(4, 4, 120, 30);
+    x.fillStyle = '#1a1612'; x.font = 'bold 17px Questrial,sans-serif'; x.textAlign = 'center'; x.fillText('COMBO CARD', 64, 25); x.fillStyle = '#f4ecd8'; x.font = 'bold 19px Questrial,sans-serif';
+    const words = c.name.split(' '); let line = '', y = 64; for (const w of words) { if (x.measureText(line + w).width > 116 && line) { x.fillText(line.trim(), 64, y); y += 22; line = ''; } line += w + ' '; } x.fillText(line.trim(), 64, y);
+    x.font = '12px Questrial,sans-serif'; x.fillStyle = '#c8b890'; y += 26; for (const alt of c.ing) { x.fillText(alt[0].slice(0, 20), 64, y); y += 15; if (y < 150) { x.fillText('+', 64, y); y += 14; } } x.strokeStyle = '#ffd040'; x.lineWidth = 3; x.strokeRect(2, 2, 124, 172);
+    const t = new THREE.CanvasTexture(cv); t.magFilter = THREE.NearestFilter; return t; }
+  function posterModel(c) { const g = new THREE.Group(); buildParts(g, [{ s: 'b', d: [0.04, 1.5, 0.04], c: '#6a4a2a', p: [-0.32, 0.72, -0.1], r: [-0.18, 0, 0] }, { s: 'b', d: [0.04, 1.5, 0.04], c: '#6a4a2a', p: [0.32, 0.72, -0.1], r: [-0.18, 0, 0] }, { s: 'b', d: [0.04, 1.4, 0.04], c: '#6a4a2a', p: [0, 0.68, -0.32], r: [0.3, 0, 0] }, { s: 'b', d: [0.74, 0.98, 0.03], c: '#2a2420', p: [0, 1.0, 0.0], r: [-0.18, 0, 0] }]);
+    const pm = new THREE.Mesh(new THREE.PlaneGeometry(0.66, 0.9), new THREE.MeshBasicMaterial({ map: posterTex(c) })); pm.position.set(0, 1.0, 0.02); pm.rotation.x = -0.18; g.add(pm); const pb = pm.clone(); pb.rotation.set(0.18, Math.PI, 0); pb.position.set(0, 1.0, -0.03); g.add(pb); return g; }   // printed on both faces (A-frame)
+  function buildPosters() { const S = window.__DRSPOTS, A = window.__MALLS; if (!S?.length || !A?.malls?.length) return false; const per = {}, pool = REG.combos.filter(c => !REG.startCards.includes(c.id)); let n = 0;
+    for (const sp of S) { const m = A.malls.find(mm => mm.inside?.(sp.x, sp.y) || A.groupAt?.(sp.x, sp.y) === mm.def.g); if (!m) continue; const k = m.spec.id; per[k] ??= 0; if (per[k] >= 7 || PH(sp.x, sp.y) > 0.12) continue;
+      if (posters.some(p => Math.hypot(p.x - sp.x, p.y - sp.y) < 25)) continue; const c = pool[(n++ * 7 + Math.floor(PH(sp.y, sp.x) * pool.length)) % pool.length]; if (posters.some(p => p.c === c)) continue;
+      const g = posterModel(c), ox = Math.cos(sp.yaw || 0) * 0.9, oy = Math.sin(sp.yaw || 0) * 0.9; g.position.copy(V(sp.x + ox, sp.y + oy, sp.z ?? ground.at(sp.x, sp.y))); g.rotation.y = (sp.yaw || 0) + Math.PI / 2; m.def.g.add(g); posters.push({ x: sp.x + ox, y: sp.y + oy, z: g.position.y, g, c, mall: k }); per[k]++; }
+    api.posters = posters; return true; }
+  function tickPosters() { if (!postersBuilt && benchesBuilt) postersBuilt = buildPosters(); nearPo = null; for (const p of posters) if (Math.hypot(P.p.x - p.x, P.p.y - p.y) < 1.8 && Math.abs(P.z - p.z) < 1.6) nearPo = p; }
+  let nearPo = null;
+  function readPoster(p) { if (D.cards.includes(p.c.id)) { pop(`Already know ${p.c.name}`, '#c8b890'); return; } D.cards.push(p.c.id); D.scratch = D.scratch.filter(x => x !== p.c.id); save(); showBanner('COMBO CARD', `${p.c.name} = ${p.c.ing.map(a => a[0]).join(' + ')}`); addPP(250, 'COMBO CARD'); sfx('thud', 0.6); }
+  api.readPoster = readPoster;
   // ---------- workbench UI ----------
   const wb = { open: false, sel: [], msg: '' }; const el = document.createElement('div'); el.id = 'drwb'; document.body.appendChild(el);
   function owned() { const out = []; for (const s of ['primary', 'secondary']) { const n = P.loadout[s]; if (n && !/skateboard/i.test(n)) out.push({ ref: 'slot:' + s, n, where: s.toUpperCase() }); }
@@ -279,10 +311,14 @@ export function installDR({ scene, ground, col, player: P, life: L, MS, props })
   function setOpen(on) { wb.open = on; el.style.display = on ? 'block' : 'none'; api.wbOpen = on; if (on) { const I = window.__INV; if (I?.st && !I.st.open) I.st.tab = 'INV'; for (const k of [...(P.keys || [])]) P.keyUp?.(k); if (document.pointerLockElement) document.exitPointerLock(); wb.msg = ''; render(); } }
   addEventListener('keydown', (e) => { if (e.repeat) return;
     if (wb.open && (e.code === 'Escape' || e.code === 'KeyB')) { e.preventDefault(); e.stopImmediatePropagation(); setOpen(false); return; }
+    if (e.code === 'KeyB' && !nearB && nearPo && !wb.open && !MS.blocking && !window.__INV?.open && !P.driving) { e.preventDefault(); e.stopImmediatePropagation(); readPoster(nearPo); return; }
     if (e.code === 'KeyB' && nearB && !wb.open && !MS.blocking && !window.__INV?.open && !P.driving) { e.preventDefault(); e.stopImmediatePropagation(); setOpen(true); } }, true);
   api.open = () => setOpen(true); api.close = () => setOpen(false); api.combine = (a, b) => { wb.sel = [a, b]; combine(); };
   // QA / modding console helpers
   api.give = (idOrName, slot = 'primary') => { const it = BYID[idOrName] || BYNAME[idOrName]; if (!it) return false; P.loadout[slot] = it.name; P.cond ??= {}; P.cond[slot] = 100; P.activeSlot = slot; return true; };
-  api.addPP = addPP; api.explode = explode; api.reg = REG;
+  api.addPP = addPP; api.explode = explode; api.reg = REG; api.learnRandom = () => { const c = learnRandom(); if (c) save(); return c; }; api.banner = showBanner; api.hideBanner = () => { ban.style.display = 'none'; banT = 0; };
+  try { api.esc = installEscort({ scene, ground, P, L, MS, dr: api }); } catch (e) { console.warn('dr escort', e); }
+  try { api.boss = installBoss({ scene, ground, P, L, MS, dr: api }); } catch (e) { console.warn('dr boss', e); }
+  try { api.food = installFood({ ground, P, L, MS }); } catch (e) { console.warn('dr food', e); }
   return api;
 }
