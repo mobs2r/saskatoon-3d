@@ -31,8 +31,8 @@ export async function loadEast(vurl) {
 // ---------- coast: polyline (land on the left), spatial hash, signed distance ----------
 const SEG = [[0, 880, 'cliff'], [880, 1300, 'docks'], [1300, 1650, 'cliff'], [1650, 2200, 'beach'], [2200, 2380, 'cliff'], [2380, 2770, 'seawall'], [2770, 3290, 'harbour'],
   [3290, 4150, 'cliff'], [4150, 4800, 'beach'], [4800, 8500, 'cliff'], [8500, 9300, 'beach'], [9300, 11900, 'cliff'], [11900, 12700, 'beach'], [12700, 16680, 'cliff'],
-  // m40 west / north-west / south-west shore (s after the east coast ≈ 16680 m)
-  [16680, 19000, 'cliff'], [19000, 20800, 'beach'], [20800, 24000, 'cliff'], [24000, 25800, 'beach'], [25800, 1e9, 'cliff']];
+  // m41 west / NW / SW shore: grass banks, beaches at Hampton / Parkridge / Montgomery (s after the east coast ≈ 16680 m)
+  [16680, 21000, 'bank'], [21000, 22400, 'cliff'], [22400, 25000, 'beach'], [25000, 30200, 'bank'], [30200, 31800, 'beach'], [31800, 33800, 'bank'], [33800, 1e9, 'beach']];
 const QP = { harbour: [45, 0.14, 420], seawall: [14, 0.5, 260], docks: [30, 0.2, 360] };   // apron width, bank grade, reach
 const BL = 30;
 export const SH = 3020;   // East Harbour centre (where 8th Street meets the coast)
@@ -93,6 +93,7 @@ function profile(d, s, x, y) {
   for (const k in w) { let p;
     if (k === 'cliff') { const dd = d + wig(s) * 0.7; p = dd >= 0 ? -4 + dd * 3.2 + nz(x, y) * 1.5 : Math.max(-10, -4 + dd * 0.3); }
     else if (k === 'beach') p = d >= 40 ? 3 + (d - 40) * 0.42 : d >= -30 ? -2.4 + 5.4 * sstep(-30, 40, d) : Math.max(-8, -2.4 + (d + 30) * 0.12);
+    else if (k === 'bank') p = d >= 24 ? 2.2 + (d - 24) * 0.18 + nz(x, y) * 0.4 : d >= -12 ? -1.6 + 3.8 * sstep(-12, 24, d) : Math.max(-8, -1.6 + (d + 12) * 0.15);
     else { const [Q, g] = QP[k]; p = d >= 0 ? (d < Q ? 3.0 : 3.0 + (d - Q) * g) : -6.5; }
     P += p * w[k]; ws += w[k]; }
   return P / ws;
@@ -288,7 +289,7 @@ export function buildEastSide({ scene, S, ground, T, col, DAY, treeCards, camera
     for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) { const x = x0 + i * s, y = y0 + j * s, k = j * W + i, h = ground.at(x, y); P.push(x, y, h); const r = CO.q(x, y); if (!r) continue; D[k] = r.d; SS[k] = r.s;
       if (r.d < -80 || r.d > 175) continue; keep[k] = 1; const ty = typeAt(r.s);
       const sl = Math.abs(ground.at(x + 1.5, y) - ground.at(x - 1.5, y)) + Math.abs(ground.at(x, y + 1.5) - ground.at(x, y - 1.5));
-      let c = 0; if (h < 0.5) c = 3; else if (sl > 2.4) c = 1; else if (ty === 'beach' && r.d < 44) c = 2; else if (QP[ty] && r.d >= 0 && r.d < QP[ty][0] + 1) c = 4; else if (ty === 'cliff' && r.d < 30 && vn(x * 0.2, y * 0.2) > 0.62) c = 1;
+      let c = 0; if (h < 0.5) c = 3; else if (sl > 2.4) c = 1; else if (ty === 'beach' && r.d < 44) c = 2; else if (ty === 'bank' && r.d < 8) c = 2; else if (QP[ty] && r.d >= 0 && r.d < QP[ty][0] + 1) c = 4; else if (ty === 'cliff' && r.d < 30 && vn(x * 0.2, y * 0.2) > 0.62) c = 1;
       cls[k] = c; }
     const PRI = [0, 4, 2, 3, 1], buf = [[], [], [], [], []];
     const push = (m, k) => buf[m].push(k);
@@ -415,10 +416,12 @@ function buildCoastProps({ root, S, ground, T, col, DAY, CO, E }) {
   // ---------- cliffs: talus at the foot, outcrops on the face, sea stacks off the headlands, guard rail where streets end ----------
   const talus = [], outc = [];
   for (let s = 0; s < L; s += 3) { if (!ok(s, 'cliff', 0.95)) continue;
-    for (let k = 0; k < 2; k++) { const d = -3 + r() * 8, [x, y] = at(s + r() * 2, d); talus.push([x, y, ground.at(x, y) - 0.4, 0.9 + r() * 2.2, r() * 6]); }
-    if (r() < 0.45) { const d = 2 + r() * 9, [x, y] = at(s, d); outc.push([x, y, ground.at(x, y) - 1.2, 1.8 + r() * 2.8, r() * 6]); } }
+    // m41: on the west shore, keep talus on the land side only (seaward samples were reading as floating rocks)
+    const west = s >= 16680;
+    for (let k = 0; k < 2; k++) { const d = west ? 1 + r() * 8 : -3 + r() * 8, [x, y] = at(s + r() * 2, d); const z = ground.at(x, y); if (z < -1) continue; talus.push([x, y, z - 0.4, 0.9 + r() * 2.2, r() * 6]); }
+    if (r() < 0.45) { const d = 2 + r() * 9, [x, y] = at(s, d); const z = ground.at(x, y); if (z < 0.5) continue; outc.push([x, y, z - 1.2, 1.8 + r() * 2.8, r() * 6]); } }
   // m40: sea stacks stay on the original east coast (s < 16680). Along the new west shore they read as rocks floating in mid-air.
-  for (let s = 600; s < Math.min(L, 16680) - 1500; s += 900 + r() * 500) { if (!ok(s, 'cliff', 0.95)) continue; const d0 = -26 - r() * 30, [x, y] = at(s, d0); const hgt = 10 + r() * 16; for (let z = -8; z < hgt; z += 3.2) outc.push([x + (r() - 0.5) * 2, y + (r() - 0.5) * 2, z, 4.5 - z / hgt * 1.8 + r(), r() * 6]); }
+  for (let s = 600; s < Math.min(L, 16680) - 1500; s += 900 + r() * 500) { if (!ok(s, 'cliff', 0.95) || s >= 16680) continue; const d0 = -26 - r() * 30, [x, y] = at(s, d0); if (x < 2000) continue; const hgt = 10 + r() * 16; for (let z = -8; z < hgt; z += 3.2) outc.push([x + (r() - 0.5) * 2, y + (r() - 0.5) * 2, z, 4.5 - z / hgt * 1.8 + r(), r() * 6]); }
   const rockMs = [mat({ map: T.concrete, tint: 0x7e7a74 }), mat({ map: T.concrete, tint: 0x5e5a55 }), mat({ map: T.concrete, tint: 0x948e84 })];
   // M6c rock: subdivided icosahedron, hashed radial jitter (same position → same offset, so no cracks), sheared flat facets,
   // flat base and a slightly flattened top so they read as fractured shale/limestone blocks, not blobs
@@ -549,9 +552,23 @@ K.box(x, y, z, lx, ly, h, wm, { a, c: true, rep: 3 }); K.box(x, y, z + h, lx + 0
           float a = clamp(edge * 1.2 + line * lace * (1.0 - v * 0.7), 0.0, 1.0) * vF.z * smoothstep(0.25, 0.6, br + 0.35) * 0.95;
           float f = smoothstep(uFog.x, uFog.y, vD); gl_FragColor = vec4(mix(vec3(0.88, 0.9, 0.9), uFogCol, f), a * (1.0 - f)); }` });
     const fo = new THREE.Mesh(g, fm); fo.name = 'east-foam'; fo.renderOrder = 2; root.add(fo); }
+  // m41: packed-dirt shore path along west beaches and grass banks (land side). Not a grind rail.
+  { const dirt = mat({ map: T.dirt, tint: 0xb8ab96 });
+    for (let s = 16680; s < L; s += 3) { const t = typeAt(s); if (t !== 'beach' && t !== 'bank') continue; const d = t === 'beach' ? 10 : 13; const [x, y] = at(s, d), z = ground.at(x, y); if (z < 0.15) continue; const f = fr(s); K.box(x, y, z - 0.02, 3.2, 2.2, 0.08, dirt, { a: f.a, top: true });
+      if (Math.round(s) % 48 === 0) { const [bx, by] = at(s, d + 3.2), bz = ground.at(bx, by); if (bz > 0.2) K.box(bx, by, bz, 1.8, 0.5, 0.45, wood, { c: true, top: true, kind: 'bench', a: f.a }); }
+      if (Math.round(s) % 96 === 0) { const [lx, ly] = at(s, d + 2.0), lz = ground.at(lx, ly); if (lz > 0.2) { K.cyl(lx, ly, lz, 0.07, 3.6, steel); K.box(lx, ly, lz + 3.6, 0.35, 0.35, 0.15, mat(0xffd890)); } } }
+  }
+  // m41: a few short fishing docks on the west beaches (Hampton, Parkridge, Montgomery). Planks are skateable.
+  { const spots = [23690, 30940, 34360];
+    for (const s0 of spots) { if (s0 >= L - 40) continue; const f = fr(s0);
+      for (let d = 2; d > -30; d -= 2.4) { const [x, y] = at(s0, d); K.box(x, y, 0.35, 2.3, 2.5, 0.28, plankW, { a: f.a, top: true }); }
+      for (const d of [-8, -18, -28]) { const [x, y] = at(s0, d); for (const o of [-1.05, 1.05]) { const px = x + f.ux * o, py = y + f.uy * o; K.cyl(px, py, -4, 0.22, 5.0, wood); } }
+      const [ex, ey] = at(s0, -30); K.box(ex, ey, 0.35, 8, 2.4, 0.28, plankW, { a: f.a + Math.PI / 2, top: true });
+      const [bx, by] = at(s0 + 6, 4), bz = Math.max(0.1, ground.at(bx, by)); K.box(bx, by, bz, 4.6, 1.6, 0.7, [white, navy, green][Math.floor(r() * 3)], { a: f.a + Math.PI / 2, c: true, top: true }); }
+  }
   // ---------- shore ice pans ----------
   { const n = 260, pans = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 7).rotateX(-Math.PI / 2), mat({ map: T.ice, tint: 0xf2f4f6 }), n), m4 = new THREE.Matrix4(), q = new THREE.Quaternion();
-    for (let i = 0; i < n; i++) { const s = r() * (L - 2500), t = typeAt(s), d = -(t === 'beach' ? 34 : 6) - r() * 60; if (t === 'harbour') { pans.setMatrixAt(i, m4.makeScale(0, 0, 0)); continue; } const [x, y] = at(s, d), sc = 1.5 + r() * 5; m4.compose(V(x, y, 0.1), q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), r() * 6), new THREE.Vector3(sc, 1, sc * (0.6 + r() * 0.5))); pans.setMatrixAt(i, m4); }
+    for (let i = 0; i < n; i++) { const eastL = Math.min(L, 16680), s = r() * Math.max(1, eastL - 2500), t = typeAt(s), d = -(t === 'beach' ? 34 : 6) - r() * 60; if (t === 'harbour' || s >= 16680) { pans.setMatrixAt(i, m4.makeScale(0, 0, 0)); continue; } const [x, y] = at(s, d), sc = 1.5 + r() * 5; m4.compose(V(x, y, 0.1), q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), r() * 6), new THREE.Vector3(sc, 1, sc * (0.6 + r() * 0.5))); pans.setMatrixAt(i, m4); }
     pans.frustumCulled = false; root.add(pans); }
   K.build(root);
   const paved = (x, y) => { const q = CO.q(x, y); if (!q) return false; const t = typeAt(q.s); return !!(QP[t] && q.d > 0 && q.d < QP[t][0]); };
