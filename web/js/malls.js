@@ -107,6 +107,7 @@ const lotM = () => M('lot', () => new THREE.MeshBasicMaterial({ fog: false, map:
 function dressConfedStreet(scene, ground, col, doors) {
   const K = new Kit({ col, ground, name: 'confed-ext' });
   const brick = tint(0xb8a090), steel = tint(0x3a3a3e), glass = tint(0x6a8aaa), cream = tint(0xd8d0c4), lamp = tint(0xffd890);
+  const asphalt = tint(0x3a3c40), lineW = tint(0xe8e4c8), concrete = tint(0xc4c0b4), hedge = tint(0x4e5e3c);
   const gz = (x, y) => ground.at(x, y);
   // facade midpoints (on the OSM footprint) and outward normals (math yaw: 0=+X)
   const entries = [
@@ -124,24 +125,75 @@ function dressConfedStreet(scene, ground, col, doors) {
     }
     const rx = e.x + e.nx * 1.7, ry = e.y + e.ny * 1.7;
     K.box(rx, ry, z + 3.35, 3.4, 6.8, 0.18, steel, { a: e.yaw });   // vestibule roof
-    // entry tower mass above the doors, so the 4.6 m extrusion reads as a mall
-    K.box(e.x + e.nx * 0.4, e.y + e.ny * 0.4, z + 4.6, 3.2, 9.0, 4.2, cream, { c: true, a: e.yaw });
-    K.box(e.x + e.nx * 0.4, e.y + e.ny * 0.4, z + 8.7, 3.6, 9.4, 0.35, brick, { a: e.yaw });
+    // m40: taller, wider entry towers so the mass reads from the SW-lot camera
+    const th = e.label === 'PARKING' ? 7.8 : 5.4;
+    const tw = e.label === 'PARKING' ? 16.0 : 11.0;
+    K.box(e.x + e.nx * 0.6, e.y + e.ny * 0.6, z + 4.6, 4.0, tw, th, cream, { c: true, a: e.yaw });
+    K.box(e.x + e.nx * 0.6, e.y + e.ny * 0.6, z + 4.6 + th, 4.4, tw + 0.8, 0.45, brick, { a: e.yaw });
     const sm = signMat('CONFEDERATION MALL', e.label, '#1a3a6a', '#ffffff', 'confed-' + e.label);
-    K.plane(e.x + e.nx * 2.15, e.y + e.ny * 2.15, z + 7.3, 7.4, 1.15, sm, e.yaw);
+    K.plane(e.x + e.nx * 2.7, e.y + e.ny * 2.7, z + 4.6 + th - 1.4, e.label === 'PARKING' ? 12.0 : 8.4, 1.5, sm, e.yaw);
   }
-  // roof mechanical penthouses (break the flat 4.6 m lid)
-  for (const [x, y, sx, sy] of [[-4188, 2100, 14, 9], [-4220, 2088, 11, 7], [-4150, 2070, 10, 8]]) {
+  // long south fascia so the 4.6 m extrusion reads as a mall wall from the SW camera (clear of the south door apron)
+  {
+    const z = gz(-4180, 2026);
+    K.box(-4185, 2026.3, z + 4.6, 0.5, 86, 1.5, cream, { a: 0 });
+    K.box(-4185, 2026.3, z + 6.1, 0.6, 86.4, 0.3, brick, { a: 0 });
+    const fascia = signMat('CONFEDERATION MALL', '', '#1a3a6a', '#ffffff', 'confed-south-fascia');
+    K.plane(-4185, 2025.9, z + 5.45, 28, 1.15, fascia, -Math.PI / 2);
+  }
+  // roof mechanical penthouses (break the flat 4.6 m lid); extra mass toward the SW corner
+  for (const [x, y, sx, sy] of [[-4188, 2100, 14, 9], [-4220, 2088, 11, 7], [-4150, 2070, 10, 8], [-4228, 2042, 16, 10], [-4180, 2046, 12, 8]]) {
     const z = gz(x, y);
-    K.box(x, y, z + 4.6, sx, sy, 3.4, tint(0x9a948c), { c: true });
-    K.cyl(x + sx * 0.3, y, z + 8.0, 0.4, 2.2, steel, { c: true });
+    K.box(x, y, z + 4.6, sx, sy, 3.8, tint(0x9a948c), { c: true });
+    K.cyl(x + sx * 0.3, y, z + 8.4, 0.4, 2.4, steel, { c: true });
   }
-  // pylon at the SW lot, off Confederation Dr (not in the carriageway)
-  const px = -4278, py = 2048, pz = gz(px, py);
-  K.box(px, py, pz, 0.6, 0.6, 8.2, steel, { c: true });
-  K.box(px, py, pz + 8.2, 0.7, 5.6, 2.6, tint(0x1a3a6a), { c: true });
-  K.plane(px + 0.4, py, pz + 8.2, 5.2, 2.2, signMat('CONFEDERATION', 'MALL', '#1a3a6a', '#ffffff', 'confed-pylon'), 0);
-  K.plane(px - 0.4, py, pz + 8.2, 5.2, 2.2, signMat('CONFEDERATION', 'MALL', '#1a3a6a', '#ffffff', 'confed-pylon'), Math.PI);
+  // pylon moved into the SW lot (not in Confederation Dr) so it sits in the SW-lot camera
+  const px = -4316, py = 1988, pz = gz(px, py);
+  K.box(px, py, pz, 0.7, 0.7, 12.4, steel, { c: true });
+  K.box(px, py, pz + 12.4, 0.8, 6.6, 3.2, tint(0x1a3a6a), { c: true });
+  K.plane(px + 0.45, py, pz + 12.4, 6.2, 2.6, signMat('CONFEDERATION', 'MALL', '#1a3a6a', '#ffffff', 'confed-pylon'), 0);
+  K.plane(px - 0.45, py, pz + 12.4, 6.2, 2.6, signMat('CONFEDERATION', 'MALL', '#1a3a6a', '#ffffff', 'confed-pylon'), Math.PI);
+  // ---------- m40 lot: asphalt, stall paint, islands (south / west / north fields only; not in carriageways) ----------
+  const pave = (x, y, lx, ly, a = 0) => { const z = gz(x, y); K.box(x, y, z - 0.04, lx, ly, 0.08, asphalt, { a }); };
+  const stallRow = (x0, y0, n, alongX, ang) => {
+    // 2.7 m stalls, 5.0 m deep, 0.12 m white lines; alongX true → row runs +X, stalls face +/- Y
+    const z = gz(x0, y0);
+    for (let i = 0; i <= n; i++) {
+      const x = alongX ? x0 + i * 2.7 : x0, y = alongX ? y0 : y0 + i * 2.7;
+      if (alongX) K.box(x, y, z + 0.02, 0.12, 5.0, 0.03, lineW);
+      else K.box(x, y, z + 0.02, 5.0, 0.12, 0.03, lineW);
+    }
+    // end line (stall depth)
+    if (alongX) {
+      K.box(x0 + n * 2.7 * 0.5, y0 + 2.5, z + 0.02, n * 2.7, 0.12, 0.03, lineW);
+      K.box(x0 + n * 2.7 * 0.5, y0 - 2.5, z + 0.02, n * 2.7, 0.12, 0.03, lineW);
+    } else {
+      K.box(x0 + 2.5, y0 + n * 2.7 * 0.5, z + 0.02, 0.12, n * 2.7, 0.03, lineW);
+      K.box(x0 - 2.5, y0 + n * 2.7 * 0.5, z + 0.02, 0.12, n * 2.7, 0.03, lineW);
+    }
+  };
+  const island = (x, y, lx, ly) => {
+    const z = gz(x, y);
+    K.box(x, y, z, lx, ly, 0.18, concrete, { c: true });
+    K.box(x, y, z + 0.18, Math.max(0.6, lx - 0.5), Math.max(0.6, ly - 0.5), 0.55, hedge);
+  };
+  // south lot (in front of the SW camera): east of Confederation Dr, south of the mall, clear of the 5 m door apron (y > 2016 kept clear)
+  pave(-4188, 1988, 118, 46);
+  stallRow(-4244, 1974, 40, true);
+  stallRow(-4244, 1988, 40, true);
+  stallRow(-4244, 2002, 9, true);           // stops west of the south doors (~x -4211); east row starts at -4170
+  stallRow(-4170, 2002, 16, true);
+  island(-4240, 1981, 8, 1.6); island(-4210, 1981, 8, 1.6); island(-4180, 1981, 8, 1.6); island(-4150, 1981, 8, 1.6);
+  island(-4240, 1995, 8, 1.6); island(-4210, 1995, 8, 1.6); island(-4180, 1995, 8, 1.6); island(-4150, 1995, 8, 1.6);
+  // west lot (west of Confederation Dr)
+  pave(-4290, 2090, 28, 130);
+  stallRow(-4290, 2035, 42, false);
+  island(-4288, 2060, 1.6, 8); island(-4288, 2090, 1.6, 8); island(-4288, 2120, 1.6, 8);
+  // north lot
+  pave(-4188, 2198, 118, 28);
+  stallRow(-4244, 2190, 40, true);
+  stallRow(-4244, 2204, 40, true);
+  island(-4240, 2197, 8, 1.6); island(-4210, 2197, 8, 1.6); island(-4180, 2197, 8, 1.6); island(-4150, 2197, 8, 1.6);
   // lot lamps — parking fields only (south, west, north lots). Not in Confederation Dr / Laurier / 22nd carriageways.
   const lamps = [
     [-4240, 1995], [-4220, 1995], [-4200, 1995], [-4180, 1995], [-4160, 1995], [-4140, 1995],

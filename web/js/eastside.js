@@ -30,11 +30,22 @@ export async function loadEast(vurl) {
 
 // ---------- coast: polyline (land on the left), spatial hash, signed distance ----------
 const SEG = [[0, 880, 'cliff'], [880, 1300, 'docks'], [1300, 1650, 'cliff'], [1650, 2200, 'beach'], [2200, 2380, 'cliff'], [2380, 2770, 'seawall'], [2770, 3290, 'harbour'],
-  [3290, 4150, 'cliff'], [4150, 4800, 'beach'], [4800, 8500, 'cliff'], [8500, 9300, 'beach'], [9300, 11900, 'cliff'], [11900, 12700, 'beach'], [12700, 1e9, 'cliff']];
+  [3290, 4150, 'cliff'], [4150, 4800, 'beach'], [4800, 8500, 'cliff'], [8500, 9300, 'beach'], [9300, 11900, 'cliff'], [11900, 12700, 'beach'], [12700, 16680, 'cliff'],
+  // m40 west / north-west / south-west shore (s after the east coast ≈ 16680 m)
+  [16680, 19000, 'cliff'], [19000, 20800, 'beach'], [20800, 24000, 'cliff'], [24000, 25800, 'beach'], [25800, 1e9, 'cliff']];
 const QP = { harbour: [45, 0.14, 420], seawall: [14, 0.5, 260], docks: [30, 0.2, 360] };   // apron width, bank grade, reach
 const BL = 30;
 export const SH = 3020;   // East Harbour centre (where 8th Street meets the coast)
-function makeCoast(P) {
+function closeAlongSouth(from, P0) {
+  const pts = [];
+  const x0 = from[0], x1 = P0[0], dir = x1 >= x0 ? 1 : -1;
+  for (let x = x0 + dir * 80; dir * x < dir * x1; x += dir * 80) pts.push([x, coastY(x)]);
+  pts.push([P0[0], coastY(P0[0])], P0);
+  return pts;
+}
+function makeCoast(east, west) {
+  const P0 = east[0], Pn = east[east.length - 1];
+  const P = (west && west.length) ? east.concat(west) : east;
   const n = P.length, S = new Float64Array(n), tx = new Float64Array(n), ty = new Float64Array(n);
   for (let i = 1; i < n; i++) S[i] = S[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]);
   for (let i = 0; i < n - 1; i++) { const L = Math.hypot(P[i + 1][0] - P[i][0], P[i + 1][1] - P[i][1]) || 1; tx[i] = (P[i + 1][0] - P[i][0]) / L; ty[i] = (P[i + 1][1] - P[i][1]) / L; }
@@ -42,9 +53,11 @@ function makeCoast(P) {
   const C = 64, R = 440, grid = new Map(), key = (i, j) => i * 65536 + j;
   for (let i = 0; i < n - 1; i++) { const a = P[i], b = P[i + 1];
     for (let gi = Math.floor((Math.min(a[0], b[0]) - R) / C); gi <= Math.floor((Math.max(a[0], b[0]) + R) / C); gi++) for (let gj = Math.floor((Math.min(a[1], b[1]) - R) / C); gj <= Math.floor((Math.max(a[1], b[1]) + R) / C); gj++) { const k = key(gi, gj); let L = grid.get(k); if (!L) grid.set(k, L = []); L.push(i); } }
-  // far land/sea raster (32 m) from the closed polygon: coast + far west/north/south
-  const poly = P.concat([[P[n - 1][0] - 9000, P[n - 1][1]], [-12000, -9000], [P[0][0], -9000]]);
-  const FX = -4000, FY = -5000, FS = 32, FW = 500, FH = 470, far = new Uint8Array(FW * FH);
+  // far land/sea raster (32 m) from the closed polygon. m40: west raster starts at x=-11000 so the far west is no longer forced to land.
+  const poly = (west && west.length)
+    ? P.concat(closeAlongSouth(P[n - 1], P0))
+    : P.concat([[Pn[0] - 9000, Pn[1]], [-12000, -9000], [P0[0], -9000]]);
+  const FX = -11000, FY = -6000, FS = 32, FW = 690, FH = 510, far = new Uint8Array(FW * FH);
   for (let j = 0; j < FH; j++) { const y = FY + (j + 0.5) * FS, xs = [];
     for (let i = 0, k = poly.length - 1; i < poly.length; k = i++) { const a = poly[i], b = poly[k]; if ((a[1] > y) !== (b[1] > y)) xs.push(a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0])); }
     xs.sort((p, q) => p - q); for (let m = 0; m + 1 < xs.length; m += 2) for (let i = Math.max(0, Math.ceil((xs[m] - FX) / FS - 0.5)); i < FW && FX + (i + 0.5) * FS < xs[m + 1]; i++) far[j * FW + i] = 1; }
@@ -60,7 +73,7 @@ function makeCoast(P) {
   function frame(s) { let lo = 0, hi = n - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (S[m] <= s) lo = m; else hi = m; } const t = Math.min(1, Math.max(0, (s - S[lo]) / ((S[lo + 1] - S[lo]) || 1)));
     const x = P[lo][0] + (P[lo + 1][0] - P[lo][0]) * t, y = P[lo][1] + (P[lo + 1][1] - P[lo][1]) * t; const ux = tx[lo], uy = ty[lo]; return { x, y, ux, uy, nx: -uy, ny: ux, a: Math.atan2(uy, ux) }; }
   const at = (s, d) => { const f = frame(s); return [f.x + f.nx * d, f.y + f.ny * d]; };
-  return { P, S, len: S[n - 1], q, frame, at, landFar };
+  return { P, S, len: S[n - 1], q, frame, at, landFar, landPoly: poly };
 }
 export function typeW(s) {
   let i = SEG.findIndex(g => s >= g[0] && s < g[1]); if (i < 0) i = SEG.length - 1;
@@ -103,7 +116,7 @@ export function installEastGround(E, ground) {
 
 // ---------- coast cut, sea, bounds, roads — installed after prepRail ----------
 export function prepEastCoast(S, ground, E) {
-  const CO = makeCoast(E.coast); E.CO = CO;
+  const CO = makeCoast(E.coast, E.west_coast); E.CO = CO;
   const pre = ground.at.bind(ground); E.pre = pre;
   const cut = (x, y, h) => { const r = CO.q(x, y); if (!r) return CO.landFar(x, y) ? h : Math.min(h, -10); const p = profile(r.d, r.s, x, y); return p < h ? p : h; };
   ground.at = (x, y) => cut(x, y, pre(x, y));
@@ -114,8 +127,8 @@ export function prepEastCoast(S, ground, E) {
   // WEST W2 (m17): Mayfair west of x=-700 (life + traffic spawn there too)
   if (E.west && (E.west.chunks || []).includes('W2')) S.play.extra.push([-1460, 3200, -700, 4480]);
   if (E.west && (E.west.chunks || []).includes('W3')) S.play.extra.push([-1680, 3000, 4000, 6880], [-1680, 1637, -700, 3300]);   // W3 + m39 Lawson Heights north (height grid now to y=6880)
-  if (E.west && (E.west.chunks || []).includes('W4')) S.play.extra.push([-7480, -2000, -1680, 6880]);   // m38/m39: far west (Parkridge to Pleasant Hill / Confed Mall), north to Lawson grid
-  S.meta.waterExt = [-5000, -5200, 11000, 9500];
+  if (E.west && (E.west.chunks || []).includes('W4')) S.play.extra.push([-8200, -3200, -1680, 7000]);   // m40: far west to the new shore (no invisible walls; the sea is the edge)
+  S.meta.waterExt = [-11000, -6000, 11000, 10000];   // m40: water plane covers the west and north-west sea
   S.meta.seaMask = seaMaskCanvas(CO);
   try { S.meta.leadMask = leadMask(E, ground); } catch (e) { console.warn('leadMask', e); }   // M8a: distance-to-bank for shore ice vs open channel
   // the 8th Street approach down the cove to the East Harbour apron + Harbour Road along it
@@ -141,10 +154,10 @@ function leadMask(E, ground) {
   return { tex: t, region: [G.x0, G.y0, (W - 1) * G.step, (Hh - 1) * G.step] };
 }
 function seaMaskCanvas(CO) {
-  const c = document.createElement('canvas'); c.width = 512; c.height = 512; const g = c.getContext('2d'); const X0 = -5000, Y0 = -5200, WX = 16000, WY = 14700;
+  const c = document.createElement('canvas'); c.width = 512; c.height = 512; const g = c.getContext('2d'); const X0 = -11000, Y0 = -6000, WX = 22000, WY = 16000;
   g.fillStyle = '#fff'; g.fillRect(0, 0, 512, 512); g.fillStyle = '#000'; g.beginPath();
-  const P = CO.P, n = P.length, tp = (x, y) => [(x - X0) / WX * 512, (1 - (y - Y0) / WY) * 512];
-  const poly = P.concat([[P[n - 1][0] - 9000, P[n - 1][1]], [-12000, -9000], [P[0][0], -9000]]);
+  const tp = (x, y) => [(x - X0) / WX * 512, (1 - (y - Y0) / WY) * 512];
+  const poly = CO.landPoly;
   poly.forEach((p, i) => { const [u, v] = tp(p[0], p[1]); i ? g.lineTo(u, v) : g.moveTo(u, v); }); g.closePath(); g.fill();
   // m28: the south sea (south of the moved south coast) is open water all the way east too, not river ice
   g.fillStyle = '#fff'; g.beginPath(); { let k = 0; for (let x = X0; x <= X0 + WX; x += 16) { const [u, v] = tp(x, coastY(x) - 40); k++ ? g.lineTo(u, v) : g.moveTo(u, v); } const [u1, v1] = tp(X0 + WX, Y0), [u0, v0] = tp(X0, Y0); g.lineTo(u1, v1); g.lineTo(u0, v0); } g.closePath(); g.fill();
@@ -404,7 +417,8 @@ function buildCoastProps({ root, S, ground, T, col, DAY, CO, E }) {
   for (let s = 0; s < L; s += 3) { if (!ok(s, 'cliff', 0.95)) continue;
     for (let k = 0; k < 2; k++) { const d = -3 + r() * 8, [x, y] = at(s + r() * 2, d); talus.push([x, y, ground.at(x, y) - 0.4, 0.9 + r() * 2.2, r() * 6]); }
     if (r() < 0.45) { const d = 2 + r() * 9, [x, y] = at(s, d); outc.push([x, y, ground.at(x, y) - 1.2, 1.8 + r() * 2.8, r() * 6]); } }
-  for (let s = 600; s < L - 1500; s += 900 + r() * 500) { if (!ok(s, 'cliff', 0.95)) continue; const d0 = -26 - r() * 30, [x, y] = at(s, d0); const hgt = 10 + r() * 16; for (let z = -8; z < hgt; z += 3.2) outc.push([x + (r() - 0.5) * 2, y + (r() - 0.5) * 2, z, 4.5 - z / hgt * 1.8 + r(), r() * 6]); }
+  // m40: sea stacks stay on the original east coast (s < 16680). Along the new west shore they read as rocks floating in mid-air.
+  for (let s = 600; s < Math.min(L, 16680) - 1500; s += 900 + r() * 500) { if (!ok(s, 'cliff', 0.95)) continue; const d0 = -26 - r() * 30, [x, y] = at(s, d0); const hgt = 10 + r() * 16; for (let z = -8; z < hgt; z += 3.2) outc.push([x + (r() - 0.5) * 2, y + (r() - 0.5) * 2, z, 4.5 - z / hgt * 1.8 + r(), r() * 6]); }
   const rockMs = [mat({ map: T.concrete, tint: 0x7e7a74 }), mat({ map: T.concrete, tint: 0x5e5a55 }), mat({ map: T.concrete, tint: 0x948e84 })];
   // M6c rock: subdivided icosahedron, hashed radial jitter (same position → same offset, so no cracks), sheared flat facets,
   // flat base and a slightly flattened top so they read as fractured shale/limestone blocks, not blobs
