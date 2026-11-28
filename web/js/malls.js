@@ -665,18 +665,29 @@ export function buildMalls({ scene, ground, col, INT, life, MS, player: P, props
   // CONFEDERATION MALL (300 Confederation Dr, 22nd St W & Circle Dr) — one level, opened 1973 as Confederation Park Plaza. 2009:
   // Safeway (parody) and Walmart (parody; it left after the 2009 holidays), Petland (parody) in the third anchor bay, Sport Mart (real:
   // closed 2011), the 1994 food court in the old Safeway space. Never had Zellers/Sears/Eaton's. The building sits ~2.6 km west of the
-  // built map (West expansion comes later), so it is reached by the Bus Crew's Route 22 from their 8th St & Lorne hub — door + RE
-  // transition there, and every exit brings you back to the hub.
+  // built map now includes the real Confederation Mall footprint at ≈(-4183, 2089). Street doors sit on that building
+  // (Laurier Dr, Confederation Dr, south parking toward 22nd St W). The Route 22 bus-sign entrance at the 8th St & Lorne
+  // hub stays as a second way in; that exit still returns you to the hub.
   // =====================================================================================================================
   const hub = (window.__BUSSTOPS || []).find(s => s.hub);
+  // m38: street doors on the real mall footprint (OSM way/261298860). 5 m outside the facade; exit `to` is 8 m out.
+  const confedStreet = [
+    { x: -4164.95, y: 2150.3, to: { x: -4166.36, y: 2152.94, yaw: Math.PI / 2 }, label: 'Confederation Mall — Laurier Dr', sub: 'MALL', spawn: [118, 64, -Math.PI / 2, 0] },
+    { x: -4259.5, y: 2069.95, to: { x: -4262.38, y: 2070.82, yaw: Math.PI }, label: 'Confederation Mall — Confederation Dr', sub: 'MALL', spawn: [18, 50, 0, 0] },
+    { x: -4212.45, y: 2021.4, to: { x: -4213.32, y: 2018.52, yaw: -Math.PI / 2 }, label: 'Confederation Mall — South lot', sub: 'MALL', spawn: [90, 18, Math.PI / 2, 0] }
+  ];
+  let cdx, cdy, back, a;
   if (hub) {
-    const a = hub.a, cdx = hub.x + Math.cos(a) * 4.2, cdy = hub.y + Math.sin(a) * 4.2, back = { x: hub.x + Math.cos(a) * 4.2 + (hub.rx || 0) * 1.0, y: hub.y + Math.sin(a) * 4.2 + (hub.ry || 0) * 1.0, yaw: a };
+    a = hub.a; cdx = hub.x + Math.cos(a) * 4.2; cdy = hub.y + Math.sin(a) * 4.2; back = { x: hub.x + Math.cos(a) * 4.2 + (hub.rx || 0) * 1.0, y: hub.y + Math.sin(a) * 4.2 + (hub.ry || 0) * 1.0, yaw: a };
     { // a real, visible Route 22 sign on the hub curb (the door is the bus)
       const g = new THREE.Group(), z0 = ground.at(cdx, cdy); const p = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 4.6, 8), tint(0x8a8e92)); p.position.y = 2.3; g.add(p);   // m34: 4.6 m pole so it reads over the sandbags and the shelter roof
       const s = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.3), signMat('ROUTE 22', 'to Confederation Mall', '#1a4a9a', '#ffffff', 'r22')); s.position.set(0, 3.9, 0.075); g.add(s); { const sb = s.clone(); sb.rotation.y = Math.PI; sb.position.z = -0.075; g.add(sb); }   /* m35: faces sit clear of the 0.06 m pole so it no longer cuts the T */ const s2 = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.5), signMat('BUS CREW', 'E to board', '#f0c81a', '#1a1a1a', 'r22b')); s2.position.set(0, 2.95, 0.075); g.add(s2); { const sb = s2.clone(); sb.rotation.y = Math.PI; sb.position.z = -0.075; g.add(sb); }
       g.position.copy(V(cdx, cdy, z0)); g.rotation.y = a; scene.add(g); }
-    const confed = mall({ id: 'mall_confed', name: 'Confederation Mall', sub: 'ROUTE 22 · BUS CREW', size: [180, 100], seed: 32,
-      door: { x: cdx, y: cdy }, out: back,
+  }
+  const confedDoor = hub ? { x: cdx, y: cdy } : { x: confedStreet[0].x, y: confedStreet[0].y };
+  const confedOut = hub ? back : confedStreet[0].to;
+  const confed = mall({ id: 'mall_confed', name: 'Confederation Mall', sub: hub ? 'ROUTE 22 · BUS CREW' : 'LAURIER DR · MALL', size: [180, 100], seed: 32,
+      door: confedDoor, out: confedOut, alsoIn: confedStreet,
       safe: [[96.3, 26.3, 105.7, 41.7]], horde: 220, noSpawn: [[64, 66, 12]],
       walk: [[30, 42, 150, 58, 1.3], [76, 58, 110, 86, 1.0], [2, 10, 30, 90, 0.6], [150, 8, 178, 92, 0.6], [112, 18, 140, 42, 0.8]],
       pa: ["Welcome to Confederation Mall. Walmart's holiday clearance continues... continues until we're gone.", "Petland reminds you: please don't let the puppies out. ...Please let the puppies out.",
@@ -734,7 +745,12 @@ export function buildMalls({ scene, ground, col, INT, life, MS, player: P, props
         for (let i = 0; i < 4; i++) for (let k = 0; k < 2; k++) { const u = 81 + i * 8, v = 64 + k * 6; K.cyl(u, v, 0, 0.06, 0.72, tint(0x4a4a4c)); K.cyl(u, v, 0.72, 0.6, 0.04, tint(0xe8e2d4)); col.addCircle(...K.world(u, v), 0.6, { zTop: K.z(0.76), kind: 'prop' }); m.chairs ??= []; m.chairs.push([u + 0.95, v, Math.PI], [u - 0.95, v, 0]); }
         h.fountain(118, 50, 2.8); h.planter(46, 50, 7, 1.6); h.planter(140, 50, 5, 1.6); h.kiosk(70, 50, 'SUNGLASS HUTCH', 'shades', 0x1a1a1a); h.kiosk(95, 50, 'PRETZEL FAKER', 'hot · twisted', 0xc8801a);
         m.junk = [['Trash Can', 36, 43.2], ['Trash Can', 132, 56.8], ['Park Bench', 58, 56.6, Math.PI], ['Park Bench', 104, 43.4, 0], ['Potted Plant', 88, 56.7], ['Potted Plant', 144, 43.3], ['Shopping Cart', 34, 54], ['Shopping Cart', 146, 46]];
-        return { spawn: [64, 68, -Math.PI / 2, 0], exits: [{ u: 64, v: 70.8, label: 'Route 22 bus', sub: 'BACK TO THE BUS CREW HUB', noLeaf: true }] };
+        return { spawn: [64, 68, -Math.PI / 2, 0], exits: [
+          ...(hub ? [{ u: 64, v: 70.8, label: 'Route 22 bus', sub: 'BACK TO THE BUS CREW HUB', noLeaf: true }] : []),
+          { u: 118, v: 70.8, label: 'Laurier Drive', sub: 'TO LAURIER DR', noLeaf: true, to: confedStreet[0].to },
+          { u: 13.2, v: 50, label: 'Confederation Drive', sub: 'TO CONFEDERATION DR', noLeaf: true, to: confedStreet[1].to },
+          { u: 90, v: 13.2, label: 'Parking lot (south)', sub: 'TOWARD 22ND ST W', noLeaf: true, to: confedStreet[2].to }
+        ] };
       },
       after(m, K, h) {
         for (const pts of m.grinds) window.__addGrind?.('rail_abs', pts.map(([u, v, z]) => [...K.world(u, v), K.z(z)]));
@@ -748,7 +764,6 @@ export function buildMalls({ scene, ground, col, INT, life, MS, player: P, props
           objectives: [reach('Grab a stick at Sport Mart', sm[0], sm[1], 3.0, null, () => MS.give('Hockey Stick')), clear('Clear Petlandia', Array.from({ length: 7 }, (_, i) => [pl[0] - 9 + (i % 4) * 6, pl[1] - 4 + Math.floor(i / 4) * 7])), reach('Back to Dale in the mall office', D0[0], D0[1] + 1.5, 2.5)],
           onComplete() { cash(260, 'the Sport Mart float'); MS.give('Baseball Bat'); } });
       } });
-  }
 
   // QA hooks
   api.goto = (id, at) => { const m = malls.find(q => q.spec.id === id); if (m) INT.swapIn(m.def, at); };

@@ -22,8 +22,8 @@ export async function loadEast(vurl) {
   meta.H = new Int16Array(buf); meta.roads = roads; meta.vurl = vurl;
   // m28: the south coast moved ~900 m south; the 8 m height grid gains 125 rows below its old south edge (y -2720 -> -3720). Heights south of
   // Ruth St come from south.js's synthetic plateau anyway, so the pad just repeats the edge row. meta.grid stays as-is (tile keys use it).
-  { const G = meta.grid, PAD = 125, H2 = new Int16Array((G.h + PAD) * G.w); for (let j = 0; j < PAD; j++) H2.set(meta.H.subarray(0, G.w), j * G.w); H2.set(meta.H, PAD * G.w);
-    meta.H = H2; meta.hgrid = { ...G, y0: G.y0 - PAD * G.step, h: G.h + PAD }; }
+  { const G = meta.hgrid || meta.grid, PAD = 125, H2 = new Int16Array((G.h + PAD) * G.w); for (let j = 0; j < PAD; j++) H2.set(meta.H.subarray(0, G.w), j * G.w); H2.set(meta.H, PAD * G.w);
+    meta.H = H2; meta.hgrid = { ...G, y0: G.y0 - PAD * G.step, h: G.h + PAD }; }   // m38: meta.hgrid is the west-extended raster; meta.grid stays at x0=-1680 so tile keys do not shift
   try { meta.farms = await fetch(vurl('data/east/farms.json')).then(r => r.json()); for (const r of meta.farms.roads) roads.push({ n: r.n, k: 'gravel', w: 8, pts: r.pts, e: 1, oneway: 0, gravel: 1 }); } catch (e) { console.warn('farms', e); }   // M8b
   return meta;
 }
@@ -114,6 +114,7 @@ export function prepEastCoast(S, ground, E) {
   // WEST W2 (m17): Mayfair west of x=-700 (life + traffic spawn there too)
   if (E.west && (E.west.chunks || []).includes('W2')) S.play.extra.push([-1460, 3200, -700, 4480]);
   if (E.west && (E.west.chunks || []).includes('W3')) S.play.extra.push([-1680, 3000, 4000, 6408], [-1680, 1637, -700, 3300]);   // W3 in-grid north hoods + west slivers already in W1 box
+  if (E.west && (E.west.chunks || []).includes('W4')) S.play.extra.push([-7480, -2000, -1680, 6408]);   // m38: far west (Parkridge to Pleasant Hill / Confed Mall)
   S.meta.waterExt = [-5000, -5200, 11000, 9500];
   S.meta.seaMask = seaMaskCanvas(CO);
   try { S.meta.leadMask = leadMask(E, ground); } catch (e) { console.warn('leadMask', e); }   // M8a: distance-to-bank for shore ice vs open channel
