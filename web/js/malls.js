@@ -106,32 +106,125 @@ const lotM = () => M('lot', () => new THREE.MeshBasicMaterial({ fog: false, map:
 // m39: street-side massing for Confederation Mall — vestibules at the three street doors, fascia + pylon signage
 // ("Confederation Mall", still operating — see comment above), lot lamps in the parking fields (not in carriageways). Route 22 stays.
 
-// m47: 20th Street West, Riversdale (Ave A–H). scene.json already has two-storey brick
-// frontages; this lays awnings + fascia signs. Parody names for still-operating shops
-// (Park Kafe), real names for closed/heritage (The Roxy, Friendship Inn, White Buffalo
-// Lodge), invented 2009 fills for the rest. No graffiti.
+// m48: 20th Street West, Riversdale (Ave A–H). Plate-glass shopfronts (display windows,
+// recessed doors, kickplate, sign band) on the ground floor; upper floors stay brick.
+// Varied cornice/parapet heights and brick tones. The Roxy gets a theatre front with a
+// vertical blade and a thick marquee. Thick box awnings. No graffiti.
 function dressRiversdale20th(scene, ground, col) {
   const K = new Kit({ col, ground, name: 'riversdale-20th' });
-  const SHOPS = [[-1394.58, 1260.76, 8.12, 1.5223, -0.0485, "WEST SIDE PAWN", "buy · sell · loan", "#d8b020", "#1a1a1a", "#5a3a10", 7.8, ""], [-1370.32, 1264.19, 8.49, 1.5267, -0.0441, "ARMY SURPLUS", "workwear · gear", "#3a4a2a", "#f0ead8", "#4a1a2a", 9.1, ""], [-1349.91, 1262.36, 24.95, 1.5373, -0.0335, "20TH ST TAVERN", "cold beer", "#1e1e1e", "#e8e0c8", "#2a2a2a", 7.0, ""], [-1285.99, 1260.2, 29.29, 1.5324, -0.0384, "FRIENDSHIP INN", "community meals", "#2a4a3a", "#f0ead8", "#4a1a2a", 7.2, ""], [-1271.81, 1291.69, 18.63, -1.6017, 3.1107, "VIDEO SPOT", "rentals · late fees", "#1a1a1a", "#f2c81e", "#5a3a10", 6.5, ""], [-1267.04, 1259.46, 7.13, 1.5277, -0.0431, "RIVERSDALE BARBER", "cuts · shaves", "#5a1a2a", "#f0d8e8", "#2a2a2a", 8.0, ""], [-1242.73, 1284.98, 21.72, -1.6075, 3.1049, "WHITE BUFFALO LODGE", "youth · community", "#3a2a18", "#f2e6c8", "#4a1a2a", 7.4, ""], [-1209.38, 1257.6, 7.18, 1.5401, -0.0307, "CASH EXPRESS", "payday · wires", "#18a058", "#ffffff", "#1e3a28", 8.5, ""], [-1201.73, 1257.4, 7.5, 1.5478, -0.023, "FAMILY BAKERY", "bread · buns", "#f0e2c0", "#7a3a14", "#2a2a2a", 8.2, ""], [-1190.49, 1257.04, 14.09, 1.534, -0.0368, "USED FURNITURE", "sofas · tables", "#5a3a1e", "#f0e0c0", "#3a2a18", 6.9, ""], [-1175.31, 1256.48, 15.08, 1.5339, -0.0369, "STARTER & ALT", "auto electric", "#1a1a1a", "#e8301a", "#1a2a4a", 9.3, ""], [-1163.6, 1256.14, 7.4, 1.5578, -0.013, "SAME DAY CLEANING", "shirts · coats", "#e8e4d8", "#1e3a7a", "#1e3a28", 9.2, ""], [-1155.87, 1255.9, 7.45, 1.5218, -0.049, "PARK KAFE", "breakfast · lunch", "#6a2a22", "#f2e2c8", "#1a2a4a", 6.8, ""], [-1148.04, 1255.56, 7.61, 1.5329, -0.0379, "CORNER GROCERY", "milk · smokes", "#c8261a", "#ffffff", "#5a3a10", 9.2, ""], [-1139.09, 1280.34, 5.16, -1.6043, 3.1081, "GOLDEN DRAGON", "chinese food", "#a81810", "#f2d040", "#4a1a2a", 8.9, ""], [-1136.65, 1255.09, 14.27, 1.5284, -0.0424, "TAX PREP", "returns · t4s", "#1a3a6a", "#ffffff", "#1e3a28", 7.1, ""], [-1131.29, 1279.77, 7.11, -1.5992, 3.1132, "SHOE REPAIR", "heels · soles", "#4a3a28", "#f0e6d0", "#2a2a2a", 7.9, ""], [-1131.21, 1293.5, 6.83, -1.6059, 3.1064, "WEST END SPIRITS", "cold · coldest", "#1e1e1e", "#e8e0c8", "#7a4a14", 8.8, ""], [-1101.29, 1253.82, 14.08, 1.5428, -0.028, "PRAIRIE HARDWARE", "keys · paint", "#3a4a6a", "#f0ead8", "#2a2a2a", 9.2, ""], [-1100.69, 1278.94, 14.07, -1.6179, 3.0945, "LUCKY DOLLAR", "variety", "#c81e1e", "#f8f0e0", "#2a2a2a", 8.8, ""], [-1089.4, 1278.44, 7.63, -1.6086, 3.1038, "STREET SIDE EATS", "soup · pie", "#6a3a1a", "#f2e2c8", "#4a1a2a", 8.4, ""], [-1080.97, 1278.01, 8.59, -1.6334, 3.079, "RIVERDALE BOOKS", "used · trade", "#2a3a4a", "#e8e0d0", "#1e3a28", 9.2, ""], [-1062.5, 1278.21, 13.7, -1.5897, 3.1227, "VALLEY TV", "sales · repair", "#1a3a5a", "#f0c81a", "#5a3a10", 8.5, ""], [-1059.91, 1253.1, 6.77, 1.5325, -0.0383, "AVENUE LAUNDROMAT", "wash · dry", "#1e4a8a", "#f0f0e8", "#1a2a4a", 7.2, ""], [-1052.45, 1252.81, 7.56, 1.5314, -0.0394, "PRAIRIE DENTAL", "open evenings", "#e8e8e8", "#1a6a3a", "#4a1a2a", 6.6, ""], [-1051.06, 1276.34, 8.51, -1.6013, 3.1111, "BLOCK PRINTING", "signs · shirts", "#3a1a4a", "#f0d8e8", "#3a2a18", 8.0, ""], [-1040.06, 1251.51, 14.58, 1.5438, -0.027, "WESTGATE SEWING", "machines · repair", "#5a3a1e", "#f0e0c0", "#1e3a28", 7.9, ""], [-1039.36, 1276.0, 13.97, -1.599, 3.1134, "RED RAVEN GALLERY", "prints · frames", "#4a1a1a", "#f0d0a0", "#5a3a10", 8.5, ""], [-1026.3, 1251.12, 11.84, 1.54, -0.0308, "SASKATOON BINGO", "open nightly", "#c81e1e", "#f8f0e0", "#3a2a18", 6.9, ""], [-993.45, 1250.22, 6.74, 1.5124, -0.0584, "MEADOWLARK MUSIC", "cds · guitars", "#3a1a5a", "#f0e0c8", "#1e3a28", 8.6, ""], [-986.09, 1249.83, 7.41, 1.5228, -0.048, "NORTHERN OUTFITTERS", "work boots", "#2a3a28", "#e8e0c8", "#7a4a14", 7.9, ""], [-978.39, 1275.04, 7.38, -1.6007, 3.1117, "THE ROUNDHOUSE", "pool · darts", "#1a1a18", "#e8c81a", "#1a2a4a", 8.6, ""], [-970.65, 1249.27, 22.26, 1.5385, -0.0323, "PINE NEEDLE CRAFTS", "beads · hides", "#3a4a2a", "#f0ead8", "#4a1a2a", 7.0, ""], [-970.75, 1274.86, 7.31, -1.5866, 3.1258, "20TH STREET FLORIST", "fresh cuts", "#4a6a3a", "#f2f0e0", "#6a1a1a", 9.3, ""], [-963.11, 1274.57, 7.38, -1.632, 3.0804, "ACME LOCKSMITH", "keys cut", "#4a4a4a", "#f0e8c8", "#1e3a28", 9.0, ""], [-954.59, 1248.75, 8.59, 1.5373, -0.0335, "SUNNY VARIETY", "smokes · mags", "#c8401a", "#fff8e8", "#3a2a18", 9.4, ""], [-947.6, 1273.86, 22.42, -1.6115, 3.1009, "HALL’S APPLIANCE", "washers · stoves", "#2a3a5a", "#f0e0c0", "#7a4a14", 6.4, ""], [-940.25, 1248.19, 5.76, 1.5408, -0.03, "RIVER CITY TAILOR", "hems · suits", "#5a2a3a", "#f0e0d0", "#1a2a4a", 6.7, ""], [-932.51, 1248.14, 7.59, 1.5417, -0.0291, "QUICK LUBE BAY", "oil · filters", "#1a1a1a", "#e8701a", "#4a1a2a", 9.2, ""], [-928.02, 1273.18, 15.2, -1.5967, 3.1157, "PRAIRIE PETS", "feed · tanks", "#2a5a3a", "#f0ead8", "#4a1a2a", 8.7, ""], [-915.22, 1247.98, 17.63, 1.5234, -0.0474, "THE AVALON", "rooms by the week", "#3a2a1a", "#e8d8b0", "#3a2a18", 8.5, ""], [-912.94, 1272.77, 13.76, -1.5994, 3.113, "THE ROXY", "theatre · est. 1930", "#1a1a18", "#f0d878", "#4a1a2a", 12.0, "roxy"], [-876.82, 1270.95, 14.27, -1.6172, 3.0952, "WEST SIDE DENTURE", "repairs", "#e8e8e0", "#1a3a5a", "#3a2a18", 6.5, ""], [-871.34, 1246.86, 28.49, 1.5411, -0.0297, "BISON BILLIARDS", "tables · league", "#1a2a1a", "#d8c878", "#6a1a1a", 8.6, ""], [-861.98, 1270.29, 14.25, -1.6133, 3.0991, "TWIN CINEMA VIDEO", "vhs · dvd", "#1a1a1a", "#e8c81a", "#2a2a2a", 8.7, ""], [-852.66, 1246.18, 7.39, 1.5097, -0.0611, "MAPLE LEAF BAKERY", "donuts · rye", "#f0e2c0", "#7a2a14", "#1e3a28", 8.5, ""], [-847.15, 1269.54, 14.26, -1.6287, 3.0837, "GATEWAY SPORT", "used skates", "#1a3a6a", "#f0e8d0", "#1a2a4a", 8.2, ""], [-845.02, 1245.74, 7.31, 1.5169, -0.0539, "THE CORNER LOT", "odds · ends", "#5a4a2a", "#f0e8d0", "#5a3a10", 8.3, ""], [-837.19, 1245.4, 7.75, 1.5374, -0.0334, "IDA’S DINER", "all day breakfast", "#7a2a22", "#f2e2c8", "#3a2a18", 8.5, ""], [-831.77, 1268.79, 15.3, -1.611, 3.1014, "NORTH STAR RADIO", "cb · stereo", "#1a2a4a", "#f0c81a", "#3a2a18", 8.7, ""], [-829.35, 1244.69, 7.36, 1.5512, -0.0196, "SASK-WEST TRAVEL", "bus · tickets", "#1a4a6a", "#f0ead8", "#1a2a4a", 8.2, ""], [-814.88, 1268.28, 17.15, -1.5926, 3.1198, "IRONHORSE TATTOO", "by appointment", "#1a1a1a", "#e8e0c8", "#5a3a10", 6.9, ""], [-799.79, 1267.95, 11.84, -1.5927, 3.1197, "FARMERS’ CREDIT", "loans · liens", "#1a4a2a", "#f0ead8", "#4a1a2a", 9.4, ""], [-770.18, 1242.36, 5.85, 1.5347, -0.0361, "BLUEBIRD CAFE", "coffee · pie", "#2a4a6a", "#f0e0c8", "#6a1a1a", 9.0, ""], [-763.08, 1242.09, 7.79, 1.5314, -0.0394, "ROYAL BARBER", "union shop", "#3a1a2a", "#f0d8e8", "#3a2a18", 7.0, ""], [-755.43, 1241.44, 6.94, 1.5376, -0.0332, "CITY USED GOODS", "tools · bikes", "#5a3a1e", "#f0e0c0", "#1e3a28", 7.9, ""], [-748.0, 1241.18, 7.34, 1.5342, -0.0366, "A & L WELDING", "repairs", "#4a4a4a", "#f0d01a", "#7a4a14", 8.8, ""], [-750.27, 1266.25, 43.18, -1.6035, 3.1089, "SPRUCE PHOTO", "film · prints", "#2a2a28", "#f0e8d0", "#1a2a4a", 7.9, ""], [-736.52, 1240.76, 14.71, 1.5349, -0.0359, "THE EMPTY BOTTLE", "return depot", "#2a4a3a", "#f0ead8", "#3a2a18", 9.1, ""], [-721.38, 1240.28, 14.38, 1.5427, -0.028, "NIGHT OWL CONFECTIONERY", "open late", "#6a1a1a", "#f0e8d0", "#7a4a14", 8.6, ""], [-703.06, 1265.07, 16.21, -1.6022, 3.1102, "WESTWIND INSURANCE", "auto · home", "#1a3a5a", "#ffffff", "#1e3a28", 6.7, ""], [-695.3, 1235.91, 5.97, 1.0985, -0.4723, "GARDEN VARIETY", "seed · pots", "#3a5a2a", "#f0ead8", "#1a2a4a", 8.6, ""]];
+  const SHOPS = [[-1394.58, 1260.76, 8.12, 1.5223, -0.0485, "WEST SIDE PAWN", "buy · sell · loan", "#d8b020", "#1a1a1a", "#5a3a10", 7.8, ""], [-1370.32, 1264.19, 8.49, 1.5267, -0.0441, "ARMY SURPLUS", "workwear · gear", "#3a4a2a", "#f0ead8", "#4a1a2a", 9.1, ""], [-1349.91, 1262.36, 24.95, 1.5373, -0.0335, "20TH ST TAVERN", "cold beer", "#1e1e1e", "#e8e0c8", "#2a2a2a", 7.0, ""], [-1285.99, 1260.2, 29.29, 1.5324, -0.0384, "FRIENDSHIP INN", "community meals", "#2a4a3a", "#f0ead8", "#4a1a2a", 7.2, ""], [-1271.81, 1291.69, 18.63, -1.6017, 3.1107, "VIDEO SPOT", "rentals · late fees", "#1a1a1a", "#f2c81e", "#5a3a10", 6.5, ""], [-1267.04, 1259.46, 7.13, 1.5277, -0.0431, "RIVERSDALE BARBER", "cuts · shaves", "#5a1a2a", "#f0d8e8", "#2a2a2a", 8.0, ""], [-1242.73, 1284.98, 21.72, -1.6075, 3.1049, "WHITE BUFFALO LODGE", "youth · community", "#3a2a18", "#f2e6c8", "#4a1a2a", 7.4, ""], [-1209.38, 1257.6, 7.18, 1.5401, -0.0307, "CASH EXPRESS", "payday · wires", "#18a058", "#ffffff", "#1e3a28", 8.5, ""], [-1201.73, 1257.4, 7.5, 1.5478, -0.023, "FAMILY BAKERY", "bread · buns", "#f0e2c0", "#7a3a14", "#2a2a2a", 8.2, ""], [-1190.49, 1257.04, 14.09, 1.534, -0.0368, "USED FURNITURE", "sofas · tables", "#5a3a1e", "#f0e0c0", "#3a2a18", 6.9, ""], [-1175.31, 1256.48, 15.08, 1.5339, -0.0369, "STARTER & ALT", "auto electric", "#1a1a1a", "#e8301a", "#1a2a4a", 9.3, ""], [-1163.6, 1256.14, 7.4, 1.5578, -0.013, "SAME DAY CLEANING", "shirts · coats", "#e8e4d8", "#1e3a7a", "#1e3a28", 9.2, ""], [-1155.87, 1255.9, 7.45, 1.5218, -0.049, "PARK KAFE", "breakfast · lunch", "#6a2a22", "#f2e2c8", "#1a2a4a", 6.8, ""], [-1148.04, 1255.56, 7.61, 1.5329, -0.0379, "CORNER GROCERY", "milk · smokes", "#c8261a", "#ffffff", "#5a3a10", 9.2, ""], [-1139.09, 1280.34, 5.16, -1.6043, 3.1081, "GOLDEN DRAGON", "chinese food", "#a81810", "#f2d040", "#4a1a2a", 8.9, ""], [-1136.65, 1255.09, 14.27, 1.5284, -0.0424, "TAX PREP", "returns · t4s", "#1a3a6a", "#ffffff", "#1e3a28", 7.1, ""], [-1131.29, 1279.77, 7.11, -1.5992, 3.1132, "SHOE REPAIR", "heels · soles", "#4a3a28", "#f0e6d0", "#2a2a2a", 7.9, ""], [-1131.21, 1293.5, 6.83, -1.6059, 3.1064, "WEST END SPIRITS", "cold · coldest", "#1e1e1e", "#e8e0c8", "#7a4a14", 8.8, ""], [-1101.29, 1253.82, 14.08, 1.5428, -0.028, "PRAIRIE HARDWARE", "keys · paint", "#3a4a6a", "#f0ead8", "#2a2a2a", 9.2, ""], [-1100.69, 1278.94, 14.07, -1.6179, 3.0945, "LUCKY DOLLAR", "variety", "#c81e1e", "#f8f0e0", "#2a2a2a", 8.8, ""], [-1089.4, 1278.44, 7.63, -1.6086, 3.1038, "STREET SIDE EATS", "soup · pie", "#6a3a1a", "#f2e2c8", "#4a1a2a", 8.4, ""], [-1080.97, 1278.01, 8.59, -1.6334, 3.079, "RIVERDALE BOOKS", "used · trade", "#2a3a4a", "#e8e0d0", "#1e3a28", 9.2, ""], [-1062.5, 1278.21, 13.7, -1.5897, 3.1227, "VALLEY TV", "sales · repair", "#1a3a5a", "#f0c81a", "#5a3a10", 8.5, ""], [-1059.91, 1253.1, 6.77, 1.5325, -0.0383, "AVENUE LAUNDROMAT", "wash · dry", "#1e4a8a", "#f0f0e8", "#1a2a4a", 7.2, ""], [-1052.45, 1252.81, 7.56, 1.5314, -0.0394, "PRAIRIE DENTAL", "open evenings", "#e8e8e8", "#1a6a3a", "#4a1a2a", 6.6, ""], [-1051.06, 1276.34, 8.51, -1.6013, 3.1111, "BLOCK PRINTING", "signs · shirts", "#3a1a4a", "#f0d8e8", "#3a2a18", 8.0, ""], [-1040.06, 1251.51, 14.58, 1.5438, -0.027, "WESTGATE SEWING", "machines · repair", "#5a3a1e", "#f0e0c0", "#1e3a28", 7.9, ""], [-1039.36, 1276.0, 13.97, -1.599, 3.1134, "RED RAVEN GALLERY", "prints · frames", "#4a1a1a", "#f0d0a0", "#5a3a10", 8.5, ""], [-1026.3, 1251.12, 11.84, 1.54, -0.0308, "SASKATOON BINGO", "open nightly", "#c81e1e", "#f8f0e0", "#3a2a18", 6.9, ""], [-993.45, 1250.22, 6.74, 1.5124, -0.0584, "MEADOWLARK MUSIC", "cds · guitars", "#3a1a5a", "#f0e0c8", "#1e3a28", 8.6, ""], [-986.09, 1249.83, 7.41, 1.5228, -0.048, "NORTHERN OUTFITTERS", "work boots", "#2a3a28", "#e8e0c8", "#7a4a14", 7.9, ""], [-978.39, 1275.04, 7.38, -1.6007, 3.1117, "THE ROUNDHOUSE", "pool · darts", "#1a1a18", "#e8c81a", "#1a2a4a", 8.6, ""], [-970.65, 1249.27, 22.26, 1.5385, -0.0323, "PINE NEEDLE CRAFTS", "beads · hides", "#3a4a2a", "#f0ead8", "#4a1a2a", 7.0, ""], [-970.75, 1274.86, 7.31, -1.5866, 3.1258, "20TH STREET FLORIST", "fresh cuts", "#4a6a3a", "#f2f0e0", "#6a1a1a", 9.3, ""], [-963.11, 1274.57, 7.38, -1.632, 3.0804, "ACME LOCKSMITH", "keys cut", "#4a4a4a", "#f0e8c8", "#1e3a28", 9.0, ""], [-954.59, 1248.75, 8.59, 1.5373, -0.0335, "SUNNY VARIETY", "smokes · mags", "#c8401a", "#fff8e8", "#3a2a18", 9.4, ""], [-947.6, 1273.86, 22.42, -1.6115, 3.1009, "HALL’S APPLIANCE", "washers · stoves", "#2a3a5a", "#f0e0c0", "#7a4a14", 6.4, ""], [-940.25, 1248.19, 5.76, 1.5408, -0.03, "RIVER CITY TAILOR", "hems · suits", "#5a2a3a", "#f0e0d0", "#1a2a4a", 6.7, ""], [-932.51, 1248.14, 7.59, 1.5417, -0.0291, "QUICK LUBE BAY", "oil · filters", "#1a1a1a", "#e8701a", "#4a1a2a", 9.2, ""], [-928.02, 1273.18, 15.2, -1.5967, 3.1157, "PRAIRIE PETS", "feed · tanks", "#2a5a3a", "#f0ead8", "#4a1a2a", 8.7, ""], [-915.22, 1247.98, 17.63, 1.5234, -0.0474, "THE AVALON", "rooms by the week", "#3a2a1a", "#e8d8b0", "#3a2a18", 8.5, ""], [-912.94, 1272.77, 13.76, -1.5994, 3.113, "THE ROXY", "theatre · est. 1930", "#1a1a18", "#f0d878", "#4a1a2a", 13.2, "roxy"], [-876.82, 1270.95, 14.27, -1.6172, 3.0952, "WEST SIDE DENTURE", "repairs", "#e8e8e0", "#1a3a5a", "#3a2a18", 6.5, ""], [-871.34, 1246.86, 28.49, 1.5411, -0.0297, "BISON BILLIARDS", "tables · league", "#1a2a1a", "#d8c878", "#6a1a1a", 8.6, ""], [-861.98, 1270.29, 14.25, -1.6133, 3.0991, "TWIN CINEMA VIDEO", "vhs · dvd", "#1a1a1a", "#e8c81a", "#2a2a2a", 8.7, ""], [-852.66, 1246.18, 7.39, 1.5097, -0.0611, "MAPLE LEAF BAKERY", "donuts · rye", "#f0e2c0", "#7a2a14", "#1e3a28", 8.5, ""], [-847.15, 1269.54, 14.26, -1.6287, 3.0837, "GATEWAY SPORT", "used skates", "#1a3a6a", "#f0e8d0", "#1a2a4a", 8.2, ""], [-845.02, 1245.74, 7.31, 1.5169, -0.0539, "THE CORNER LOT", "odds · ends", "#5a4a2a", "#f0e8d0", "#5a3a10", 8.3, ""], [-837.19, 1245.4, 7.75, 1.5374, -0.0334, "IDA’S DINER", "all day breakfast", "#7a2a22", "#f2e2c8", "#3a2a18", 8.5, ""], [-831.77, 1268.79, 15.3, -1.611, 3.1014, "NORTH STAR RADIO", "cb · stereo", "#1a2a4a", "#f0c81a", "#3a2a18", 8.7, ""], [-829.35, 1244.69, 7.36, 1.5512, -0.0196, "SASK-WEST TRAVEL", "bus · tickets", "#1a4a6a", "#f0ead8", "#1a2a4a", 8.2, ""], [-814.88, 1268.28, 17.15, -1.5926, 3.1198, "IRONHORSE TATTOO", "by appointment", "#1a1a1a", "#e8e0c8", "#5a3a10", 6.9, ""], [-799.79, 1267.95, 11.84, -1.5927, 3.1197, "FARMERS’ CREDIT", "loans · liens", "#1a4a2a", "#f0ead8", "#4a1a2a", 9.4, ""], [-770.18, 1242.36, 5.85, 1.5347, -0.0361, "BLUEBIRD CAFE", "coffee · pie", "#2a4a6a", "#f0e0c8", "#6a1a1a", 9.0, ""], [-763.08, 1242.09, 7.79, 1.5314, -0.0394, "ROYAL BARBER", "union shop", "#3a1a2a", "#f0d8e8", "#3a2a18", 7.0, ""], [-755.43, 1241.44, 6.94, 1.5376, -0.0332, "CITY USED GOODS", "tools · bikes", "#5a3a1e", "#f0e0c0", "#1e3a28", 7.9, ""], [-748.0, 1241.18, 7.34, 1.5342, -0.0366, "A & L WELDING", "repairs", "#4a4a4a", "#f0d01a", "#7a4a14", 8.8, ""], [-750.27, 1266.25, 43.18, -1.6035, 3.1089, "SPRUCE PHOTO", "film · prints", "#2a2a28", "#f0e8d0", "#1a2a4a", 7.9, ""], [-736.52, 1240.76, 14.71, 1.5349, -0.0359, "THE EMPTY BOTTLE", "return depot", "#2a4a3a", "#f0ead8", "#3a2a18", 9.1, ""], [-721.38, 1240.28, 14.38, 1.5427, -0.028, "NIGHT OWL CONFECTIONERY", "open late", "#6a1a1a", "#f0e8d0", "#7a4a14", 8.6, ""], [-703.06, 1265.07, 16.21, -1.6022, 3.1102, "WESTWIND INSURANCE", "auto · home", "#1a3a5a", "#ffffff", "#1e3a28", 6.7, ""], [-695.3, 1235.91, 5.97, 1.0985, -0.4723, "GARDEN VARIETY", "seed · pots", "#3a5a2a", "#f0ead8", "#1a2a4a", 8.6, ""]];
   const EXTRA = [['UNION HALL', 'upstairs', '#3a2a1a', '#f0e0c8'], ['PRAIRIE OPTICAL', 'lenses · frames', '#1a3a5a', '#f0ead8'], ['THE SMOKE SHOP', 'pipes · papers', '#2a2a28', '#e8d8b0'], ['GRAIN BELT FEED', 'seed · tack', '#4a3a1a', '#f0e0c0'], ['WEST SIDE BOOKS', 'used paperbacks', '#2a3a4a', '#e8e0d0'], ['MAPLE ROOM', 'rooms', '#4a2a2a', '#f0d8c0']];
   let ex = 0;
+  const hv = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return (h >>> 0) / 4294967296; };
   const awnM = (c) => M('awn' + c, () => psxMaterial({ tint: parseInt(c.slice(1), 16) }));
-  const cornice = tint(0x3a342c), lip = tint(0x2a2a28), gold = tint(0xc8a048);
+  const kickM = [tint(0x2a2420), tint(0x3a322c), tint(0x1a1a18), tint(0x4a3a2a), tint(0x2a2a28)];
+  const frameM = tint(0x1c1a18), panelM = tint(0x2c2824), creamM = tint(0xd8c8b0), gold = tint(0xc8a048), dark = tint(0x1a1a16);
+  const corniceA = [tint(0x3a342c), tint(0x4a4038), tint(0x2a2622), tint(0xd0c4b0), tint(0x5a4030)];
+  const shopWin = (vi) => M('swin' + vi, () => new THREE.MeshBasicMaterial({ map: canvasTex(128, 160, (g, w, h) => {
+    const pal = [['#2a2218', '#3a3224', '#c8a060'], ['#1a1e22', '#2a3238', '#8ab0c8'], ['#2a1a14', '#4a2a1a', '#e8c878'], ['#1e1a18', '#2e2820', '#d0c0a0']];
+    const [bg, sh, warm] = pal[vi % pal.length];
+    g.fillStyle = bg; g.fillRect(0, 0, w, h);
+    g.fillStyle = sh; for (let y = 30; y < h; y += 28) g.fillRect(8, y, w - 16, 6);
+    g.fillStyle = warm; for (let y = 36; y < h - 10; y += 28) for (let x = 12; x < w - 16; x += 18) g.fillRect(x, y, 12, 16);
+    const gr = g.createLinearGradient(0, 0, w, h); gr.addColorStop(0, 'rgba(200,220,235,0.35)'); gr.addColorStop(0.45, 'rgba(200,220,235,0.05)'); gr.addColorStop(1, 'rgba(20,16,12,0.25)');
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    g.fillStyle = 'rgba(255,255,255,0.18)'; g.beginPath(); g.moveTo(0, 0); g.lineTo(w * 0.35, 0); g.lineTo(0, h * 0.5); g.fill();
+  }, false) }));
+  const doorMat = () => M('sdoor', () => new THREE.MeshBasicMaterial({ map: canvasTex(64, 128, (g, w, h) => {
+    g.fillStyle = '#3a2a1c'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#2a1e14'; g.fillRect(6, 8, w - 12, h * 0.42); g.fillRect(6, h * 0.52, w - 12, h * 0.4);
+    g.fillStyle = '#c8a050'; g.fillRect(w - 16, h * 0.55, 6, 6);
+    g.fillStyle = 'rgba(255,255,255,0.08)'; g.fillRect(8, 12, 10, h * 0.3);
+  }, false) }));
+  const bulbMat = () => M('rbulb', () => new THREE.MeshBasicMaterial({ map: canvasTex(256, 32, (g, w, h) => {
+    g.fillStyle = '#1a1a16'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 16; i++) { const x = 8 + i * 16; g.fillStyle = '#f0d878'; g.beginPath(); g.arc(x, h / 2, 5, 0, 6.28); g.fill(); g.fillStyle = 'rgba(255,248,200,0.7)'; g.beginPath(); g.arc(x - 1, h / 2 - 1, 2, 0, 6.28); g.fill(); }
+  }, false) }));
+  const bladeMat = () => M('rblade', () => new THREE.MeshBasicMaterial({ map: canvasTex(96, 512, (g, w, h) => {
+    g.fillStyle = '#1a1a16'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#c81e1e'; g.fillRect(6, 6, w - 12, h - 12);
+    g.strokeStyle = '#f0d878'; g.lineWidth = 6; g.strokeRect(10, 10, w - 20, h - 20);
+    g.fillStyle = '#f0d878'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    ['R', 'O', 'X', 'Y'].forEach((ch, i) => { g.font = 'bold 88px Questrial, sans-serif'; g.fillText(ch, w / 2, 70 + i * 110); });
+  }, false), side: THREE.DoubleSide }));
   const bay = (x, y, w, oyaw, tyaw, name, sub, bg, fg, awn, e, special) => {
     const z = ground.at(x, y);
-    const ox = Math.cos(oyaw), oy = Math.sin(oyaw);
-    K.box(x + ox * 0.65, y + oy * 0.65, z + 2.72, Math.max(2.2, w * 0.92), 1.15, 0.10, awnM(awn), { a: tyaw, top: true });
-    K.box(x + ox * 1.20, y + oy * 1.20, z + 2.62, Math.max(2.2, w * 0.94), 0.10, 0.22, lip, { a: tyaw });
-    const roxy = special === 'roxy';
-    const sh = roxy ? 1.4 : (name.length > 18 ? 0.9 : 0.98);
-    const sw = Math.min(Math.max(w * 0.78, 2.4), roxy ? 11.5 : 9.2);
-    K.plane(x + ox * 0.15, y + oy * 0.15, z + 3.58 + (roxy ? 0.25 : 0), sw, sh, signMat(name, sub, bg, fg, 'r20-' + name + sub), oyaw + Math.PI / 2);
-    if (e >= 7) K.box(x + ox * 0.08, y + oy * 0.08, z + e - 0.16, w + 0.25, 0.48, 0.28, cornice, { a: tyaw });
+    const ox = Math.cos(oyaw), oy = Math.sin(oyaw), tx = Math.cos(tyaw), ty = Math.sin(tyaw);
+    const r = hv(name + sub), roxy = special === 'roxy';
     if (roxy) {
-      K.box(x + ox * 1.35, y + oy * 1.35, z + 3.10, 10.6, 2.3, 0.9, tint(0x1a1a16), { a: tyaw, top: true });
-      K.plane(x + ox * 2.52, y + oy * 2.52, z + 3.52, 10.1, 0.72, signMat('NOW SHOWING', 'two features · nights', '#1a1a16', '#f0d878', 'r20-marq'), oyaw + Math.PI / 2);
-      K.box(x + ox * 0.28, y + oy * 0.28, z + 5.5, 0.4, 0.8, 6.0, tint(0x1a1a16), { a: tyaw });
-      K.box(x + ox * 0.28, y + oy * 0.28, z + 11.3, 0.5, 0.95, 0.18, gold, { a: tyaw });
+      // m48: proper theatre front — recessed doors, poster cases, thick marquee, vertical blade
+      const pil = creamM, brick = tint(0x8a4a38);
+      K.box(x + ox * 0.10, y + oy * 0.10, z, w + 0.4, 0.22, e, brick, { a: tyaw });
+      for (const s of [-w / 2 + 0.25, w / 2 - 0.25]) K.box(x + tx * s + ox * 0.18, y + ty * s + oy * 0.18, z, 0.5, 0.28, e + 0.4, pil, { a: tyaw });
+      K.box(x + ox * 0.14, y + oy * 0.14, z + e, w * 0.92, 0.28, 1.15, pil, { a: tyaw });
+      K.box(x + ox * 0.16, y + oy * 0.16, z + e + 1.15, w * 0.55, 0.30, 0.85, pil, { a: tyaw });
+      K.box(x + ox * 0.16, y + oy * 0.16, z + e + 2.0, w * 0.28, 0.32, 0.55, gold, { a: tyaw });
+      K.plane(x + ox * 0.34, y + oy * 0.34, z + e + 0.55, 6.2, 0.7, signMat('ROXY', 'est. 1930', '#8a1a1a', '#f0d878', 'r20-attic'), oyaw + Math.PI / 2);
+      K.box(x - ox * 0.15, y - oy * 0.15, z, 4.2, 0.7, 3.15, dark, { a: tyaw });
+      for (const s of [-0.85, 0.85]) K.plane(x + tx * s - ox * 0.45, y + ty * s - oy * 0.45, z + 1.5, 1.5, 2.7, doorMat(), oyaw + Math.PI / 2);
+      for (const s of [-5.2, 5.2]) {
+        K.box(x + tx * s + ox * 0.16, y + ty * s + oy * 0.16, z + 0.7, 1.5, 0.12, 2.2, dark, { a: tyaw });
+        K.plane(x + tx * s + ox * 0.24, y + ty * s + oy * 0.24, z + 1.75, 1.25, 1.9, shopWin(2), oyaw + Math.PI / 2);
+      }
+      K.box(x + ox * 0.16, y + oy * 0.16, z, w * 0.98, 0.14, 0.45, kickM[0], { a: tyaw });
+      const md = 2.55, mh = 1.15, mw = Math.min(w + 1.2, 12.4), mz = z + 3.05;
+      K.box(x + ox * (md / 2 + 0.05), y + oy * (md / 2 + 0.05), mz, mw, md, mh, dark, { a: tyaw, top: true });
+      K.plane(x + ox * (md + 0.04), y + oy * (md + 0.04), mz + mh * 0.52, mw * 0.92, 0.85, signMat('THE ROXY', 'now showing · two features', '#1a1a16', '#f0d878', 'r20-marq'), oyaw + Math.PI / 2);
+      for (const s of [-1, 1]) K.plane(x + tx * (mw / 2 + 0.02) * s + ox * (md * 0.5), y + ty * (mw / 2 + 0.02) * s + oy * (md * 0.5), mz + mh * 0.52, md * 0.85, 0.7, signMat('ROXY', '1930', '#1a1a16', '#f0d878', 'r20-mside'), tyaw + (s > 0 ? 0 : Math.PI));
+      K.plane(x + ox * (md + 0.05), y + oy * (md + 0.05), mz + 0.10, mw * 0.96, 0.16, bulbMat(), oyaw + Math.PI / 2);
+      K.plane(x + ox * (md + 0.05), y + oy * (md + 0.05), mz + mh - 0.10, mw * 0.96, 0.16, bulbMat(), oyaw + Math.PI / 2);
+      const bx = x + tx * (w * 0.42) + ox * 0.85, by = y + ty * (w * 0.42) + oy * 0.85;
+      K.box(bx, by, z + 4.2, 0.22, 0.85, 8.4, dark, { a: tyaw });
+      K.plane(bx + ox * 0.48, by + oy * 0.48, z + 8.4, 1.15, 7.6, bladeMat(), oyaw + Math.PI / 2);
+      K.plane(bx + tx * 0.18, by + ty * 0.18, z + 8.4, 0.7, 7.6, bladeMat(), tyaw);
+      K.box(bx, by, z + 12.6, 0.4, 1.05, 0.22, gold, { a: tyaw });
+      return;
+    }
+    // m48: plate-glass shopfront — kickplate, display windows, recessed door, sign band, thick awning, varied parapet
+    const kickH = 0.40 + Math.floor(r * 3) * 0.07;
+    const signH = 0.82 + Math.floor(r * 4) * 0.08;
+    const awnD = 1.62 + Math.floor(r * 3) * 0.18;
+    const awnT = 0.42 + Math.floor(r * 3) * 0.08;
+    const parapet = 0.18 + Math.floor(hv(name + 'p') * 6) * 0.22;
+    const doorW = Math.min(1.2, Math.max(0.9, w * 0.26));
+    const doorOff = (r > 0.5 ? 1 : -1) * Math.min(w * 0.22, Math.max(0.2, w / 2 - doorW / 2 - 0.4));
+    const vi = Math.floor(r * 4);
+    const baseH = 2.82;
+    const corn = corniceA[Math.floor(hv(name + 'c') * corniceA.length)];
+    K.box(x + ox * 0.06, y + oy * 0.06, z, w, 0.12, baseH, panelM, { a: tyaw });
+    K.box(x + ox * 0.16, y + oy * 0.16, z, w * 0.98, 0.12, kickH, kickM[Math.floor(r * kickM.length)], { a: tyaw });
+    const dx = x + tx * doorOff, dy = y + ty * doorOff;
+    K.box(dx + ox * 0.02, dy + oy * 0.02, z, doorW + 0.16, 0.28, 2.55, dark, { a: tyaw });
+    K.plane(dx - ox * 0.08, dy - oy * 0.08, z + 1.28, doorW * 0.88, 2.4, doorMat(), oyaw + Math.PI / 2);
+    K.box(dx + ox * 0.14, dy + oy * 0.14, z + 2.5, doorW + 0.2, 0.14, 0.12, frameM, { a: tyaw });
+    const win = (along, ww) => {
+      if (ww < 0.7) return;
+      const cx = x + tx * along, cy = y + ty * along;
+      const wh = 2.55 - kickH;
+      K.box(cx + ox * 0.15, cy + oy * 0.15, z + kickH, ww, 0.10, wh, frameM, { a: tyaw });
+      K.plane(cx + ox * 0.22, cy + oy * 0.22, z + kickH + wh / 2, Math.max(0.5, ww - 0.16), Math.max(0.5, wh - 0.16), shopWin(vi), oyaw + Math.PI / 2);
+      if (ww > 2.4) K.box(cx + ox * 0.22, cy + oy * 0.22, z + kickH + 0.08, 0.07, 0.07, wh - 0.16, frameM, { a: tyaw });
+    };
+    const leftLo = -w / 2 + 0.12, leftHi = doorOff - doorW / 2 - 0.12;
+    const rightLo = doorOff + doorW / 2 + 0.12, rightHi = w / 2 - 0.12;
+    win((leftLo + leftHi) / 2, leftHi - leftLo);
+    win((rightLo + rightHi) / 2, rightHi - rightLo);
+    // end pilasters
+    for (const s of [-w / 2 + 0.08, w / 2 - 0.08]) K.box(x + tx * s + ox * 0.14, y + ty * s + oy * 0.14, z, 0.16, 0.16, baseH, frameM, { a: tyaw });
+    // sign band
+    const bandZ = 2.72;
+    K.box(x + ox * 0.14, y + oy * 0.14, z + bandZ, w, 0.16, signH, tint(parseInt(bg.slice(1), 16) || 0x2a2a28), { a: tyaw });
+    K.plane(x + ox * 0.24, y + oy * 0.24, z + bandZ + signH * 0.52, Math.min(Math.max(w * 0.84, 2.2), 9.4), Math.max(0.62, signH * 0.78), signMat(name, sub, bg, fg, 'r20-' + name + sub), oyaw + Math.PI / 2);
+    // thick box awning
+    const awnZ = z + bandZ + signH - 0.04;
+    K.box(x + ox * (awnD / 2 + 0.10), y + oy * (awnD / 2 + 0.10), awnZ, Math.max(2.2, w * 0.94), awnD, awnT, awnM(awn), { a: tyaw, top: true });
+    K.box(x + ox * (awnD + 0.10), y + oy * (awnD + 0.10), awnZ - 0.08, Math.max(2.2, w * 0.94), 0.08, awnT + 0.10, frameM, { a: tyaw });
+    for (const s of [-1, 1]) K.box(x + tx * (w * 0.47) * s + ox * (awnD / 2 + 0.10), y + ty * (w * 0.47) * s + oy * (awnD / 2 + 0.10), awnZ, 0.08, awnD, awnT, awnM(awn), { a: tyaw });
+    // cornice + varied parapet / false front (upper floors stay brick)
+    K.box(x + ox * 0.10, y + oy * 0.10, z + e - 0.08, w + 0.28, 0.48, 0.30, corn, { a: tyaw });
+    if (parapet > 0.25) {
+      K.box(x + ox * 0.08, y + oy * 0.08, z + e + 0.18, w * (0.7 + (r * 0.25)), 0.20, parapet, corn, { a: tyaw });
+      K.box(x + ox * 0.12, y + oy * 0.12, z + e + 0.18 + parapet, w * (0.7 + (r * 0.25)) + 0.16, 0.32, 0.14, corn, { a: tyaw });
     }
   };
   for (const [x, y, w, oyaw, tyaw, name, sub, bg, fg, awn, e, special] of SHOPS) {

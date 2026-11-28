@@ -188,7 +188,7 @@ export function installEastGround(E, ground) {
     return cr1(r0, r1, r2, r3, b);
   };
   // m47: bicubic on the Hampton bluff, west beaches, and north-join bank so 2 m lod isn't 8 m planar facets
-  const eAt = (x, y) => ((x < -4500 && y > 5000 && y < 6200) || (x > 1200 && x < 1900 && y > 6400 && y < 6850)) ? eAtCubic(x, y) : eAtBilin(x, y);
+  const eAt = (x, y) => ((x < -4300 && y > 4900 && y < 6400) || (x > 1100 && x < 2000 && y > 6350 && y < 6900)) ? eAtCubic(x, y) : eAtBilin(x, y);
   const old = ground.at.bind(ground); E.eAt = eAt;
   ground.at = (x, y) => {
     const dx = Math.max(FINE[0] - x, x - FINE[2], 0), dy = Math.max(FINE[1] - y, y - FINE[3], 0);
@@ -260,7 +260,7 @@ export function buildEastSide({ scene, S, ground, T, col, DAY, treeCards, camera
   const E = window.__EASTDATA, CO = E.CO, G = E.hgrid || E.grid, GT = E.grid;   // m28: raster grid (padded) vs tile grid
   const L = E.lc, padM = Math.max(0, L.x0 - G.x0);
   let tmat;
-  const lcTex = new THREE.TextureLoader().load(E.vurl('data/east/lc_e.png'), (tex) => expandWestLc(tex));
+  const lcTex = new THREE.TextureLoader().load(E.vurl('data/east/lc_e.png'), (tex) => { expandWestLc(tex); softenShoreLc(tex); });
   lcTex.colorSpace = THREE.NoColorSpace; lcTex.generateMipmaps = false; lcTex.magFilter = lcTex.minFilter = THREE.NearestFilter; lcTex.wrapS = lcTex.wrapT = THREE.ClampToEdgeWrapping; lcTex.flipY = true;
   tmat = terrainMaterial({ ...T, groundmap: lcTex }, { region: [L.x0, L.y0, L.x0 + L.w * L.step, L.y0 + L.h * L.step] });
   function expandWestLc(tex) {
@@ -296,7 +296,32 @@ export function buildEastSide({ scene, S, ground, T, col, DAY, treeCards, camera
     ctx.putImageData(out, 0, 0); tex.image = c; tex.needsUpdate = true; tex.userData.westPad = 2;
     tmat.uniforms.uRegion.value.set(L.x0 - padM, L.y0, L.w * L.step + padM, L.h * L.step);
   }
-  if (lcTex.image && lcTex.image.width) expandWestLc(lcTex);
+  // m48: blur classified landcover on the Hampton bluff and north-join bank (keep roads sharp)
+  // so the 4 m NearestFilter quilt doesn't read through the grass dress at distance.
+  function softenShoreLc(tex) {
+    if (!tex || !tex.image || tex.userData.shoreSoft) return;
+    const img = tex.image, pad = Math.max(0, Math.round(padM / L.step));
+    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+    const ctx = c.getContext('2d'); ctx.drawImage(img, 0, 0);
+    const w = c.width, h = c.height, src = ctx.getImageData(0, 0, w, h), d = src.data, o = new Uint8ClampedArray(d);
+    const x0 = L.x0 - pad * L.step, y0 = L.y0, st = L.step;
+    const isRoad = (k) => { const r = d[k], g = d[k + 1], b = d[k + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b); return (mx - mn < 28 && mx < 130); };
+    const inSoft = (x, y) => (x < -4500 && y > 5000 && y < 6200) || (x > 1200 && x < 2000 && y > 6350 && y < 6900);
+    for (let j = 2; j < h - 2; j++) for (let i = 2; i < w - 2; i++) {
+      const x = x0 + i * st, y = y0 + (h - 1 - j) * st; // flipY: row 0 is north
+      if (!inSoft(x, y)) continue;
+      const k = (j * w + i) * 4; if (isRoad(k)) continue;
+      let r = 0, g = 0, b = 0, n = 0;
+      for (let dj = -2; dj <= 2; dj++) for (let di = -2; di <= 2; di++) {
+        const k2 = ((j + dj) * w + (i + di)) * 4; if (isRoad(k2)) continue;
+        r += d[k2]; g += d[k2 + 1]; b += d[k2 + 2]; n++;
+      }
+      if (n) { o[k] = r / n; o[k + 1] = g / n; o[k + 2] = b / n; }
+    }
+    const out = ctx.createImageData(w, h); out.data.set(o); ctx.putImageData(out, 0, 0);
+    tex.image = c; tex.needsUpdate = true; tex.userData.shoreSoft = 1;
+  }
+  if (lcTex.image && lcTex.image.width) { expandWestLc(lcTex); softenShoreLc(lcTex); }
   if (E.farms) { const ft = new THREE.TextureLoader().load(E.vurl('data/east/farm_e.png')); ft.colorSpace = THREE.NoColorSpace; ft.generateMipmaps = false; ft.magFilter = ft.minFilter = THREE.NearestFilter; ft.flipY = true;
     tmat.uniforms.uFarm.value = ft; tmat.uniforms.uFarmR.value.set(...E.farms.region); tmat.uniforms.uFarmOn.value = 1; }   // M8b farmland surface classes
   const root = new THREE.Group(); root.name = 'eastside'; scene.add(root);
@@ -418,7 +443,7 @@ export function buildEastSide({ scene, S, ground, T, col, DAY, treeCards, camera
       let c = 0;
       const westSand = r.s >= 16680 && (ty === 'beach' || ty === 'bank') && r.d > -2 && r.d < (ty === 'beach' ? 32 : 14);
       // m44: west beach/bank sand wins over the slope→rock test, so sloped Hampton sand doesn't get banded-rock UVs
-      if (h < 0.35 && r.d < 0) c = 3; else if (westSand) c = 2; else if (sl > 2.4) c = 1; else if (ty === 'beach' && r.d < 44 && r.d > -2) c = 2; else if (ty === 'bank' && r.d < 8 && r.d > -2) c = 2; else if (QP[ty] && r.d >= 0 && r.d < QP[ty][0] + 1) c = 4; else if (ty === 'cliff' && r.d < 30 && vn(x * 0.2, y * 0.2) > 0.62) c = 1;
+      if (h < 0.35 && r.d < 0) c = (r.s >= 15700 ? 2 : 3); else if (westSand) c = 2;   // m48: sand, not dark dirt, at the west/north waterline else if (sl > 2.4) c = 1; else if (ty === 'beach' && r.d < 44 && r.d > -2) c = 2; else if (ty === 'bank' && r.d < 8 && r.d > -2) c = 2; else if (QP[ty] && r.d >= 0 && r.d < QP[ty][0] + 1) c = 4; else if (ty === 'cliff' && r.d < 30 && vn(x * 0.2, y * 0.2) > 0.62) c = 1;
       cls[k] = c; }
     const PRI = [0, 4, 2, 3, 1], buf = [[], [], [], [], []];
     const push = (m, k) => buf[m].push(k);
@@ -430,7 +455,7 @@ export function buildEastSide({ scene, S, ground, T, col, DAY, treeCards, camera
         const n1 = vn(x * 0.09, y * 0.11), n2 = vn(x * 0.5 + 9, y * 0.5), n3 = vn(x * 1.9, y * 2.3);
         let br = 0.8 + 0.3 * n1 + 0.12 * (n2 - 0.5), cr = 1, cg = 1, cb = 1;
         if (m === 1) { if (SS[k] >= 16680) { uv.push((x * 0.737 + y * 0.676) / 13 + (n1 - 0.5) * 0.2, (-x * 0.676 + y * 0.737) / 13); } else { uv.push(SS[k] / 5, h / 5); } const strata = 0.9 + 0.08 * Math.sin(h * 1.3 + 3.0 * n1 + 2.2 * Math.sin((SS[k] >= 16680 ? x : SS[k]) * 0.045)) + 0.2 * (n3 - 0.5) + 0.15 * (vn(x * 0.3, h * 0.5) - 0.5); br *= strata; if (h > 6 && n2 > 0.66) { cr = 0.86; cg = 0.92; cb = 0.78; } if (h < 2.2) { br *= 0.7; } }   // m44: west rock uses world UVs so beaches don't inherit coast-aligned stripes
-        else if (m === 2) { uv.push((x * 0.737 + y * 0.676) / 13 + (n1 - 0.5) * 0.22, (-x * 0.676 + y * 0.737) / 13 + (n2 - 0.5) * 0.12); br *= 0.96 + 0.05 * (n2 - 0.5); br *= 0.97 + 0.08 * Math.max(0, Math.min(1, (D[k] + 1) / 10)); }   // m47: paler mid-shore; only the waterline reads wet
+        else if (m === 2) { uv.push((x * 0.737 + y * 0.676) / 13 + (n1 - 0.5) * 0.22, (-x * 0.676 + y * 0.737) / 13 + (n2 - 0.5) * 0.12); br *= 1.02 + 0.04 * (n2 - 0.5); const wet = Math.max(0, Math.min(1, 1 - (D[k] + 1) / 5)); br *= 1.04 - 0.10 * wet; }   // m48: mid-shore stays pale; only a thin wet edge
         else if (m === 3) { uv.push(x / 6, y / 6); br *= 0.75 + 0.3 * n2; }
         else if (m === 0) { uv.push(x / 6, y / 6); if (n3 > 0.8) br *= 0.8; cr = 1.02; cb = 0.9; }
         else uv.push(x / 6, y / 6);
@@ -714,8 +739,8 @@ K.box(x, y, z, lx, ly, h, wm, { a, c: true, rep: 3 }); K.box(x, y, z + h, lx + 0
       for (let j = 0; j <= nD; j++) {
         const d = j + 0.55 * Math.sin(s / 13 + j * 0.7);
         const [x, y] = at(s, d), z = Math.max(0.18, ground.at(x, y) + 0.05 + nZ(x, y));
-        const wet = Math.max(0, Math.min(1, 1 - (d + 1) / 8));   // m47: mid-shore stays pale; only the waterline reads wet
-        pos.push(x, z, -y); uv.push((x * 0.574 + y * 0.819) / 17, (-x * 0.819 + y * 0.574) / 17); colA.push(1.06 - 0.20 * wet, 1.02 - 0.10 * wet, 0.94 - 0.02 * wet);
+        const wet = Math.max(0, Math.min(1, 1 - (d + 0.5) / 5));   // m48: only a thin pale-wet edge, no dark mid-shore band
+        pos.push(x, z, -y); uv.push((x * 0.574 + y * 0.819) / 17, (-x * 0.819 + y * 0.574) / 17); colA.push(1.08 - 0.10 * wet, 1.04 - 0.06 * wet, 0.96 - 0.02 * wet);
       }
       if (prevN === n) { const b0 = pos.length / 3 - n, a0 = b0 - n; for (let j = 0; j < nD; j++) idx.push(a0 + j, b0 + j, a0 + j + 1, a0 + j + 1, b0 + j, b0 + j + 1); }
       prevN = n;
@@ -748,13 +773,13 @@ K.box(x, y, z, lx, ly, h, wm, { a, c: true, rep: 3 }); K.box(x, y, z + h, lx + 0
   // m46: Hampton bluff blanket — the shore dress stops short of the 13 m lookout, where 8 m lc facets still read
   { const grass = mat({ map: T.grass_dormant, tint: 0x8a9a64, vertexColors: true }); grass.polygonOffset = true; grass.polygonOffsetFactor = -4; grass.polygonOffsetUnits = -8;
     const pos = [], uv = [], colA = [], idx = [];
-    const x0 = -5220, x1 = -4740, y0 = 5380, y1 = 5710, st = 2;   // m47: 2 m dress on bicubic ground.at
+    const x0 = -5450, x1 = -4580, y0 = 5200, y1 = 5920, st = 2;   // m48: wider, higher dress so the lc quilt can't show through
     const nx = Math.round((x1 - x0) / st), ny = Math.round((y1 - y0) / st);
-    const n1 = (x, y) => 0.5 + 0.5 * Math.sin(x * 0.09 + y * 0.13) * 0.65 + 0.5 * Math.sin(x * 0.31 - y * 0.19) * 0.35;
+    const n1 = (x, y) => 0.5 + 0.5 * Math.sin(x * 0.07 + y * 0.09) * 0.5 + 0.5 * Math.sin(x * 0.21 - y * 0.15) * 0.5;
     for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) {
       const x = x0 + i * st, y = y0 + j * st, k = n1(x, y);
-      const z = ground.at(x, y) + 0.12 + 0.08 * (k - 0.5) + 0.05 * Math.sin(x * 0.21 + y * 0.17);   // m47: light texture; bicubic removes 8 m facets
-      pos.push(x, z, -y); uv.push(x / 7, y / 7); colA.push(0.92 + 0.16 * (k - 0.5), 1.0, 0.82 + 0.1 * (k - 0.5));
+      const z = ground.at(x, y) + 0.28 + 0.05 * (k - 0.5);   // m48: sit higher so NearestFilter lc can't z-fight through
+      pos.push(x, z, -y); uv.push(x / 9, y / 9); colA.push(0.96 + 0.06 * (k - 0.5), 1.0, 0.90 + 0.05 * (k - 0.5));
     }
     const W = nx + 1;
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const a = j * W + i, b = a + 1, c = a + W, d = c + 1; idx.push(a, b, d, a, d, c); }
@@ -763,7 +788,7 @@ K.box(x, y, z, lx, ly, h, wm, { a, c: true, rep: 3 }); K.box(x, y, z + h, lx + 0
     const me = new THREE.Mesh(g, grass); me.name = 'hampton-bluff-dress'; me.frustumCulled = false; root.add(me);
   }
   // m46: a shallow wet-sand lip on the north join so the waterline isn't a dark vertical face
-  { const wet = mat({ map: seamlessMap(T.dirt), tint: 0xcdb48a }); wet.polygonOffset = true; wet.polygonOffsetFactor = -3; wet.polygonOffsetUnits = -5;
+  { const wet = mat({ map: seamlessMap(T.dirt), tint: 0xe0cc9c }); wet.polygonOffset = true; wet.polygonOffsetFactor = -3; wet.polygonOffsetUnits = -5;
     const pos = [], uv = [], idx = []; let prevN = 0;
     const s0 = Math.max(0, 15700), s1 = Math.min(L, 18500);
     for (let s = s0; s <= s1 + 0.1; s += 1) {   // m47: 1 m along-shore, paler lip, longer run
@@ -778,6 +803,24 @@ K.box(x, y, z, lx, ly, h, wm, { a, c: true, rep: 3 }); K.box(x, y, z + h, lx + 0
     if (idx.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
       const nor = g.getAttribute('normal'); for (let i = 0; i < nor.count; i++) nor.setXYZ(i, 0, 1, 0); nor.needsUpdate = true;
       const me = new THREE.Mesh(g, wet); me.name = 'north-join-lip'; me.frustumCulled = false; root.add(me); }
+    // m48: a pale wet-sand strip on Hampton / west beaches so the waterline isn't a dark band
+    { const pale = mat({ map: seamlessMap(T.dirt), tint: 0xe6d2a8, vertexColors: true }); pale.polygonOffset = true; pale.polygonOffsetFactor = -4; pale.polygonOffsetUnits = -6;
+      const pos = [], uv = [], colA = [], idx = []; let prevN = 0;
+      for (let s = 16680; s <= L + 0.1; s += 2) {
+        const typ = typeAt(Math.min(s, L - 0.01)); if (typ !== 'beach' && typ !== 'bank') { prevN = 0; continue; }
+        const nD = 14, n = nD + 1;
+        for (let j = 0; j <= nD; j++) {
+          const d = -8 + j * 0.85, [x, y] = at(s, d), z = Math.max(0.05, ground.at(x, y) + 0.04);
+          const wet = Math.max(0, Math.min(1, 1 - (d + 2) / 8));
+          pos.push(x, z, -y); uv.push((x * 0.574 + y * 0.819) / 16, (-x * 0.819 + y * 0.574) / 16); colA.push(1.1 - 0.08 * wet, 1.05 - 0.04 * wet, 0.98);
+        }
+        if (prevN === n) { const b0 = pos.length / 3 - n, a0 = b0 - n; for (let j = 0; j < nD; j++) idx.push(a0 + j, b0 + j, a0 + j + 1, a0 + j + 1, b0 + j, b0 + j + 1); }
+        prevN = n;
+      }
+      if (idx.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(colA, 3)); g.setIndex(idx); g.computeVertexNormals();
+        const nor = g.getAttribute('normal'); for (let i = 0; i < nor.count; i++) nor.setXYZ(i, 0, 1, 0); nor.needsUpdate = true;
+        const me = new THREE.Mesh(g, pale); me.name = 'hampton-wet-lip'; me.frustumCulled = false; root.add(me); }
+    }
   }
   // m41: packed-dirt shore path along west beaches and grass banks (land side). Not a grind rail.
   // m41b: visual path only (no platforms) — a merged K.box loop blew the play-page load budget.
