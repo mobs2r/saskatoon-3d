@@ -32,7 +32,7 @@ export function buildInventory({ player: P, MS, life, setPaused }) {
   const st = { cont: null, open: false, tab: 'INV', cat: 'ALL', sel: null, drag: null, examining: null, trade: null, msg: '' };
   const save = () => { SV.loadout = { ...P.loadout }; SV.lc = { ...(P.cond || {}) }; SV.lsk = { ...(P.skin || {}) }; window.__SAVE?.(SV) ?? MS.save(); };
   // ---------- model ----------
-  const packGrid = () => { let g = [6, 5]; for (const n of ['Army Ruck', 'Hiking Pack']) if ((SV.inv[n] || 0) > 0) { g = [...ITEMS[n].grid]; break; } if ((SV.inv['Fanny Pack'] || 0) > 0) g[1] += 1; return g; };
+  const packGrid = () => { let g = [6, 5]; for (const n of ['Army Ruck', 'Hiking Pack']) if ((SV.inv[n] || 0) > 0) { g = [...ITEMS[n].grid]; break; } if ((SV.inv['Fanny Pack'] || 0) > 0) g[1] += 1; g[0] += Math.min(4, SV.dr?.slots || 0); return g; };   // DR level-ups: +1 column each
   const capKg = () => 20 + Math.max(0, ...['Army Ruck', 'Hiking Pack'].map(n => (SV.inv[n] || 0) > 0 ? ITEMS[n].cap : 0));
   const entries = () => { const E = []; for (const w of SV.wpn) ensureSkin(w), E.push({ id: w.id, n: w.n, w, k: 1 }); for (const [n, k] of Object.entries(SV.inv)) if (k > 0) E.push({ id: 's:' + n, n, k }); return E; };
   const dims = (e, r) => { const it = item(e.n); return r ? [it.h, it.w] : [it.w, it.h]; };
@@ -215,7 +215,7 @@ ${right ? '' : `<div class="col"><div class="insp">${inspHTML(findE(st.sel))}</d
     if (ev.code !== 'Tab') { ev.stopImmediatePropagation(); } }, true);
   // ---------- api ----------
   const api = {
-    get open() { return st.open; }, st, layout, entries, equip, unequip, repair, totalKg, capKg, render, sell, buy, buyAmmo, findE, allWeapons, vendorRepair,
+    get open() { return st.open || !!window.__DR?.wbOpen; },   /* DR: the workbench panel blocks like the bag */ st, layout, entries, equip, unequip, repair, totalKg, capKg, render, sell, buy, buyAmmo, findE, allWeapons, vendorRepair,
     toggle(on = !st.open, trade = null) { st.open = on; st.trade = on ? trade : null; if (!on && st.cont) { clearTimeout(st.cont.tm); st.cont = null; } if (on) { st.tab = trade ? 'TRADE' : 'INV'; for (const k of [...P.keys]) P.keyUp?.(k); if (document.pointerLockElement) document.exitPointerLock(); el.style.display = 'block'; render(); }
       else { el.style.display = 'none'; st.drag = null; setPaused?.(false); if (!window.__SHOT) document.querySelector('canvas')?.requestPointerLock?.(); } window.__sfxPip?.(on); },
     trade(shop) { api.toggle(true, shop); },

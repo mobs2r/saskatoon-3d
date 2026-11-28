@@ -114,7 +114,7 @@ export class Missions {
     else if (where !== 'slot') this.pop(`${item} → ${where.toUpperCase()} slot`);
     this.S.loadout = { ...this.player.loadout }; Save.save(this.S);
   }
-  get blocking() { return this.dlg.active || this.screen.style.display === 'block'; }
+  get blocking() { return this.dlg.active || this.screen.style.display === 'block' || !!window.__DR?.wbOpen; }   // DR: workbench panel open
   addMarker(d) {
     // user 11:06: no big glowing cylinders on mission characters. They're talked to like any NPC (walk up, T); the only tell is a
     // small, faint, bobbing '!' billboard over the head (+ the radar blip).
@@ -177,6 +177,7 @@ export class Missions {
     // that is what provokes them (life.js).
     if (window.__NOGUN) { this.pop('No guns in here', '#ffd21a'); return; }
     if ((window.__JAM || 0) > performance.now() && this.player.weapon()) { this.pop('Jammed! (Bramble)', '#bfd8ff'); return; }
+    if (window.__DR?.fire?.()) return;   // DR: combo weapons (registry) run their own attack (melee arc / projectile / beam / stream / throw / deploy)
     const A = this.active, P = this.player, L = this.life; const sw = window.__CRIP?.sway || [0, 0], SH = window.__SHOOT, sp0 = SH ? SH.spreadNdc() : [0, 0], Wi = window.__weaponInfo?.(P) || {}, cnd = heldCond(P), ks = condSpread(cnd) * (Wi.spr ?? 1), sp = [sp0[0] * ks, sp0[1] * ks];   // t367u: worn guns spray
     this.ray.setFromCamera(new THREE.Vector2(sw[0] + sp[0], sw[1] + sp[1]), this.camera);   // t359u: shot spread = crosshair bloom   // crippled arms: the aim drifts
     this.ray.far = /frost/i.test(P.weapon() || '') ? 140 : 40;
@@ -210,7 +211,8 @@ export class Missions {
     // melee gore: the hockey stick POPS heads (head hit or a running swing always, otherwise MEL.pop); the Swordsman's Sword beheads or
     // takes limbs. Blood colour follows the victim (gore.js: zombies brown-red, killer clowns pink + green).
     const popped = MEL ? this.meleeGore(z, limbOfHit(hits[0]), MEL) : null;
-    if (d < 2.6 && P.mode === 'walk' && !popped && MEL?.ko != null && Math.random() > MEL.ko) { const kd = Math.random() < (MEL.kd ?? 0.5); reactHit(z, P.p.x, P.p.y, kd ? 1.1 : 0.7, limbOfHit(hits[0]) === 'head'); window.__PROPS?.hitFx?.(z, MEL, kd); return; }   // m27: junk weapons (props.js) stagger / floor more than they kill
+    if (MEL?.cleave > 1 && d < 2.6 && P.mode === 'walk') window.__DR?.cleave?.(z, MEL);   // DR: big junk (bench, mannequin, cart...) plows the crowd beside the target
+    if (d < 2.6 && P.mode === 'walk' && !popped && MEL?.ko != null && Math.random() > MEL.ko * (window.__DR?.atk || 1)) { const kd = Math.random() < (MEL.kd ?? 0.5); reactHit(z, P.p.x, P.p.y, kd ? 1.1 : 0.7, limbOfHit(hits[0]) === 'head'); window.__PROPS?.hitFx?.(z, MEL, kd); return; }   // m27: junk weapons (props.js) stagger / floor more than they kill
     if (d < 2.6 && P.mode === 'walk') { if (popped) award(popped === 'HEAD POP' ? 'HEAD POP!' : popped, popped === 'HEAD POP' || popped === 'BEHEADED' ? 400 : 300); else award('ZOMBIE CLICK', 250); return; }        // hockey-stick clear, up close on foot
     if (z.userData.melee) { this.pop('Up close, on foot — hockey stick!'); return; }
     const grace = this.t - this.lastTrick < 0.75;

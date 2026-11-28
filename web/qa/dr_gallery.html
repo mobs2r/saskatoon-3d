@@ -1,0 +1,21 @@
+<!doctype html><html><head><meta charset="utf-8"><title>EXHiBiT weapon registry gallery</title>
+<!-- DR: preview every registry model (base junk + combos + mods) for QA shot sheets and modders. ?set=combos|items&from=0&n=30 -->
+<style>body{margin:0;background:#1c1a17;color:#f4ecd8;font:12px Questrial,sans-serif;overflow:hidden}#lab{position:fixed;inset:0;pointer-events:none}#lab div{position:absolute;transform:translateX(-50%);text-align:center;width:180px;text-shadow:0 1px 2px #000}#lab b{color:#ffd040}</style>
+<script type="importmap">{"imports":{"three":"../vendor/three/three.module.js"}}</script></head><body><div id="lab"></div><script type="module">
+import * as THREE from 'three';
+const q = new URLSearchParams(location.search), set = q.get('set') || 'combos', from = +(q.get('from') || 0), n = +(q.get('n') || 30), cols = +(q.get('cols') || 6);
+const reg = await (await fetch('../data/dr/registry.json')).json(); const mods = (await (await fetch('../data/dr/mods.json')).json()).files || [];
+for (const f of mods) { const m = await (await fetch('../data/dr/' + f)).json(); for (const k of ['items', 'combos']) reg[k].push(...(m[k] || [])); }
+const list = reg[set].slice(from, from + n); const W = innerWidth, H = innerHeight;
+const r = new THREE.WebGLRenderer({ antialias: false }); r.setSize(W, H); r.setPixelRatio(1); document.body.appendChild(r.domElement); r.setScissorTest(true);
+const GC = {}, MC = {}; const geo = (p) => { const k = p.s + p.d; if (GC[k]) return GC[k]; const d = p.d; return GC[k] = p.s === 'b' ? new THREE.BoxGeometry(d[0], d[1], d[2]) : p.s === 'c' ? new THREE.CylinderGeometry(d[0], d[1], d[2], d[3] || 8) : p.s === 's' ? new THREE.SphereGeometry(d[0], d[1] || 7, d[2] || 5) : p.s === 'k' ? new THREE.ConeGeometry(d[0], d[1], d[2] || 8) : new THREE.TorusGeometry(d[0], d[1], d[2] || 5, d[3] || 10); };
+const mat = (c, e) => MC[c + e] ||= e > 0.5 ? new THREE.MeshBasicMaterial({ color: c }) : new THREE.MeshLambertMaterial({ color: c, flatShading: true });
+const build = (g, parts) => { for (const p of parts || []) { let o; if (p.s === 'g') { o = new THREE.Group(); build(o, p.parts); if (p.sc) o.scale.setScalar(p.sc); } else { o = new THREE.Mesh(geo(p), mat(p.c, p.e || 0)); if (p.k) o.scale.set(...p.k); } o.position.set(...p.p); if (p.r) o.rotation.set(...p.r); g.add(o); } return g; };
+const rows = Math.ceil(list.length / cols), cw = W / cols, ch = H / rows, lab = document.getElementById('lab');
+list.forEach((it, i) => { const sc = new THREE.Scene(); sc.background = new THREE.Color(i % 2 ? 0x2a2622 : 0x24211d); sc.add(new THREE.HemisphereLight(0xfff4e0, 0x403020, 1.6)); const dl = new THREE.DirectionalLight(0xffffff, 1.6); dl.position.set(2, 3, 2.5); sc.add(dl);
+  const g = build(new THREE.Group(), it.model); sc.add(g); const bb = new THREE.Box3().setFromObject(g), c = bb.getCenter(new THREE.Vector3()), s = bb.getSize(new THREE.Vector3()).length() || 1;
+  const cam = new THREE.PerspectiveCamera(35, cw / ch, 0.01, 50); cam.position.copy(c).add(new THREE.Vector3(0.9, 0.55, 1.25).normalize().multiplyScalar(s * 1.55)); cam.lookAt(c);
+  const x = (i % cols) * cw, y = H - (Math.floor(i / cols) + 1) * ch; r.setViewport(x, y, cw, ch); r.setScissor(x, y, cw, ch); r.render(sc, cam);
+  const d = document.createElement('div'); d.style.left = (x + cw / 2) + 'px'; d.style.top = (H - y - 30) + 'px'; d.innerHTML = `<b>${it.name}</b><br>${it.src || (it.kind || '')}`; lab.appendChild(d); });
+window.__done = true;
+</script></body></html>

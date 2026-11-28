@@ -9,6 +9,8 @@ import { psxMaterial } from './psx.js';
 import { PROPS } from './weapons.js';
 import { reactHit } from './npc.js';
 import { sfx } from './dialogue.js';
+import { registerModels, SWAP, STREET, BYID } from './registry.js';   // DR: data-driven junk + combo weapons (data/dr/registry.json)
+import { installDR } from './dr.js';
 
 const MC = new Map(); const M = (c) => { let m = MC.get(c); if (!m) MC.set(c, m = psxMaterial({ tint: c })); return m; };
 const bx = (g, w, h, d, c, x, y, z, rx = 0, ry = 0, rz = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), M(c)); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); g.add(m); return m; };
@@ -49,6 +51,7 @@ const BUILD = {
 const SIZE = { cone: 0.68, trashcan: 0.8, bench: 0.8, stopsign: 1.9, chair: 0.92, bottle: 0.26, board2x4: 1.6, mailbox: 1.35, newsbox: 0.95, cart: 1.0, guitar: 1.46, globe: 0.5, shovel: 1.35, broom: 1.38, pan: 0.6, wrench: 0.55, mannequin: 1.75, plant: 1.3, robot: 0.65 };
 // held: grip end at local z = 0.45 (playerfx shifts melee back 0.45 along the swing direction). top = grip at the top (cone by its tip, globe, bottle neck)
 const HOLD = { cone: 'top', bottle: 'top', globe: 'top', trashcan: 'top', stopsign: 'bottom', board2x4: 'bottom', shovel: 'top', broom: 'top', guitar: 'top', chair: 'top', mailbox: 'top', newsbox: 'top', bench: 'side', cart: 'side', pan: 'bottom', wrench: 'bottom', mannequin: 'top', plant: 'top', robot: 'top' };
+registerModels(BUILD, SIZE, HOLD);   // DR: registry part-list models (base junk + every combo)
 export const PROP_KEYS = new Set(Object.keys(BUILD));
 export function propModel(key) { const g = new THREE.Group(); BUILD[key]?.(g); g.traverse(o => { o.frustumCulled = false; }); return g; }
 export function propHeld(key) {
@@ -81,7 +84,7 @@ export function buildProps({ scene, S, ground, col, player: P, life: L, MS }) {
     if (!cands.length) return out; const n = hs(i, j, 1) < 0.55 ? 1 : hs(i, j, 2) < 0.35 ? 2 : 0;
     for (let k = 0; k < n; k++) { const s = cands[Math.floor(hs(i, j, 3 + k) * cands.length)], side = hs(i, j, 9 + k) < 0.5 ? -1 : 1, off = s[2] + 2.0 + hs(i, j, 5 + k) * 1.6;
       const x = s[0] - s[4] * off * side, y = s[1] + s[3] * off * side; if (!east(x, y) || inLane(x, y, 0.7) || window.__TOMAT?.(x, y)) continue;
-      const pool = broadway(x, y) ? POOL_BW : POOL_RES, key = pool[Math.floor(hs(i, j, 7 + k) * pool.length)], q = { x, y }; const z = ground.at(x, y);
+      const pool = broadway(x, y) ? POOL_BW : POOL_RES, key = STREET.length && hs(i, j, 13 + k) < 0.38 ? STREET[Math.floor(hs(i, j, 17 + k) * STREET.length)] : pool[Math.floor(hs(i, j, 7 + k) * pool.length)], q = { x, y }; const z = ground.at(x, y);
       if (col.resolve(q, 0.45, z, 0.2) || Math.hypot(q.x - x, q.y - y) > 0.05) continue;   // inside a building / fence / car: skip
       out.push({ id: `${i},${j},${k}`, key, x, y, yaw: Math.atan2(s[4], s[3]) + (hs(i, j, 11 + k) - 0.5) * 0.8 + (key === 'bench' ? (side > 0 ? 0 : Math.PI) : 0) }); }
     return out;
@@ -133,12 +136,16 @@ export function buildProps({ scene, S, ground, col, player: P, life: L, MS }) {
   function quip(name) { const q = PROPS[name]?.quips || ['WHACK!']; MS.pop(q[Math.floor(Math.random() * q.length)], '#ffd040'); }
   function coneHead(z) { const u = z.userData, head = u.rig?.bones?.Head; if (!head || u.coned) return false; u.coned = true; z.updateMatrixWorld(true); const hp = new THREE.Vector3(); head.getWorldPosition(hp); hp.y += 0.13;
     const m = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.5, 10).translate(0, 0.25, 0), M(0xf06a14)); head.add(m); m.position.copy(head.worldToLocal(hp)); const q = new THREE.Quaternion(); head.getWorldQuaternion(q); m.quaternion.copy(q.invert()); m.scale.setScalar(1 / (head.getWorldScale(new THREE.Vector3()).x || 1)); return true; }
+  const swapN = {};
   const api = {
+    throwHeld: () => throwHeld(), drop: (n, x, y, yaw = 0) => dropToWorld(n, x, y, yaw),
     hitFx(z, MEL, kd) { const name = P.weapon(); quip(name); sfx('thud', 0.8); if (PROPS[name]?.key === 'cone' && Math.random() < 0.35 && coneHead(z)) { MS.pop('CONE HEAD!', '#ff9a30'); const s = P.loadout[P.activeSlot] === name ? P.activeSlot : (P.activeSlot === 'primary' ? 'secondary' : 'primary'); P.loadout[s] = null; if (P.cond) delete P.cond[s]; } },
     broke(Pl, slot, name) { const key = PROPS[name]?.key; Pl.loadout[slot] = null; if (Pl.cond) delete Pl.cond[slot]; const SV = MS.S; if (SV) { SV.loadout = { ...Pl.loadout }; SV.lc = { ...(Pl.cond || {}) }; }
       const fr = PROPS[name]?.thr?.fragile; debris(Pl.p.x + Math.cos(Pl.yaw) * 0.8, Pl.p.y + Math.sin(Pl.yaw) * 0.8, Pl.z + 1.1, key, fr ? 16 : 12, fr); MS.pop(`${name.toUpperCase()} BROKE!`, '#ff9040'); window.__sfxBreak?.(); L?.noise?.(Pl.p.x, Pl.p.y, 14); },
     inLane, near: () => near, count: () => [...all()].length, taken, loose, shots, stream,
-    place(nameOrKey, x, y, yaw = 0, fixed = true, z) { return dropToWorld(PROPS[nameOrKey] ? nameOrKey : NAME_OF[nameOrKey], x, y, yaw, 0, fixed, z); },   // m29 malls: stocked shop junk
+    place(nameOrKey, x, y, yaw = 0, fixed = true, z) { let n = PROPS[nameOrKey] ? nameOrKey : NAME_OF[nameOrKey]; const sw = SWAP[n];   // DR: ~55% of a shop's stock becomes related combo ingredients (deterministic per spot, cycles so every ingredient shows up)
+      if (sw?.length && fixed && hs(x, y, 3) < 0.55) { swapN[n] = (swapN[n] || 0) + 1; n = sw[(swapN[n] + Math.floor(hs(y, x, 5) * 3)) % sw.length]; }
+      return dropToWorld(n, x, y, yaw, 0, fixed, z); },   // m29 malls: stocked shop junk   // m29 malls: stocked shop junk
     spawnNear(key, dx = 2, dy = 0) { dropToWorld(NAME_OF[key], P.p.x + dx, P.p.y + dy, 0); },   // QA
     update(dt) {
       this._st = (this._st || 0) - dt; if (this._st <= 0) { this._st = 0.5; stream(); }
@@ -150,6 +157,15 @@ export function buildProps({ scene, S, ground, col, player: P, life: L, MS }) {
       for (let i = shots.length - 1; i >= 0; i--) { const s = shots[i]; s.t += dt; s.vz -= 15 * dt; s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt; s.spin += dt * (s.pr.heavy ? 6 : 12);
         s.mesh.position.copy(V(s.x, s.y, s.z - (SIZE[s.pr.key] || 1) / 2)); s.mesh.rotation.set(s.spin, Math.atan2(s.vy, s.vx), 0);
         let done = false;
+        const DT = s.pr.dr?.atk?.t === 'throw' ? s.pr.dr.atk : null;   // DR thrown combos (Molotov, I.E.D., Hail Mary, Sticky Bomb...): fuse / bounce / stick, then dr.js impact()
+        if (DT) { const g0 = ground.at(s.x, s.y);
+          if (s.stuck) { const u = s.stuck.userData; s.x = u.x; s.y = u.y; s.z = g0 + 1.3; s.vx = s.vy = s.vz = 0; }
+          else { for (const z of L?.zombies || []) { const u = z.userData; if (u.dead) continue; const gz = ground.at(u.x, u.y); if (Math.hypot(u.x - s.x, u.y - s.y) < 0.75 && s.z > gz + 0.2 && s.z < gz + 2.0) { if (DT.stick) { s.stuck = z; MS.pop('STUCK!', '#ffd040'); } else if (!DT.delay) done = 'dr'; else { s.vx *= -0.2; s.vy *= -0.2; } break; } }
+            const q = { x: s.x, y: s.y }; if (!done && col.resolve(q, 0.25, s.z - 0.3, 0)) { s.x = q.x; s.y = q.y; s.vx *= -0.4; s.vy *= -0.4; if (!DT.delay && !DT.bounce) done = 'dr'; }
+            if (!done && s.z <= g0 + 0.12) { s.z = g0 + 0.12; if (!DT.delay && (s.bn || 0) >= (DT.bounce || 0)) done = 'dr'; else if (Math.abs(s.vz) > 2 && (s.bn || 0) < (DT.bounce || 0) + 2) { s.vz = -s.vz * 0.55; s.bn = (s.bn || 0) + 1; sfx('thud', 0.3); } else { s.vz = 0; s.vx *= 0.85; s.vy *= 0.85; } } }
+          if ((DT.delay && s.t >= DT.delay) || s.t > 8) done = 'dr';
+          if (done) { grp.remove(s.mesh); shots.splice(i, 1); window.__DR?.impact?.(s); }
+          continue; }
         for (const z of L?.zombies || []) { const u = z.userData; if (u.dead || s.hit.has(z)) continue; const gz = ground.at(u.x, u.y); if (Math.hypot(u.x - s.x, u.y - s.y) < 0.75 && s.z > gz + 0.2 && s.z < gz + 2.0) { s.hit.add(z);
           const T = s.pr.thr; if (Math.random() < T.ko) { L.killZombie(z, 'player', { x: s.x - s.vx * 0.1, y: s.y - s.vy * 0.1 }, s.pr.heavy ? 1.8 : 1.2); P.score = (P.score || 0) + 150; MS.pop(`${quipOf(s.name)} +150`, '#ffd040'); }
           else { reactHit(z, s.x - s.vx, s.y - s.vy, Math.random() < T.kd ? 1.1 : 0.7, s.z > gz + 1.45); quip(s.name); if (s.pr.key === 'cone' && Math.random() < 0.5 && coneHead(z)) { MS.pop('CONE HEAD!', '#ff9a30'); done = 'gone'; } }
@@ -165,5 +181,5 @@ export function buildProps({ scene, S, ground, col, player: P, life: L, MS }) {
     },
   };
   const quipOf = (n) => { const q = PROPS[n]?.quips || ['WHACK!']; return q[Math.floor(Math.random() * q.length)]; };
-  window.__PROPS = api; stream(); return api;
+  window.__PROPS = api; stream(); try { installDR({ scene, ground, col, player: P, life: L, MS, props: api }); } catch (e) { console.warn('dr', e); } return api;
 }

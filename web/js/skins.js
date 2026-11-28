@@ -29,6 +29,7 @@ const _c = new THREE.Color(), _a = new THREE.Color();
 export function applySkin(g, id) {
   if (!g || g.userData.skin === id) return; g.userData.skin = id; const S = skinInfo(id); let i = 0;
   g.traverse(m => { if (!m.isMesh || !m.material || m.material.map || m.material.transparent || m === g.userData.fl) return; let p = m.parent; while (p && p !== g) { if (p === g.userData.fl) return; p = p.parent; }
+    if (!m.material.color) return;   // DR: registry combo parts use psx shader materials (no .color) - leave them unskinned
     if (!m.userData.base) { m.userData.base = m.material.color.getHex(); m.material = m.material.clone(); }
     _c.setHex(m.userData.base); const L = _c.r * 0.3 + _c.g * 0.59 + _c.b * 0.11, warm = _c.r > _c.b * 1.5 && _c.r > 0.2;   // warm = wood furniture
     const k = S.k ?? 1, alt = (i++ % 2) === 1;

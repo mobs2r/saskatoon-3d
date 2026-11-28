@@ -131,7 +131,7 @@ export function reactHit(g, fx, fy, power = 0.5, head = false) {
   if (kd) { u.kdT = 2.25; u.hitT = 0; } else if (!(u.kdT > 0)) { u.hitT = head ? 0.43 : 0.36; u.hitClip = head ? 'Hit_Head' : 'Hit_Chest'; if (u.rig?.actions[u.hitClip]) u.rig.actions[u.hitClip].reset(); }
   if (u.rig) { u.rig.cur = u.rig.cur === u.rig.actions.Hit_Knockback && kd ? null : u.rig.cur; }
 }
-export function reacting(u) { return u.kdT > 0 || u.hitT > 0; }
+export function reacting(u) { return u.kdT > 0 || u.hitT > 0 || u.frozenT > 0 || u.stopT > 0; }   // DR: frozen (Snowball Cannon...) / hit-stop hold the body too
 function play(r, name, fade = 0.25) { const a = r.actions[name]; if (!a || r.cur === a) return; a.reset(); a.play(); if (r.cur && fade) { a.fadeIn(fade); r.cur.fadeOut(fade); } else if (r.cur) r.cur.stop(); r.cur = a; }
 
 const _q = new THREE.Quaternion(), _pq = new THREE.Quaternion(), _mq = new THREE.Quaternion(), _ax = new THREE.Vector3();
@@ -206,6 +206,7 @@ export function updateRigs(dt, cam) {
     if (u.aimT > 0) u.aimT -= dt;
     const Z = r.kind === 'zombie', A = r.actions;
     if (u.kdT > 0) u.kdT -= dt; if (u.hitT > 0) u.hitT -= dt; if (u.atkT > 0) u.atkT -= dt;
+    const hold = u.frozenT > 0 || u.stopT > 0; if (u.frozenT > 0) u.frozenT -= dt; if (u.stopT > 0) u.stopT -= dt;   // DR: frozen solid / hit-stop: the pose holds
     if (u.dead && (u.crawl || u.downed)) play(r, 'Idle_Loop', 0.1);   // already on the ground: no stand-up death fall
     else if (u.dead) { if (r.cur !== A.Death01) { play(r, 'Death01', 0.12); A.Death01.timeScale = 1.15; } }
     else if (u.downed) play(r, 'Idle_Loop');
@@ -217,7 +218,7 @@ export function updateRigs(dt, cam) {
     else play(r, (u.idleClip && A[u.idleClip]) ? u.idleClip : A[r.idle] ? r.idle : 'Idle_Loop');
     if (d > 80 && r.posed && !u.alwaysAnim) continue;                      // frozen far away (still holds its last pose)
     r.frame++; const every = d < 35 ? 1 : 3; if (r.frame % every) continue;
-    r.mixer.update(dt * every);
+    r.mixer.update(hold ? 0 : dt * every);
     if (r.kind === 'zombie' && !u.crawl) zombiePose(r, u.dead ? Math.max(0, 1 - (u.deadT || 0) * 3) : (u.kdT > 0 ? 0 : u.hitT > 0 ? 0.5 : 1));
     else if (!u.dead && !u.crawl && !u.downed && !u.dance && !(u.aimT > 0) && !u.poseFn && r.spd < 0.25 && d < 35 && !(u.kdT > 0) && !(u.hitT > 0)) lookAround(r, u, performance.now() / 1000);
     else if (u.clown && !u.dead && !u.crawl) clownPose(r, u);
