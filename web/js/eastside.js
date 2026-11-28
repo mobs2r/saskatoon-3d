@@ -13,6 +13,38 @@ import { terrainMaterial, psxMaterial, PSX } from './psx.js';
 import { Kit, mat, signTex, sstep, rng } from './kit3.js';
 import { YR, coastY } from './south.js';
 
+
+// m44: dirt.png has a dark wrap seam that tiles as beach furrows. Blend the edges into a cached seamless map.
+function seamlessMap(src, pad = 32) {
+  if (!src) return src;
+  src.userData = src.userData || {};
+  if (src.userData._seamless) return src.userData._seamless;
+  const img = src.image || src.source?.data;
+  if (!img || !img.width) return src;
+  const w = img.width, h = img.height;
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const ctx = c.getContext('2d'); ctx.drawImage(img, 0, 0, w, h);
+  const id = ctx.getImageData(0, 0, w, h), d = id.data;
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const mix = (i0, i1, t) => { for (let k = 0; k < 3; k++) d[i1 + k] = lerp(d[i1 + k], d[i0 + k], t); };
+  for (let y = 0; y < pad; y++) {
+    const t = (y + 0.5) / pad, yBot = h - pad + y;
+    for (let x = 0; x < w; x++) mix((y * w + x) * 4, (yBot * w + x) * 4, t);
+  }
+  for (let x = 0; x < pad; x++) {
+    const t = (x + 0.5) / pad, xR = w - pad + x;
+    for (let y = 0; y < h; y++) mix((y * w + x) * 4, (y * w + xR) * 4, t);
+  }
+  ctx.putImageData(id, 0, 0);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = src.colorSpace;
+  tex.minFilter = src.minFilter; tex.magFilter = src.magFilter;
+  tex.needsUpdate = true;
+  src.userData._seamless = tex;
+  return tex;
+}
+
 export const FINE = [-1672, -1628, 610, 1140];          // the old 2 m LiDAR mesh; everything else draws from the 8 m east grid
 const SOUTHMESH = [-2480, 1336, -4300, YR];   // m28: -3400 -> -4300 with the moved south coast             // south.js draws the synthetic south land here
 const OLDR = [-1672, -1628, 1331, 1637];
@@ -39,7 +71,8 @@ export async function loadEast(vurl) {
 
 // ---------- coast: polyline (land on the left), spatial hash, signed distance ----------
 const SEG = [[0, 880, 'cliff'], [880, 1300, 'docks'], [1300, 1650, 'cliff'], [1650, 2200, 'beach'], [2200, 2380, 'cliff'], [2380, 2770, 'seawall'], [2770, 3290, 'harbour'],
-  [3290, 4150, 'cliff'], [4150, 4800, 'beach'], [4800, 8500, 'cliff'], [8500, 9300, 'beach'], [9300, 11900, 'cliff'], [11900, 12700, 'beach'], [12700, 16680, 'cliff'],
+  [3290, 4150, 'cliff'], [4150, 4800, 'beach'], [4800, 8500, 'cliff'], [8500, 9300, 'beach'], [9300, 11900, 'cliff'], [11900, 12700, 'beach'], [12700, 16280, 'cliff'],
+  [16280, 16680, 'bank'],   // m44: last 400 m of the north shore is a bank, not a knife-edge cliff
   // m41 west / NW / SW shore: grass banks, beaches at Hampton / Parkridge / Montgomery (s after the east coast ≈ 16680 m)
   [16680, 21000, 'bank'], [21000, 22400, 'cliff'], [22400, 25000, 'beach'], [25000, 30200, 'bank'], [30200, 31800, 'beach'], [31800, 33800, 'bank'], [33800, 1e9, 'beach']];
 const QP = { harbour: [45, 0.14, 420], seawall: [14, 0.5, 260], docks: [30, 0.2, 360] };   // apron width, bank grade, reach
@@ -52,10 +85,24 @@ function closeAlongSouth(from, P0) {
   pts.push([P0[0], coastY(P0[0])], P0);
   return pts;
 }
+function northCap(a, b) {
+  // m44: rounded cap north of the 62 m join so the coast cut doesn't slash a canyon through the 31 m plateau
+  const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+  const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1;
+  let nx = -dy / L, ny = dx / L; if (ny < 0) { nx = -nx; ny = -ny; }
+  const R = 90;
+  return [
+    [a[0] + nx * R * 0.35 + dx * 0.12, a[1] + ny * R * 0.35 + dy * 0.12],
+    [mx + nx * R * 0.75, my + ny * R * 0.75],
+    [mx + nx * R, my + ny * R],
+    [b[0] + nx * R * 0.75 - dx * 0.12, b[1] + ny * R * 0.75 - dy * 0.12],
+    [b[0] + nx * R * 0.35 - dx * 0.12, b[1] + ny * R * 0.35 - dy * 0.12]
+  ];
+}
 function makeCoast(east, west) {
   const P0 = east[0], Pn = east[east.length - 1];
-  // m43: close the 62 m north join between east-coast end and west-coast start with a midpoint so the skin doesn't stretch
-  const P = (west && west.length) ? (() => { const a = east[east.length - 1], b = west[0], d = Math.hypot(b[0] - a[0], b[1] - a[1]); return d > 40 ? east.concat([[(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]], west) : east.concat(west); })() : east;
+  // m44: close the north join with a rounded cap (replaces the m43 midpoint slash)
+  const P = (west && west.length) ? (() => { const a = east[east.length - 1], b = west[0], d = Math.hypot(b[0] - a[0], b[1] - a[1]); return d > 40 ? east.concat(northCap(a, b), west) : east.concat(west); })() : east;
   const n = P.length, S = new Float64Array(n), tx = new Float64Array(n), ty = new Float64Array(n);
   for (let i = 1; i < n; i++) S[i] = S[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]);
   for (let i = 0; i < n - 1; i++) { const L = Math.hypot(P[i + 1][0] - P[i][0], P[i + 1][1] - P[i][1]) || 1; tx[i] = (P[i + 1][0] - P[i][0]) / L; ty[i] = (P[i + 1][1] - P[i][1]) / L; }
@@ -97,6 +144,13 @@ export const typeAt = (s) => { const w = typeW(s); let b = null, bw = -1; for (c
 const wig = (s) => 8 * Math.sin(s / 41) + 4 * Math.sin(s / 13.7 + 1) + 2 * Math.sin(s / 5.3 + 2);
 const nz = (x, y) => Math.sin(x * 1.7) * Math.cos(y * 1.3) * 0.6 + Math.sin(x * 0.53 + y * 0.31) * 0.9;
 function profile(d, s, x, y) {
+  // m44: long bank at the north join so the 31 m plateau ramps down instead of knifing
+  if (s >= 16280 && s < 18500) {
+    return d >= 80 ? 31 + (d - 80) * 0.05 + nz(x, y) * 0.3
+      : d >= 8 ? 1.35 + (d - 8) / 72 * 29.65
+      : d >= -8 ? -1.0 + (d + 8) / 16 * 2.35
+      : Math.max(-8, -1.0 + (d + 8) * 0.15);
+  }
   const w = typeW(s); let P = 0, ws = 0, reach = 260;
   for (const k in w) if (QP[k]) reach = Math.max(reach, QP[k][2]);
   if (d > reach) return Infinity;
@@ -138,7 +192,9 @@ export function prepEastCoast(S, ground, E) {
   const pre = ground.at.bind(ground); E.pre = pre;
   const cut = (x, y, h) => { const r = CO.q(x, y); if (!r) return CO.landFar(x, y) ? h : Math.min(h, -10); const p = profile(r.d, r.s, x, y);
     // m42: the coast cut is a min, so a higher west-beach profile alone would leave the old ice-level shelf. Force the shelf.
-    const ty = typeAt(r.s); if (r.s >= 16680 && r.d >= -8 && r.d < 36 && (ty === 'beach' || ty === 'bank')) return p;
+    const ty = typeAt(r.s);
+    if (r.s >= 16280 && r.s < 18500 && r.d >= -8 && r.d < 90) return p;   // m44: force the long north-join bank
+    if (r.s >= 16680 && r.d >= -8 && r.d < 36 && (ty === 'beach' || ty === 'bank')) return p;
     return p < h ? p : h; };
   ground.at = (x, y) => cut(x, y, pre(x, y));
   E.lowered = (x, y) => { const r = CO.q(x, y); if (!r) return CO.landFar(x, y) ? 0 : 99; const p = profile(r.d, r.s, x, y); return p === Infinity ? 0 : Math.max(0, pre(x, y) - p); };
@@ -195,29 +251,36 @@ export function buildEastSide({ scene, S, ground, T, col, DAY, treeCards, camera
   lcTex.colorSpace = THREE.NoColorSpace; lcTex.generateMipmaps = false; lcTex.magFilter = lcTex.minFilter = THREE.NearestFilter; lcTex.wrapS = lcTex.wrapT = THREE.ClampToEdgeWrapping; lcTex.flipY = true;
   tmat = terrainMaterial({ ...T, groundmap: lcTex }, { region: [L.x0, L.y0, L.x0 + L.w * L.step, L.y0 + L.h * L.step] });
   function expandWestLc(tex) {
-    // m43: lc_e.png stops at x=-7480, but the height pad now reaches x=-8360. ClampToEdge
-    // smeared the west-edge column across the new pad (a featureless tan field). Mirror the
-    // western strip into the pad, with a little jitter so it doesn't look like a stamp.
+    // m44: lc_e.png stops at x=-7480; the height pad reaches x=-8360. Do not mirror the
+    // classified landcover (that made a blocky quilt of roads and gravel). Blend the
+    // west-edge colour into a smooth late-autumn prairie.
     if (!tmat || padM < 8 || !tex || !tex.image || tex.userData.westPad) return;
     const pad = Math.round(padM / L.step), img = tex.image;
-    if (img.width >= L.w + pad - 1) { tex.userData.westPad = 1; tmat.uniforms.uRegion.value.set(L.x0 - padM, L.y0, L.w * L.step + padM, L.h * L.step); return; }
-    const c = document.createElement('canvas'); c.width = img.width + pad; c.height = img.height;
-    const ctx = c.getContext('2d'); ctx.drawImage(img, pad, 0);
-    const sw = Math.min(pad, img.width), sh = img.height;
-    const strip = ctx.getImageData(pad, 0, sw, sh), out = ctx.createImageData(pad, sh);
-    const s = strip.data, d = out.data;
-    for (let y = 0; y < sh; y++) for (let x = 0; x < pad; x++) {
-      const mx = Math.min(sw - 1, pad - 1 - x);
-      const n = Math.abs(Math.sin(x * 12.9898 + y * 78.233) * 43758.5453);
-      const f = n - Math.floor(n);
-      const jy = Math.max(0, Math.min(sh - 1, y + Math.round((f - 0.5) * 6)));
-      const si = (jy * sw + mx) * 4, di = (y * pad + x) * 4, jit = (f - 0.5) * 16;
-      d[di] = Math.max(0, Math.min(255, s[si] + jit));
-      d[di + 1] = Math.max(0, Math.min(255, s[si + 1] + jit * 0.85));
-      d[di + 2] = Math.max(0, Math.min(255, s[si + 2] + jit * 0.65));
-      d[di + 3] = 255;
+    if (img.width >= L.w + pad - 1 && tex.userData.westPad === 2) { tmat.uniforms.uRegion.value.set(L.x0 - padM, L.y0, L.w * L.step + padM, L.h * L.step); return; }
+    const c = document.createElement('canvas'); c.width = (img.width >= L.w + pad - 1 ? img.width : img.width + pad); c.height = img.height;
+    const ctx = c.getContext('2d');
+    if (img.width >= L.w + pad - 1) ctx.drawImage(img, 0, 0); else ctx.drawImage(img, pad, 0);
+    const sh = img.height;
+    const edge = ctx.getImageData(pad, 0, 1, sh), out = ctx.createImageData(pad, sh);
+    const e = edge.data, d = out.data;
+    const hash = (x, y) => { const n = Math.abs(Math.sin(x * 12.9898 + y * 78.233) * 43758.5453); return n - Math.floor(n); };
+    const fade = (u) => u * u * (3 - 2 * u);
+    const vnoise = (x, y) => { const i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j, u = fade(fx), v = fade(fy);
+      return hash(i, j) * (1 - u) * (1 - v) + hash(i + 1, j) * u * (1 - v) + hash(i, j + 1) * (1 - u) * v + hash(i + 1, j + 1) * u * v; };
+    for (let y = 0; y < sh; y++) {
+      const sr = e[y * 4], sg = e[y * 4 + 1], sb = e[y * 4 + 2];
+      for (let x = 0; x < pad; x++) {
+        const n = vnoise(x * 0.03, y * 0.03) * 0.62 + vnoise(x * 0.09 + 9, y * 0.09) * 0.38;
+        const pr = 150 + (n - 0.5) * 34, pg = 140 + (n - 0.5) * 26, pb = 108 + (n - 0.5) * 20;
+        const t = fade(Math.min(1, Math.max(0, (pad - 1 - x) / 24)));
+        const di = (y * pad + x) * 4;
+        d[di] = Math.max(0, Math.min(255, sr * (1 - t) + pr * t));
+        d[di + 1] = Math.max(0, Math.min(255, sg * (1 - t) + pg * t));
+        d[di + 2] = Math.max(0, Math.min(255, sb * (1 - t) + pb * t));
+        d[di + 3] = 255;
+      }
     }
-    ctx.putImageData(out, 0, 0); tex.image = c; tex.needsUpdate = true; tex.userData.westPad = 1;
+    ctx.putImageData(out, 0, 0); tex.image = c; tex.needsUpdate = true; tex.userData.westPad = 2;
     tmat.uniforms.uRegion.value.set(L.x0 - padM, L.y0, L.w * L.step + padM, L.h * L.step);
   }
   if (lcTex.image && lcTex.image.width) expandWestLc(lcTex);
@@ -330,7 +393,7 @@ export function buildEastSide({ scene, S, ground, T, col, DAY, treeCards, camera
   // --- coast skin (2 m) chunks near the player ---
   const SK = 128, skins = new Map();
   for (let i = 0; i < CO.P.length; i += 4) { const [x, y] = CO.P[i]; for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) { const ki = Math.floor(x / SK) + dx, kj = Math.floor(y / SK) + dy, k = ki + ',' + kj; if (!skins.has(k)) skins.set(k, { ki, kj, cx: (ki + 0.5) * SK, cy: (kj + 0.5) * SK, mesh: null }); } }
-  const skinMats = [mat({ map: T.grass_dormant, vertexColors: true }), mat({ map: T.concrete, tint: 0x8c8780, vertexColors: true }), mat({ map: T.dirt, tint: 0xd8c8a0, vertexColors: true }), mat({ map: T.dirt, tint: 0x6a645c, vertexColors: true }), mat({ map: T.concrete, tint: 0xa8a49c, vertexColors: true })];
+  const sandMap = seamlessMap(T.dirt); const skinMats = [mat({ map: T.grass_dormant, vertexColors: true }), mat({ map: T.concrete, tint: 0x8c8780, vertexColors: true }), mat({ map: sandMap, tint: 0xd8c8a0, vertexColors: true }), mat({ map: T.dirt, tint: 0x6a645c, vertexColors: true }), mat({ map: T.concrete, tint: 0xa8a49c, vertexColors: true })];
   for (const m of skinMats) { m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -6; }
   const hsh = (x, y) => { const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return v - Math.floor(v); };
   const vn = (x, y) => { const i = Math.floor(x), j = Math.floor(y), f = x - i, g = y - j, u = f * f * (3 - 2 * f), w = g * g * (3 - 2 * g); return (hsh(i, j) * (1 - u) + hsh(i + 1, j) * u) * (1 - w) + (hsh(i, j + 1) * (1 - u) + hsh(i + 1, j + 1) * u) * w; };
@@ -339,7 +402,10 @@ export function buildEastSide({ scene, S, ground, T, col, DAY, treeCards, camera
     for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) { const x = x0 + i * s, y = y0 + j * s, k = j * W + i, h = ground.at(x, y); P.push(x, y, h); const r = CO.q(x, y); if (!r) continue; D[k] = r.d; SS[k] = r.s;
       if (r.d < -80 || r.d > 175) continue; keep[k] = 1; const ty = typeAt(r.s);
       const sl = Math.abs(ground.at(x + 1.5, y) - ground.at(x - 1.5, y)) + Math.abs(ground.at(x, y + 1.5) - ground.at(x, y - 1.5));
-      let c = 0; if (h < 0.35 && r.d < 0) c = 3; else if (sl > 2.4) c = 1; else if (ty === 'beach' && r.d < (r.s >= 16680 ? 32 : 44) && r.d > -2) c = 2; else if (ty === 'bank' && r.d < (r.s >= 16680 ? 14 : 8) && r.d > -2) c = 2; else if (QP[ty] && r.d >= 0 && r.d < QP[ty][0] + 1) c = 4; else if (ty === 'cliff' && r.d < 30 && vn(x * 0.2, y * 0.2) > 0.62) c = 1;
+      let c = 0;
+      const westSand = r.s >= 16680 && (ty === 'beach' || ty === 'bank') && r.d > -2 && r.d < (ty === 'beach' ? 32 : 14);
+      // m44: west beach/bank sand wins over the slope→rock test, so sloped Hampton sand doesn't get banded-rock UVs
+      if (h < 0.35 && r.d < 0) c = 3; else if (westSand) c = 2; else if (sl > 2.4) c = 1; else if (ty === 'beach' && r.d < 44 && r.d > -2) c = 2; else if (ty === 'bank' && r.d < 8 && r.d > -2) c = 2; else if (QP[ty] && r.d >= 0 && r.d < QP[ty][0] + 1) c = 4; else if (ty === 'cliff' && r.d < 30 && vn(x * 0.2, y * 0.2) > 0.62) c = 1;
       cls[k] = c; }
     const PRI = [0, 4, 2, 3, 1], buf = [[], [], [], [], []];
     const push = (m, k) => buf[m].push(k);
@@ -350,8 +416,8 @@ export function buildEastSide({ scene, S, ground, T, col, DAY, treeCards, camera
       for (const k of buf[m]) { const x = P[k * 3], y = P[k * 3 + 1], h = P[k * 3 + 2]; pos.push(x, h, -y);
         const n1 = vn(x * 0.09, y * 0.11), n2 = vn(x * 0.5 + 9, y * 0.5), n3 = vn(x * 1.9, y * 2.3);
         let br = 0.8 + 0.3 * n1 + 0.12 * (n2 - 0.5), cr = 1, cg = 1, cb = 1;
-        if (m === 1) { uv.push(SS[k] / 5, h / 5); const strata = 0.9 + 0.08 * Math.sin(h * 1.3 + 3.0 * n1 + 2.2 * Math.sin(SS[k] * 0.045)) + 0.2 * (n3 - 0.5) + 0.15 * (vn(SS[k] * 0.3, h * 0.5) - 0.5); br *= strata; if (h > 6 && n2 > 0.66) { cr = 0.86; cg = 0.92; cb = 0.78; } if (h < 2.2) { br *= 0.7; } }   // banded rock, lichen, wet foot
-        else if (m === 2) { uv.push((x * 0.737 + y * 0.676) / 11 + (n1 - 0.5) * 0.18, (-x * 0.676 + y * 0.737) / 11); br *= 0.92 + 0.1 * Math.sin(D[k] * 2.1 + n2 * 3); if (D[k] < 6) br *= 0.85; }   // m43: rotated + jittered UV so the dirt-tex seam doesn't stripe the sand
+        if (m === 1) { if (SS[k] >= 16680) { uv.push((x * 0.737 + y * 0.676) / 13 + (n1 - 0.5) * 0.2, (-x * 0.676 + y * 0.737) / 13); } else { uv.push(SS[k] / 5, h / 5); } const strata = 0.9 + 0.08 * Math.sin(h * 1.3 + 3.0 * n1 + 2.2 * Math.sin((SS[k] >= 16680 ? x : SS[k]) * 0.045)) + 0.2 * (n3 - 0.5) + 0.15 * (vn(x * 0.3, h * 0.5) - 0.5); br *= strata; if (h > 6 && n2 > 0.66) { cr = 0.86; cg = 0.92; cb = 0.78; } if (h < 2.2) { br *= 0.7; } }   // m44: west rock uses world UVs so beaches don't inherit coast-aligned stripes
+        else if (m === 2) { uv.push((x * 0.737 + y * 0.676) / 13 + (n1 - 0.5) * 0.22, (-x * 0.676 + y * 0.737) / 13 + (n2 - 0.5) * 0.12); br *= 0.92 + 0.06 * (n2 - 0.5); if (D[k] < 6) br *= 0.85; }   // m44: no sin(D) bands; slightly looser UV
         else if (m === 3) { uv.push(x / 6, y / 6); br *= 0.75 + 0.3 * n2; }
         else if (m === 0) { uv.push(x / 6, y / 6); if (n3 > 0.8) br *= 0.8; cr = 1.02; cb = 0.9; }
         else uv.push(x / 6, y / 6);
@@ -608,13 +674,13 @@ K.box(x, y, z, lx, ly, h, wm, { a, c: true, rep: 3 }); K.box(x, y, z + h, lx + 0
           float f = smoothstep(uFog.x, uFog.y, vD); gl_FragColor = vec4(mix(vec3(0.88, 0.9, 0.9), uFogCol, f), a * (1.0 - f)); }` });
     const fo = new THREE.Mesh(g, fm); fo.name = 'east-foam'; fo.renderOrder = 2; root.add(fo); }
   // m42: a sand dress on the west shelf. Far-west 8 m land-cover is ice-pale, and streamed coast skins often miss the first look.
-  { const sand = mat({ map: T.dirt, tint: 0xc4a074 }); sand.polygonOffset = true; sand.polygonOffsetFactor = -2; sand.polygonOffsetUnits = -4;
+  { const sand = mat({ map: seamlessMap(T.dirt), tint: 0xc4a074 }); sand.polygonOffset = true; sand.polygonOffsetFactor = -2; sand.polygonOffsetUnits = -4;
     const pos = [], uv = [], idx = []; let prevN = 0;
     for (let s = 16680; s <= L + 0.1; s += 4) {
       const t = typeAt(Math.min(s, L - 0.01)), dMax = t === 'beach' ? 28 : t === 'bank' ? 16 : 0;
       if (dMax <= 0) { prevN = 0; continue; }
       const nD = dMax / 4, n = nD + 1;
-      for (let j = 0; j <= nD; j++) { const d = j * 4, [x, y] = at(s, d), z = Math.max(0.25, ground.at(x, y) + 0.04); pos.push(x, z, -y); uv.push((x * 0.737 + y * 0.676) / 11, (-x * 0.676 + y * 0.737) / 11); }   // m43: world-rotated UV, not coast-aligned (s/d was striping the dirt seam)
+      for (let j = 0; j <= nD; j++) { const d = j * 4, [x, y] = at(s, d), z = Math.max(0.25, ground.at(x, y) + 0.04); pos.push(x, z, -y); uv.push((x * 0.574 + y * 0.819) / 17, (-x * 0.819 + y * 0.574) / 17); }   // m44: seamless dirt + a different world rotation / looser scale
       if (prevN === n) { const b0 = pos.length / 3 - n, a0 = b0 - n; for (let j = 0; j < nD; j++) idx.push(a0 + j, b0 + j, a0 + j + 1, a0 + j + 1, b0 + j, b0 + j + 1); }
       prevN = n;
     }

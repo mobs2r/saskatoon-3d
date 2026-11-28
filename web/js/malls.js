@@ -178,7 +178,7 @@ function dressConfedStreet(scene, ground, col, doors) {
     const sm = signMat(name, sub, bg, fg, 'anc-' + name);
     for (const [al, ou, yaw] of sides) {
       const [sx, sy] = P(fac, along + al, out + ou);
-      K.plane(sx, sy, z + h - 1.6, Math.min(lx * 0.85, 22), 2.2, sm, yaw);
+      K.plane(sx, sy, z + h - 1.7, Math.min(lx * 0.78, 18), 2.5, sm, yaw);
     }
     return [x, y, z, h];
   };
@@ -189,12 +189,12 @@ function dressConfedStreet(scene, ground, col, doors) {
     [0, 9.1, FAC.west.yaw], [0, 0, FAC.south.yaw]
   ]);
   anchorBox(FAC.west, 22, 18, 22, 18, 7.4, swWall, swFas, 'SAFEWEIGH', 'ingredients for life', '#c81e1e', '#ffffff', [
-    [0, 9.1, FAC.west.yaw]
+    [0, 9.1, FAC.west.yaw], [0, 0, FAC.south.yaw]
   ]);
   // WALLYMART — east end (interior u=150–178). Biggest box, blue + gold. Back face sits ~18 m out; docks go just beyond it.
   const wmWall = tint(0xc8c4bc), wmFas = tint(0x1a5aa8);
   anchorBox(FAC.east, 0, 8, 44, 20, 8.8, wmWall, wmFas, 'WALLYMART', 'always low prices-ish', '#1a5aa8', '#f0c81a', [
-    [0, 10.1, FAC.east.yaw], [-18, 4, FAC.north.yaw]
+    [0, 10.1, FAC.east.yaw], [-18, 4, FAC.north.yaw], [18, 4, FAC.south.yaw]
   ]);
   // SPORT MART (real, closed 2011) — west half of the south facade.
   const smWall = tint(0xb8c0c8), smFas = tint(0x1a3a8a);
@@ -234,12 +234,47 @@ function dressConfedStreet(scene, ground, col, doors) {
     K.box(...P(FAC.east, along, 22.5), z + 4.6, 5.5, 6.0, 0.18, steel, { a: FAC.east.a });
     for (const s of [-2.6, 2.6]) { const [px, py] = P(FAC.east, along + s, 26.5); K.cyl(px, py, z + 1.25, 0.1, 3.4, steel, { c: true }); }
   }
+  // m44: wrecked box trucks / trailers backed into the east dock bays (kept west of Circle Drive)
+  {
+    const cabM = tint(0x2a2a30), tire = tint(0x1a1a1c);
+    const bodies = [tint(0xe8e4d8), tint(0x2a4a7a), tint(0xa83a32), tint(0xc8a048)];
+    const dockTruck = (fac, along, out, kind, colr) => {
+      const [x, y] = P(fac, along, out); if (nearRoad(x, y, 10)) return;
+      const z = gz(x, y), yaw = Math.atan2(fac.vy, fac.vx);
+      const ux = Math.cos(yaw), uy = Math.sin(yaw);
+      const boxOut = kind === 'trailer' ? 0 : 1.2;
+      K.box(x + fac.vx * boxOut, y + fac.vy * boxOut, z + 0.45, 6.4, 2.55, 2.9, colr, { c: true, a: yaw });
+      K.box(x + fac.vx * boxOut, y + fac.vy * boxOut, z + 3.35, 6.6, 2.7, 0.12, tint(0x4a4a4e), { a: yaw });
+      if (kind !== 'trailer') {
+        const cx = x + fac.vx * 4.6, cy = y + fac.vy * 4.6;
+        K.box(cx, cy, z + 0.45, 2.3, 2.35, 2.15, cabM, { c: true, a: yaw });
+        K.box(cx + fac.vx * 0.7, cy + fac.vy * 0.7, z + 1.55, 0.08, 2.0, 0.85, glass, { a: yaw });
+      }
+      for (const [al, ou] of [[-1.8, 2.4], [1.8, 2.4], [-1.8, 5.6], [1.8, 5.6]]) {
+        if (kind === 'trailer' && ou > 4) continue;
+        const [wx, wy] = P(fac, along + al, out + ou);
+        K.cyl(wx, wy, z, 0.42, 0.85, tire, { c: true });
+      }
+    };
+    const kinds = ['truck', 'trailer', 'truck', 'truck'];
+    for (let i = 0; i < 4; i++) {
+      const along = -16 + i * 9;
+      dockTruck(FAC.east, along, 31.5, kinds[i], bodies[i]);
+    }
+  }
   // grocery receiving on the north end of the Safeweigh pad, still south of Laurier
   for (let i = 0; i < 2; i++) {
     const along = 28 + i * 8, [x, y] = P(FAC.west, along, 16), z = gz(x, y);
     if (nearRoad(x, y, 10) || pip(MALLP, x, y)) continue;
     K.box(x, y, z, 8.0, 6.5, 1.2, dockC, { c: true, a: FAC.west.a, top: true });
     K.box(...P(FAC.west, along, 12.8), z + 1.2, 0.16, 4.2, 3.4, dark, { a: FAC.west.a });
+    if (i === 0) {
+      const [tx, ty] = P(FAC.west, along, 19); if (!nearRoad(tx, ty, 10)) {
+        const z2 = gz(tx, ty), yaw = Math.atan2(FAC.west.vy, FAC.west.vx);
+        K.box(tx, ty, z2 + 0.45, 6.2, 2.5, 2.8, tint(0xc8b8a0), { c: true, a: yaw });
+        K.box(tx + FAC.west.vx * 4.4, ty + FAC.west.vy * 4.4, z2 + 0.45, 2.2, 2.3, 2.1, tint(0x2e2e32), { c: true, a: yaw });
+      }
+    }
   }
 
   // pylon in the SW lot (not in Confederation Dr)
@@ -257,10 +292,10 @@ function dressConfedStreet(scene, ground, col, doors) {
     const [cx, cy] = P(fac, midA, out0), z = gz(cx, cy);
     for (let i = 0; i <= n; i++) {
       const [x, y] = P(fac, along0 + i * 2.7, out0);
-      K.box(x, y, z + 0.04, 5.0, 0.42, 0.20, lineW, { a: yawStall });
+      K.box(x, y, z + 0.06, 5.0, 0.50, 0.24, lineW, { a: yawStall });
     }
-    K.box(...P(fac, midA, out0 + 2.5), z + 0.04, 0.42, n * 2.7, 0.20, lineW, { a: yawStall });
-    K.box(...P(fac, midA, out0 - 2.5), z + 0.04, 0.42, n * 2.7, 0.20, lineW, { a: yawStall });
+    K.box(...P(fac, midA, out0 + 2.5), z + 0.06, 0.50, n * 2.7, 0.24, lineW, { a: yawStall });
+    K.box(...P(fac, midA, out0 - 2.5), z + 0.06, 0.50, n * 2.7, 0.24, lineW, { a: yawStall });
     for (let i = 0; i < n; i++) {
       const [x1, y1] = P(fac, along0 + (i + 0.5) * 2.7, out0 + 2.15);
       const [x2, y2] = P(fac, along0 + (i + 0.5) * 2.7, out0 - 2.15);
@@ -303,7 +338,7 @@ function dressConfedStreet(scene, ground, col, doors) {
     const n = 8, span = out1 - out0, step = span / n;
     for (let i = 0; i < n; i++) {
       const [x, y] = P(fac, along, out0 + (i + 0.5) * step), z = gz(x, y);
-      K.box(x, y, z + 0.045, Math.abs(step) * 0.55, 3.4, 0.14, lineW, { a: fac.a + Math.PI / 2 });
+      K.box(x, y, z + 0.06, Math.abs(step) * 0.6, 3.6, 0.16, lineW, { a: fac.a + Math.PI / 2 });
     }
   };
 
@@ -389,7 +424,10 @@ function parkConfedCars(scene, ground, col, spots) {
   const list = [];
   for (const s of spots) {
     const k = hs(s.x * 3.1 + s.y * 0.7);
-    if (k < 0.38) continue;   // ~62% occupancy
+    // m44: thin the south-lot rows nearest the eye-height camera so stall paint and stops read
+    const out = s.out ?? 40;
+    const skip = out >= 82 ? 0.72 : out >= 70 ? 0.58 : 0.38;
+    if (k < skip) continue;
     const m = MODELS[Math.floor(hs(s.y * 2.2) * MODELS.length) % MODELS.length];
     if (!protos[m] || !DIM[m]) continue;
     const burnt = k > 0.955, rust = !burnt && k > 0.88, wreck = burnt || rust || k > 0.52;
