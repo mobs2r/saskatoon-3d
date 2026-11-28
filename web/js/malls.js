@@ -187,7 +187,7 @@ function dressConfedStreet(scene, ground, col, doors) {
   const swWall = tint(0xc8b8b0), swFas = tint(0xc81e1e);
   // out=18, ly=18: front at out=9 (past the 8 m door canopy), 18 m gap at the west door (along ±9)
   anchorBox(FAC.west, -22, 18, 22, 18, 7.4, swWall, swFas, 'SAFEWEIGH', 'ingredients for life', '#c81e1e', '#ffffff', [
-    [0, 9.1, FAC.west.yaw], [0, 0, FAC.south.yaw]
+    [0, 9.1, FAC.west.yaw], [-11.2, 0, FAC.south.yaw]   // m46: south face, above the 4.6 m PetLand brick
   ]);
   anchorBox(FAC.west, 22, 18, 22, 18, 7.4, swWall, swFas, 'SAFEWEIGH', 'ingredients for life', '#c81e1e', '#ffffff', [
     [0, 9.1, FAC.west.yaw], [0, 0, FAC.south.yaw]
