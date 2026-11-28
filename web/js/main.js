@@ -82,6 +82,7 @@ import { buildListings } from './listings.js';
 import { buildSewers } from './sewers.js';
 import { installFuel } from './fuel.js';
 import { installSun } from './sun.js';
+import { pickQuality, saveQuality, PRESETS, chunkInstances, installCull } from './perf.js';
 import { buildEsko } from './esso.js';
 import { installCensus } from './census.js';
 import { prepRiverLanding, buildRiverLanding } from './riverlanding.js';
@@ -149,7 +150,8 @@ async function main() {
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace; renderer.domElement.classList.add('main3d'); document.body.appendChild(renderer.domElement);
   const res = (Q.get('res') || '').split('x').map(Number);
   let IW, IH;
-  function resize() { IW = res[0] || Math.round(innerWidth / 2); IH = res[1] || Math.round(innerHeight / 2); renderer.setPixelRatio(1); renderer.setSize(IW, IH, false); camera.aspect = IW / IH; camera.updateProjectionMatrix(); rt.setSize(IW, IH); window.__EYES?.resize(IW, IH); post.material.uniforms.px.value.set(1 / IW, 1 / IH); PSX.uniforms.uSnap.value.set(IW / 2, IH / 2); }
+  const QUALITY = pickQuality(Q); window.__QUALITY = QUALITY;   // perf1: ?q=low|med|high (F6 cycles); med caps the internal buffer at 540 lines
+  function resize() { { let w = innerWidth / 2, h = innerHeight / 2; if (QUALITY.resH && h > QUALITY.resH) { w *= QUALITY.resH / h; h = QUALITY.resH; } IW = res[0] || Math.round(w); IH = res[1] || Math.round(h); } renderer.setPixelRatio(1); renderer.setSize(IW, IH, false); camera.aspect = IW / IH; camera.updateProjectionMatrix(); rt.setSize(IW, IH); window.__EYES?.resize(IW, IH); post.material.uniforms.px.value.set(1 / IW, 1 / IH); PSX.uniforms.uSnap.value.set(IW / 2, IH / 2); }
   const camera = new THREE.PerspectiveCamera(62, 4 / 3, 0.25, 6000);
   const rt = new THREE.WebGLRenderTarget(16, 16, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true });
   // post: early-2000s compact digicam look — warm/yellow cast, lifted blacks, soft bloom, mild vignette, slight chromatic softness. No dithering.
@@ -457,7 +459,7 @@ async function main() {
   // on board: Skate cam — low and close behind the board, follows the board heading; mouse look is a temporary offset.
   const cam = { yaw: Math.PI / 2, pitch: 0.18, dist: 4.2, off: 0, lastLook: -10, cur: null };
   const sunDir = new THREE.Vector3(-0.55, 0.32, 0.45).normalize();   // low November sun from the south-west, behind cloud
-  const _sv = new THREE.Vector3(); let SUN = null; try { SUN = installSun({ renderer, scene, camera, sunDir, Q }); } catch (e) { console.warn('sun', e); }   // m24 sun pass: shadow cascade (sun.js)
+  const _sv = new THREE.Vector3(); let SUN = null; try { SUN = installSun({ renderer, scene, camera, sunDir, Q, quality: QUALITY }); } catch (e) { console.warn('sun', e); }   // m24 sun pass: shadow cascade (sun.js)
   const clock = new THREE.Clock(); let frames = 0;
   if (FIXED) clock.getDelta = function () { this.elapsedTime += 1 / FPS; return 1 / FPS; };   // virtual clock: animation time follows frames, not wall time
   const fixedCam = setupShot(SHOT, player, cam, S, ground, PH);
@@ -609,6 +611,12 @@ async function main() {
   // M6c: split the merged city-sized static meshes into culled 220 m chunks + fog-distance cull (was ~9 M tris every frame)
   let CHUNK = null; if (new URLSearchParams(location.search).get('chunk') !== '0') try { const inGrp = (o, nm) => { for (let q = o; q; q = q.parent) if (nm.includes(q.name)) return true; return false; };
     scene.updateMatrixWorld(true); CHUNK = chunkStatic(scene, { skip: [o => (inGrp(o, ['eastside']) && !inGrp(o, ['eastcoast'])) || inGrp(o, ['cars', 'traffic', 'npcs', 'player'])] }); if (window.__QA) window.__QA.CHUNK = CHUNK; } catch (e) { console.warn('chunker', e); }
+  // perf1: city-wide InstancedMeshes split into 400 m cells + per-render frustum cull of opted-out meshes (main camera and sun shadow camera)
+  let PCH = null, PCULL = null; if (Q.get('pcull') !== '0') { try { PCH = chunkInstances(scene); } catch (e) { console.warn('perf chunks', e); } try { PCULL = installCull(renderer, scene, { getSunCam: () => SUN?.cam, mainCamera: camera }); } catch (e) { console.warn('perf cull', e); } }
+  window.__PERF = { PCH, PCULL, QUALITY };
+  const applyQuality = (n) => { Object.assign(QUALITY, PRESETS[n]); saveQuality(n); resize(); try { SUN?.setQuality(QUALITY); } catch (e) {} window.__NORAYS = !QUALITY.rays || undefined; };
+  if (!QUALITY.rays) window.__NORAYS = true;
+  addEventListener('keydown', e => { if (e.code !== 'F6') return; e.preventDefault(); const L = ['low', 'med', 'high'], n = L[(L.indexOf(QUALITY.name) + 1) % 3]; applyQuality(n); player.pop?.(`Quality: ${n.toUpperCase()}`, 1.8); });
   window.__SETPIECES = { INT, VIC, MQ };
   let EYES = null; try { EYES = new EyeFX({ camera, rt }); EYES.lists = [() => MS?.zombies || [], () => LIFE?.zombies || []]; EYES.hordes = () => LIFE?.hordes || []; EYES.hordeEye = LIFE?.hordeGeo?.userData?.eye; EYES.resize(IW, IH); window.__EYES = EYES; } catch (e) { console.warn('eyes', e); }
   post.material.uniforms.uDepth.value = rt.depthTexture || null;   // m24 sun pass: god-ray sky mask
@@ -701,7 +709,7 @@ async function main() {
     flur.material.color.setScalar(0.95 - 0.72 * (window.__DAY?.n || 0));
     PSX.uniforms.uSunDirV.value.copy(sunDir).transformDirection(camera.matrixWorldInverse);
     PSX.uniforms.uUpV.value.set(0, 1, 0).transformDirection(camera.matrixWorldInverse);
-    DAY.update(ui.paused ? 0 : dt, clock.elapsedTime, camera); window.__FOGOVR?.(PSX.uniforms); scene.fog.color.copy(PSX.uniforms.uFogCol.value); scene.fog.near = PSX.uniforms.uFog.value.x; scene.fog.far = PSX.uniforms.uFog.value.y * 1.1; CHUNK?.update(camera, PSX.uniforms.uFog.value.y * 1.1); CARS?.userData.cull?.(camera, PSX.uniforms.uFog.value.y * 1.1); GH?.update(dt, cam.yaw); PSX.uniforms.uTime.value = clock.elapsedTime; CARS?.userData.update(clock.elapsedTime);
+    DAY.update(ui.paused ? 0 : dt, clock.elapsedTime, camera); window.__FOGOVR?.(PSX.uniforms); scene.fog.color.copy(PSX.uniforms.uFogCol.value); scene.fog.near = PSX.uniforms.uFog.value.x; scene.fog.far = PSX.uniforms.uFog.value.y * 1.1; CHUNK?.update(camera, PSX.uniforms.uFog.value.y * 1.1); PCH?.update(camera, PSX.uniforms.uFog.value.y * 1.5); CARS?.userData.cull?.(camera, PSX.uniforms.uFog.value.y * 1.1); GH?.update(dt, cam.yaw); PSX.uniforms.uTime.value = clock.elapsedTime; CARS?.userData.update(clock.elapsedTime);
     updateRigs(SHOT ? 1 / 30 : dt, camera); camera.updateMatrixWorld(); EYES?.update(SHOT ? 1 / 30 : dt, player);
     if (DT?.active && !window.__NORENDER) { renderer.setRenderTarget(null); renderer.render(DT.scene, DT.cam); if (window.__INT) window.__INT.fade.style.opacity = String(DT.fade()); if (DT.st.t + 0.06 >= DT.DUR && window.__INT) setTimeout(() => window.__INT.fade.style.opacity = '0', 40); }
     else if (!window.__NORENDER) { try { if (window.__NOSUN) PSX.uniforms.uShadowOn.value = 0; else SUN?.update(SHOT ? 1 / 30 : dt); } catch (e) { console.warn('sun', e); SUN = null; }
