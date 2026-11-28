@@ -113,6 +113,7 @@ export function prepEastCoast(S, ground, E) {
   if (E.west) S.play.extra.push([-1680, 1637, -700, 3300]);   // WEST W1: Caswell Hill / west Central Industrial (life + traffic spawn there too)
   // WEST W2 (m17): Mayfair west of x=-700 (life + traffic spawn there too)
   if (E.west && (E.west.chunks || []).includes('W2')) S.play.extra.push([-1460, 3200, -700, 4480]);
+  if (E.west && (E.west.chunks || []).includes('W3')) S.play.extra.push([-1680, 3000, 4000, 6408], [-1680, 1637, -700, 3300]);   // W3 in-grid north hoods + west slivers already in W1 box
   S.meta.waterExt = [-5000, -5200, 11000, 9500];
   S.meta.seaMask = seaMaskCanvas(CO);
   try { S.meta.leadMask = leadMask(E, ground); } catch (e) { console.warn('leadMask', e); }   // M8a: distance-to-bank for shore ice vs open channel
