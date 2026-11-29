@@ -256,7 +256,7 @@ body.m61cine #hud,body.m61cine #gta,body.m61cine #garea,body.m61cine #radar,body
     const [sx, sy, syaw] = PRISON.spawn; player.spawn(sx, sy, syaw); player.mode = 'walk'; player.v = 0;
     const hurt0 = life?.hurt; if (life) life.hurt = () => {};
     // actors for the bus interior set (off-map) and the wash-up
-    const SET = buildInterior(player); scene.add(SET.grp);
+    const SET = buildInterior(player, SND); scene.add(SET.grp);
     const wake = actor(player, 'player', null, {}); { const { sm } = rig(wake.root); sm.geometry = psm.geometry; numberInmate(wake.root, PRISON.number); }
     wake.grp.position.copy(V(sx, sy, ground.at(sx, sy) + 0.02)); wake.grp.rotation.y = syaw; wake.grp.visible = false; scene.add(wake.grp);
     // the live bus + the intact spans
@@ -365,7 +365,7 @@ body.m61cine #hud,body.m61cine #gta,body.m61cine #garea,body.m61cine #radar,body
   function clearNear(x, y, r) { const L = life; if (!L?.zombies) return; for (let i = L.zombies.length - 1; i >= 0; i--) { const z = L.zombies[i], u = z.userData; if (u.boss || u.dead) continue; if (Math.hypot((u.x ?? 0) - x, (u.y ?? 0) - y) < r) { scene.remove(z); L.zombies.splice(i, 1); } } }
 
   // ----- the bus interior set (cutscene only; off-map like cutsets.js) -----
-  function buildInterior(player) {
+  function buildInterior(player, SND) {   // m61 fix: SND was out of scope here (frame error at the in-bus bang)
     const O = { x: 4300, y: -30000, h: 300 }, grp = new THREE.Group(); grp.position.copy(V(O.x, O.y, O.h)); grp.visible = false;
     const inner = new THREE.Group(); grp.add(inner);   // tilts on the bang
     const box = (sx, sy, sz, m, x, y, z, p = inner) => { const b = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), m); b.position.set(x, y, z); p.add(b); return b; };
