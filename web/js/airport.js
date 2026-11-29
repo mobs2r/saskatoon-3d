@@ -538,18 +538,6 @@ export function buildAirport({ root, S, ground, T, col, A, roads: ROADS }) {
         CARS.push({ m: MOD[Math.floor(hB(h * 91) * MOD.length)], x, y, a: nd + (oo === o ? 180 : 0), c: COL[Math.floor(hB(h * 37) * COL.length)], lift: LIFT.pk }); } }
   }
 
-  // jet bridges (4 of the 2009 bridges that survive in OSM on the old block)
-  const brM = mat({ map: T.steel, tint: 0xb8b4aa });
-  for (const br of A.bridges) {
-    const z0 = gz(br[0][0], br[0][1]) + 3.4;
-    for (let i = 0; i < br.length - 1; i++) { const p = br[i], q = br[i + 1], L = Math.hypot(q[0] - p[0], q[1] - p[1]), a = Math.atan2(q[1] - p[1], q[0] - p[0]);
-      K.box((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, z0, L + 1.2, 2.9, 2.9, brM, { a, top: true });
-      col.addBox((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, L + 1.2, 2.9, a, { zTop: z0 + 2.9, zBot: z0, kind: 'wall' }); }
-    const m = br[br.length - 2], [lx, ly] = [m[0], m[1]], gl = gz(lx, ly);
-    K.box(lx, ly, gl, 1.2, 3.2, 0.6, dark, { c: true, top: true }); K.cyl(lx - 0.9, ly, gl + 0.6, 0.22, z0 - gl - 0.6, steel, { c: true, seg: 6 }); K.cyl(lx + 0.9, ly, gl + 0.6, 0.22, z0 - gl - 0.6, steel, { c: true, seg: 6 });
-    K.cyl(br[0][0], br[0][1], gz(br[0][0], br[0][1]), 1.6, z0 + 2.9 - gz(br[0][0], br[0][1]), concD, { c: true, top: true, seg: 8 });   // rotunda
-  }
-
   // ================= control tower =================
   { const tf = A.tower.f, [cx, cy] = A.tower.c; let g0 = 1e9; for (const p of tf) g0 = Math.min(g0, gz(p[0], p[1]));
     const ring = tf.slice(); let ar = 0; for (let i = 0; i < ring.length; i++) { const p = ring[i], q = ring[(i + 1) % ring.length]; ar += p[0] * q[1] - q[0] * p[1]; } if (ar < 0) ring.reverse();
@@ -571,77 +559,237 @@ export function buildAirport({ root, S, ground, T, col, A, roads: ROADS }) {
   // lift the tower base roof slab too (both roof slabs share roofM; terminal roof already at tTop, tower roof needs bt)
   { const B = Bt.get(roofM), tr = A._towerRoof; if (tr) for (let i = 0; i < B.p.length; i += 3) { const x = B.p[i], y = -B.p[i + 2]; if (pip(x, y, tr.ring)) B.p[i + 1] = tr.bt + 0.02; } }
 
-  // ================= parked period airliners + ground vehicles (on aprons only) =================
+  // ================= m57 parked airliners: lofted low-poly 737-700 / A320 / Dash 8-100 (PS1 budget) + jet bridges to the L1 door + GSE =================
   const onLane = (x, y, pad) => { for (const r of RW) { const dx = x - r.a[0], dy = y - r.a[1], s = dx * r.fx + dy * r.fy, o = -dx * r.fy + dy * r.fx; if (s > -80 && s < r.L + 80 && Math.abs(o) < r.hw + 8 + pad) return true; }
     for (const t of A.taxiways) for (let k = 0; k < t.pts.length - 1; k++) { const a = t.pts[k], b = t.pts[k + 1], ddx = b[0] - a[0], ddy = b[1] - a[1], L2 = ddx * ddx + ddy * ddy || 1, u = Math.max(0, Math.min(1, ((x - a[0]) * ddx + (y - a[1]) * ddy) / L2)); if (Math.hypot(x - a[0] - ddx * u, y - a[1] - ddy * u) < t.w / 2 + pad) return true; } return false; };
-  const white = mat(0xeceae4), grey = mat(0x9a9c9e), belly = mat(0x6c7074);
-  const liv = {
-    westjest: { name: 'WestJest', tail: mat(0x0f8f9a), stripe: mat(0x1d3a6e), font: '#1d3a6e' },
-    canuck: { name: 'Air Canuck', tail: mat(0xb81f2a), stripe: mat(0x3a3d42), font: '#3a3d42' },
-    express: { name: 'Canuck Express', tail: mat(0xb81f2a), stripe: mat(0xb81f2a), font: '#b81f2a' },
+  const wingM = mat(0xb4b8bc), engM = mat(0xc8cacc), intakeM = mat(0x1c1e20), gearM = mat(0x7a7e82), tyreM = mat(0x1e1e1e), propM = mat(0x2a2a2a), glassD = mat(0x1a2630);
+  // parody liveries of still-operating carriers (verified 2026): WestJet -> WestJest, Air Canada -> Air Canuck, Air Canada Jazz (2009 brand; Jazz Aviation) -> Air Canuck Jive
+  const LIV = {
+    westjest: { name: 'WestJest', body: '#f2f1ec', belly: '#d9d9d4', font: '#1d3a6e', lines: ['#1d3a6e', '#0f8f9a'], tail: 'westjest', tailHex: 0x0f8f9a },
+    canuck: { name: 'AIR CANUCK', body: '#dde6eb', belly: '#9aa4ac', font: '#2e3a46', lines: [], tail: 'roundel', tailHex: 0xc8102e, spacing: 3 },
+    jive: { name: 'Air Canuck Jive', body: '#dde6eb', belly: '#9aa4ac', font: '#2e3a46', lines: [], tail: 'roundel', tailHex: 0xc8102e },
   };
-  const name = new Map();
-  // m56: letters only (alpha-tested) so the titles sit on the fuselage paint instead of reading as a flat grey board
-  const nameMat = (L) => { if (!name.has(L.name)) { const t = ctex(512, 64, (g, w, h) => { g.clearRect(0, 0, w, h); g.fillStyle = L.font; g.font = 'bold 46px Questrial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(L.name, w / 2, h / 2 + 2); g.strokeStyle = L.font; g.lineWidth = 3; g.strokeText(L.name, w / 2, h / 2 + 2); }, false);
-    t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; name.set(L.name, mat({ map: t, alphaTest: 0.5 })); } return name.get(L.name); };
-  const plane = (x, y, hd, kind, L) => {
-    const sp = kind === 'dash8' ? { len: 22.3, r: 1.35, span: 25.9, zc: 2.6, fin: 6.0, high: 1 } : kind === 'a320' ? { len: 37.6, r: 1.98, span: 34.1, zc: 3.0, fin: 6.4 } : { len: 33.6, r: 1.88, span: 34.3, zc: 2.9, fin: 6.6 };
-    const fx = Math.cos(hd), fy = Math.sin(hd), lx = -fy, ly = fx, g = gz(x, y), zc = g + sp.zc;
+  const SPEC = {
+    '737': { len: 33.6, r: 1.88, zc: 2.95, half: 17.15, cr: 6.4, ct: 1.3, uLE: 3.4, sw: 0.5, dih: 0.105, tr: 0.55, tt: 0.15, low: 1, eng: 'jet', engV: 4.9, engR: 0.86, engL: 4.2, fin: 6.4, finC: 6.6, finSw: 0.62, tpH: 6.6, tpC: 3.4, tip: 'winglet', d1: 4.4, win: 0.53, track: 2.85, nose: 4.6 },
+    'a320': { len: 37.6, r: 1.98, zc: 3.05, half: 17.05, cr: 6.8, ct: 1.6, uLE: 4.0, sw: 0.47, dih: 0.09, tr: 0.6, tt: 0.16, low: 1, eng: 'jet', engV: 5.75, engR: 0.92, engL: 4.4, fin: 6.0, finC: 6.4, finSw: 0.66, tpH: 6.2, tpC: 3.4, tip: 'fence', d1: 4.9, win: 0.53, track: 3.8, nose: 5.1 },
+    'dash8': { len: 22.3, r: 1.35, zc: 2.25, half: 12.95, cr: 2.6, ct: 1.5, uLE: 1.9, sw: 0.04, dih: 0.035, tr: 0.38, tt: 0.2, low: 0, eng: 'prop', engV: 4.1, engR: 0.62, engL: 6.2, fin: 4.6, finC: 4.6, finSw: 0.55, tpH: 3.95, tpC: 2.1, tip: '', d1: 2.6, win: 0.66, track: 4.1, nose: 2.2 },
+  };
+  // livery texture: 5 rows (top body | upper facet: titles + cockpit | side facet: windows + doors | lower facet: cheatline | belly). u runs nose->tail on the left side, tail->nose on the right (mirrored layout, text reads normally on both)
+  const livTex = new Map();
+  const livMat = (L, kind, left) => { const key = L.name + kind + left; if (livTex.has(key)) return livTex.get(key); const sp = SPEC[kind], ppm = 48, W = Math.ceil(sp.len * ppm), RH = 48, H = RH * 5;
+    const t = ctex(W, H, (g) => { const X = (pos) => left ? pos * ppm : W - pos * ppm;
+      g.fillStyle = L.body; g.fillRect(0, 0, W, RH * 4); g.fillStyle = L.belly; g.fillRect(0, RH * 4, W, RH);
+      const gr = g.createLinearGradient(0, RH * 3, 0, RH * 4); gr.addColorStop(0, L.body); gr.addColorStop(0.55, L.body); gr.addColorStop(1, L.belly); g.fillStyle = gr; g.fillRect(0, RH * 3, W, RH);
+      // cheatlines under the window row
+      L.lines.forEach((c, i) => { g.fillStyle = c; g.fillRect(0, RH * 2 + 26 + i * 7, W, 6); });
+      const tail0 = sp.len * 0.74, d2 = sp.len - (kind === 'dash8' ? 3.2 : 4.6);
+      // passenger windows (skip doors / overwing exits spacing kept simple)
+      g.fillStyle = '#26323c';
+      for (let p = sp.d1 + 1.6; p < Math.min(tail0, d2 - 1.2); p += sp.win) { const x = X(p); g.beginPath(); g.roundRect ? g.roundRect(x - 4.5, RH * 2 + 6, 9, 14, 3) : g.rect(x - 4.5, RH * 2 + 6, 9, 14); g.fill(); }
+      // doors: L1/R1 + rear, outlined, with a small window; overwing exits
+      const door = (p, w, y0, y1, faint) => { const x = X(p); g.strokeStyle = faint ? 'rgba(90,98,106,0.45)' : 'rgba(70,78,86,0.9)'; g.lineWidth = faint ? 1.5 : 2; g.strokeRect(x - w * ppm / 2, y0, w * ppm, y1 - y0); if (!faint) { g.fillStyle = '#26323c'; g.fillRect(x - 4, y0 + 18, 8, 11); } };
+      door(sp.d1, 0.86, RH + 2, RH * 2 + 40); door(d2, 0.8, RH + 4, RH * 2 + 40);
+      if (kind !== 'dash8') for (const p of [sp.len * 0.47, sp.len * 0.47 + 1.0]) door(p, 0.5, RH + 34, RH * 2 + 26, true);
+      // cockpit windows on the upper facet near the nose
+      g.fillStyle = '#1c2630'; for (let k = 0; k < 3; k++) { const x0 = X(0.55 + k * 0.62), x1 = X(1.05 + k * 0.62); g.beginPath(); g.moveTo(x0, RH + 30); g.lineTo(x1, RH + 26); g.lineTo(x1, RH + 44); g.lineTo(x0, RH + 46); g.closePath(); g.fill(); }
+      // title: fit between the L1 door and the wing root, never cropped
+      const p0 = kind === 'dash8' ? 13.3 : sp.d1 + 1.4, p1 = kind === 'dash8' ? 17.2 : Math.min(sp.len * 0.46, tail0) - 0.6, /* m57: Dash 8 titles aft of the nacelles */ room = (p1 - p0) * ppm; let fs = 36; g.font = `bold ${fs}px Questrial, sans-serif`;
+      const txt = L.spacing ? L.name.split('').join(String.fromCharCode(8202)) : L.name; let tw = g.measureText(txt).width; if (tw > room) { fs = Math.floor(fs * room / tw); g.font = `bold ${fs}px Questrial, sans-serif`; tw = g.measureText(txt).width; }
+      g.fillStyle = L.font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, X((p0 + p1) / 2), RH + 21);   // canvas y 48..96 = upper facet (v 0.6..0.8)
+    }, false);
+    const m = mat({ map: t }); livTex.set(key, m); return m; };
+  const finTex = new Map();
+  const finMat = (L) => { if (finTex.has(L.tail)) return finTex.get(L.tail);
+    const t = ctex(256, 256, (g, w, h) => {
+      if (L.tail === 'westjest') { g.fillStyle = '#0f8f9a'; g.fillRect(0, 0, w, h); g.fillStyle = '#1d3a6e'; g.beginPath(); g.moveTo(0, 0); g.lineTo(w, 0); g.lineTo(w, h * 0.35); g.lineTo(0, h * 0.75); g.closePath(); g.fill(); g.strokeStyle = '#f2f1ec'; g.lineWidth = 6; g.beginPath(); g.moveTo(0, h * 0.8); g.lineTo(w, h * 0.4); g.stroke(); }
+      else { g.fillStyle = '#c8102e'; g.fillRect(0, 0, w, h); g.fillStyle = '#f4f2ee'; g.beginPath(); g.arc(w * 0.5, h * 0.46, w * 0.27, 0, 7); g.fill();
+        // simplified maple leaf in the roundel
+        const cx = w * 0.5, cy = h * 0.47, s = w * 0.2, P = [[0, -1], [0.18, -0.62], [0.42, -0.72], [0.34, -0.3], [0.78, -0.42], [0.62, -0.12], [0.88, 0.04], [0.42, 0.28], [0.5, 0.5], [0.06, 0.4], [0.06, 0.9], [-0.06, 0.9], [-0.06, 0.4], [-0.5, 0.5], [-0.42, 0.28], [-0.88, 0.04], [-0.62, -0.12], [-0.78, -0.42], [-0.34, -0.3], [-0.42, -0.72], [-0.18, -0.62]];
+        g.fillStyle = '#c8102e'; g.beginPath(); P.forEach(([px, py], i) => { const X = cx + px * s, Y = cy + py * s; i ? g.lineTo(X, Y) : g.moveTo(X, Y); }); g.closePath(); g.fill(); }
+    }, false);
+    const m = mat({ map: t }); finTex.set(L.tail, m); return m; };
+  const tailSolid = new Map(); const tailM = (L) => { if (!tailSolid.has(L.tail)) tailSolid.set(L.tail, mat(L.tailHex)); return tailSolid.get(L.tail); };
+  // convex polygon (map [x,y,h]) as a fan, wound so its normal points along `out`; both = also emit the back
+  const _e1 = new THREE.Vector3(), _e2 = new THREE.Vector3(), _n = new THREE.Vector3();
+  const face = (m, P, UV, out, both) => { const Vs = P.map(p => V(p[0], p[1], p[2])), o = V(out[0], out[1], out[2]);
+    for (let k = 1; k < Vs.length - 1; k++) { let a = Vs[0], b = Vs[k], c = Vs[k + 1], ua = UV ? UV[0] : [0, 0], ub = UV ? UV[k] : [0, 0], uc = UV ? UV[k + 1] : [0, 0];
+      _e1.subVectors(b, a); _e2.subVectors(c, a); _n.crossVectors(_e1, _e2); if (_n.lengthSq() < 1e-12) continue;
+      if (_n.dot(o) < 0) { [b, c] = [c, b]; [ub, uc] = [uc, ub]; }
+      Bt.tri(m, a, b, c, ua, ub, uc, false); if (both) Bt.tri(m, a, c, b, ua, uc, ub, false); } };
+  const cen = (P) => { const c = [0, 0, 0]; for (const p of P) { c[0] += p[0]; c[1] += p[1]; c[2] += p[2]; } return c.map(v => v / P.length); };
+  const sub3 = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  // closed convex prism between two matching polygons (top / bottom or left / right skins)
+  const pslab = (m, A_, B_, mSide) => { const C = cen(A_.concat(B_)); face(m, A_, null, sub3(cen(A_), C)); face(m, B_, null, sub3(cen(B_), C));
+    for (let i = 0; i < A_.length; i++) { const j = (i + 1) % A_.length, Q = [A_[i], A_[j], B_[j], B_[i]]; face(mSide || m, Q, null, sub3(cen(Q), C)); } };
+  // 10-gon cross-section with flat vertical sides (facet 9 = left side, 4 = right side)
+  const SEC = []; for (let k = 0; k < 10; k++) { const ph = (18 + 36 * k) * Math.PI / 180; SEC.push([Math.cos(ph), Math.sin(ph)]); }
+  const SEC8 = []; for (let k = 0; k < 8; k++) { const ph = (22.5 + 45 * k) * Math.PI / 180; SEC8.push([Math.cos(ph), Math.sin(ph)]); }
+  // generic loft along the heading: st = [[u, r, w(centre offset), sv(optional width scale)]] in order; sec = cross-section; mOf(i,k) -> material
+  const loft = (F, st, sec, mOf, capA, capB) => { const R = st.map(([u, r, w, sv]) => sec.map(([c, s]) => F(u, c * r * (sv || 1), w + s * r)));
+    for (let i = 0; i < st.length - 1; i++) for (let k = 0; k < sec.length; k++) { const k2 = (k + 1) % sec.length, Q = [R[i][k], R[i][k2], R[i + 1][k2], R[i + 1][k]];
+      const mid = cen(Q), cc = F((st[i][0] + st[i + 1][0]) / 2, 0, (st[i][2] + st[i + 1][2]) / 2); const [m, uv] = mOf(i, k); face(m, Q, uv, sub3(mid, cc)); }
+    if (capA) face(capA, R[0], null, sub3(cen(R[0]), cen(R[1]))); if (capB) face(capB, R[R.length - 1], null, sub3(cen(R[R.length - 1]), cen(R[R.length - 2])));
+    return R; };
+  const wheel = (x, y, a, R, wdt) => K.cyl(x, y, R - wdt / 2 + gz(x, y), R, wdt, tyreM, { rz: Math.PI / 2, a: a + Math.PI / 2, seg: 8 });
+  const airliner = (x, y, hd, kind, L) => {
+    const sp = SPEC[kind], fx = Math.cos(hd), fy = Math.sin(hd), lx = -fy, ly = fx, g = gz(x, y), zc = g + sp.zc, Ln = sp.len, r = sp.r;
+    const F = (u, v, w) => [x + fx * u + lx * v, y + fy * u + ly * v, zc + w];
     const at = (u, v) => [x + fx * u + lx * v, y + fy * u + ly * v];
-    const body = sp.len - 2 * sp.r * 1.6;
-    // fuselage (cylinder along heading), nose + tail cones
-    K.cyl(x, y, zc - body / 2, sp.r, body, white, { rz: Math.PI / 2, a: hd, seg: 10 });
-    { const [nx_, ny_] = at(body / 2 + sp.r * 0.8, 0); K.cyl(nx_, ny_, zc - sp.r * 0.8, sp.r, sp.r * 1.6, white, { r2: sp.r * 0.25, rz: -Math.PI / 2, a: hd, seg: 10 }); }
-    { const [tx, ty] = at(-body / 2 - sp.r * 1.1, 0); K.cyl(tx, ty, zc - sp.r * 1.1 + sp.r * 0.35, sp.r, sp.r * 2.2, white, { r2: sp.r * 0.3, rz: Math.PI / 2, a: hd, seg: 10 }); }
-    // cheat-line + name on both sides, cockpit windows
-    for (const sgn of [1, -1]) { const [px, py] = at(0, sgn * (sp.r + 0.02)); K.box(px, py, zc - 0.55, body * 0.98, 0.04, 0.32, L.stripe, { a: hd });
-      const [qx, qy] = at(body * 0.12, sgn * (sp.r + 0.03)); K.plane(qx, qy, zc + 0.45, body * 0.42, body * 0.42 / 8, nameMat(L), hd + (sgn > 0 ? Math.PI : 0));
-      const [wx, wy] = at(body / 2 + sp.r * 0.35, sgn * sp.r * 0.72); K.box(wx, wy, zc + 0.35, 1.0, 0.05, 0.4, dark, { a: hd + sgn * 0.5 }); }
-    // wings (swept boxes), engines, stabs, fin
-    const wz = sp.high ? zc + sp.r * 0.85 : zc - sp.r * 0.55, sw = sp.high ? 0.02 : 0.42, half = sp.span / 2;
-    for (const sgn of [1, -1]) {
-      const a2 = hd - sgn * sw, ux = Math.cos(a2 + sgn * Math.PI / 2), uy = Math.sin(a2 + sgn * Math.PI / 2), [rx, ry] = at(sp.high ? 0.5 : -0.5, 0);
-      const cx = rx + ux * (half / 2 + sp.r * 0.3), cy = ry + uy * (half / 2 + sp.r * 0.3);
-      K.box(cx, cy, wz, sp.high ? 2.6 : 4.2, half, 0.32, grey, { a: hd - sgn * sw * 0.9, top: true });
-      const [ex, ey] = [rx + ux * half * 0.36 - fx * 0.0, ry + uy * half * 0.36];
-      if (kind === 'dash8') { K.cyl(ex + fx * 1.2, ey + fy * 1.2, wz - 0.4 - 1.6, 0.55, 3.2, white, { rz: -Math.PI / 2, a: hd, seg: 8 }); K.box(ex + fx * 3.0, ey + fy * 3.0, wz - 0.4 - 1.6, 0.1, 3.8, 0.25, dark, { a: hd }); }
-      else { const ez = wz - 1.1; K.cyl(ex + fx * 1.4, ey + fy * 1.4, ez - 1.6, 0.85, 3.2, grey, { rz: -Math.PI / 2, a: hd, seg: 10, r2: 0.9 }); col.addCircle(ex + fx * 1.4, ey + fy * 1.4, 1.0, { zTop: ez + 0.9, kind: 'wall' }); }
-      const sh = sp.high ? 4.0 : sp.span * 0.2, [sx, sy] = at(-body / 2 - sp.r * 1.4, sgn * (sh / 2 + (sp.high ? 0.2 : sp.r * 0.45))); K.box(sx, sy, sp.high ? zc + sp.r + sp.fin - 0.4 : zc + 0.2, 2.6, sh, 0.2, sp.high ? L.tail : grey, { a: hd - sgn * sw * 0.8, top: true });
+    // fuselage stations tail -> nose: [u, radius, centre offset]
+    const up = kind === 'dash8' ? 0.78 : 0.6;
+    const ST = [[-Ln / 2, 0.12 * r, up * r], [-Ln / 2 + 0.06 * Ln, 0.45 * r, up * 0.72 * r], [-Ln / 2 + 0.17 * Ln, 0.8 * r, up * 0.3 * r], [-Ln / 2 + 0.27 * Ln, r, 0], [Ln / 2 - 0.14 * Ln, r, 0],
+      [Ln / 2 - 0.075 * Ln, 0.88 * r, -0.06 * r], [Ln / 2 - 0.035 * Ln, 0.62 * r, -0.16 * r], [Ln / 2 - 0.01 * Ln, 0.3 * r, -0.26 * r], [Ln / 2, 0.05 * r, -0.3 * r]];
+    const prof = (u) => { for (let i = 0; i < ST.length - 1; i++) if (u >= ST[i][0] && u <= ST[i + 1][0]) { const t = (u - ST[i][0]) / (ST[i + 1][0] - ST[i][0]); return [ST[i][1] + (ST[i + 1][1] - ST[i][1]) * t, ST[i][2] + (ST[i + 1][2] - ST[i][2]) * t]; } return u < 0 ? [ST[0][1], ST[0][2]] : [ST[ST.length - 1][1], ST[ST.length - 1][2]]; };
+    const mL = livMat(L, kind, true), mR = livMat(L, kind, false);
+    const ROWV = { top: 0.9, upper: [0.6, 0.8], side: [0.4, 0.6], lower: [0.2, 0.4], belly: 0.1 };
+    const uOf = (i, left) => { const pos = Ln / 2 - ST[i][0]; return left ? pos / Ln : 1 - pos / Ln; };
+    // facet -> [material, uv]: left facets 8 (lower), 9 (side), 0 (upper); right 5, 4, 3; top 1, 2; belly 6, 7
+    const fus = (i, k) => { const left = (k === 8 || k === 9 || k === 0 || k === 1 || k === 6), m = left ? mL : mR, u0 = uOf(i, left), u1 = uOf(i + 1, left);
+      let v0, v1; // v at SEC[k] and SEC[k+1]
+      if (k === 9) [v0, v1] = [0.4, 0.6]; else if (k === 0) [v0, v1] = [0.6, 0.8]; else if (k === 8) [v0, v1] = [0.2, 0.4];
+      else if (k === 4) [v0, v1] = [0.6, 0.4]; else if (k === 3) [v0, v1] = [0.8, 0.6]; else if (k === 5) [v0, v1] = [0.4, 0.2];
+      else if (k === 1 || k === 2) [v0, v1] = [0.9, 0.9]; else [v0, v1] = [0.1, 0.1];
+      return [m, [[u0, v0], [u0, v1], [u1, v1], [u1, v0]]]; };
+    loft(F, ST.map(([u, rr, w]) => [u, rr, w]), SEC.map(([c, s]) => [c, s * 1.04]), fus, mL, mL);
+    // wings: swept, tapered, dihedral; low wing on the jets, shoulder wing on the Dash 8
+    const vr = r * (sp.low ? 0.72 : 0.35), wr = sp.low ? -0.62 * r : 0.92 * r, tanS = Math.tan(sp.sw), wingTopW = [];
+    for (const sg of [1, -1]) {
+      const span = sp.half - vr, rLE = [sp.uLE, sg * vr, wr], tLE = [sp.uLE - span * tanS, sg * sp.half, wr + span * Math.tan(sp.dih)];
+      const top = [F(rLE[0], rLE[1], rLE[2]), F(tLE[0], tLE[1], tLE[2]), F(tLE[0] - sp.ct, tLE[1], tLE[2]), F(rLE[0] - sp.cr, rLE[1], rLE[2])];
+      const bot = [F(rLE[0], rLE[1], rLE[2] - sp.tr), F(tLE[0], tLE[1], tLE[2] - sp.tt), F(tLE[0] - sp.ct, tLE[1], tLE[2] - sp.tt * 0.6), F(rLE[0] - sp.cr, rLE[1], rLE[2] - sp.tr * 0.5)];
+      pslab(wingM, top, bot);
+      wingTopW.push({ sg, rLE, tLE, top });
+      if (sp.tip === 'winglet') { const b0 = F(tLE[0] - 0.1, tLE[1], tLE[2]), b1 = F(tLE[0] - sp.ct, tLE[1], tLE[2]), t0 = F(tLE[0] - 1.5, tLE[1] + sg * 0.35, tLE[2] + 2.3), t1 = F(tLE[0] - 2.2, tLE[1] + sg * 0.35, tLE[2] + 2.3); face(tailM(L), [b0, b1, t1, t0], null, [lx * sg, ly * sg, 0], true); }
+      if (sp.tip === 'fence') { const b0 = F(tLE[0] + 0.2, tLE[1], tLE[2] - 0.35), b1 = F(tLE[0] - 1.0, tLE[1], tLE[2] - 0.35), t0 = F(tLE[0] - 0.35, tLE[1], tLE[2] + 0.55), t1 = F(tLE[0] - 1.0, tLE[1], tLE[2] + 0.55); face(tailM(L), [b0, b1, t1, t0], null, [lx * sg, ly * sg, 0], true); }
+      // walkable wing tops
+      const poly = top.map(p => [p[0], p[1]]); let mnx = 1e9, mny = 1e9, mxx = -1e9, mxy = -1e9; for (const [px, py] of poly) { mnx = Math.min(mnx, px); mny = Math.min(mny, py); mxx = Math.max(mxx, px); mxy = Math.max(mxy, py); }
+      const wTopAt = (px, py) => { const v = Math.abs((px - x) * lx + (py - y) * ly); return zc + wr + Math.max(0, v - vr) * Math.tan(sp.dih) + 0.02; };
+      col.addPlatform({ minx: mnx, miny: mny, maxx: mxx, maxy: mxy, top: zc + wr + span * Math.tan(sp.dih), h: (px, py) => pip(px, py, poly) ? wTopAt(px, py) : null });
+      // engines
+      const v = sg * sp.engV, leU = sp.uLE - (sp.engV - vr) * tanS, wingW = wr + (sp.engV - vr) * Math.tan(sp.dih);
+      if (sp.eng === 'jet') { const R0 = sp.engR, ec = wingW - 0.12 - R0 * 0.55, u0 = leU + 2.3, EF = (u, vv, w) => F(u, v + vv, w);
+        loft(EF, [[u0 - sp.engL - 0.6, R0 * 0.25, ec], [u0 - sp.engL, R0 * 0.62, ec], [u0 - 2.2, R0 * 0.96, ec - 0.03], [u0 - 0.55, R0, ec - 0.04], [u0, R0 * 0.93, ec - 0.02]], SEC8.map(([c, s]) => [c, s]), () => [engM, null], engM, intakeM);
+        // pylon
+        K.box(...at(u0 - 2.6, v), zc + ec + R0 * 0.6, 3.2, 0.32, wingW - sp.tr * 0.7 - ec - R0 * 0.6 + 0.2, wingM, { a: hd });
+        col.addCircle(...at(u0 - 1.8, v), R0 + 0.1, { zTop: zc + ec + R0, kind: 'wall' }); }
+      else { const R0 = sp.engR, ec = wingW - sp.tr - R0 * 0.35, u0 = leU + 2.4, EF = (u, vv, w) => F(u, v + vv, w);
+        loft(EF, [[u0 - sp.engL, R0 * 0.35, ec + 0.1], [u0 - 3.2, R0 * 0.9, ec], [u0 - 0.9, R0, ec], [u0, R0 * 0.72, ec]], SEC8.map(([c, s]) => [c, s * 1.15]), () => [engM, null], null, null);
+        loft(EF, [[u0, R0 * 0.55, ec], [u0 + 0.45, R0 * 0.35, ec], [u0 + 0.8, R0 * 0.05, ec]], SEC8, () => [propM, null], null, null);   // spinner
+        for (let b = 0; b < 4; b++) { const ang = Math.PI / 4 + b * Math.PI / 2, c = Math.cos(ang), s = Math.sin(ang), pu = u0 + 0.25;
+          const q = (rad, wd) => [F(pu + wd * 0.2, v + c * rad - s * wd, ec + s * rad + c * wd), F(pu - wd * 0.2, v + c * rad + s * wd, ec + s * rad - c * wd)];
+          const [a0, a1] = q(0.35, 0.14), [b0, b1] = q(1.95, 0.08); face(propM, [a0, b0, b1, a1], null, [fx, fy, 0], true); }
+        // main gear in the nacelles
+        const gu = leU - 1.4; K.beam([...at(gu, v), zc + ec - R0 * 0.8], [...at(gu, v), g + 0.42], 0.16, gearM); for (const dv of [-0.28, 0.28]) wheel(...at(gu, v + dv), hd, 0.42, 0.3); }
     }
-    { const [tx, ty] = at(-body / 2 - sp.r * 1.2, 0); K.box(tx + fx * 0.6, ty + fy * 0.6, zc + sp.r * 0.6, 6.4, 0.35, sp.fin * 0.45, L.tail, { a: hd }); K.box(tx - fx * 0.9, ty - fy * 0.9, zc + sp.r * 0.6 + sp.fin * 0.45, 4.0, 0.33, sp.fin * 0.55, L.tail, { a: hd }); K.box(tx - fx * 0.4, ty - fy * 0.4, zc + sp.r * 0.6 + sp.fin * 0.45, 3.0, 0.38, 0.6, L.stripe, { a: hd }); }
-    // gear
-    for (const [u, v] of [[body / 2 + sp.r * 0.2, 0], [-1.0, 2.6], [-1.0, -2.6]]) { const [gx, gy] = at(u, v); K.cyl(gx, gy, g, 0.45, 0.5, dark, { rz: Math.PI / 2, a: hd + Math.PI / 2, seg: 8 }); K.cyl(gx, gy, g + 0.4, 0.09, zc - sp.r * 0.8 - g - 0.4, steel, { seg: 5 }); }
-    // collision: solid fuselage, skateable top; wings are platforms you can walk under
-    col.addBox(x, y, sp.len - 1.2, sp.r * 2, hd, { zTop: zc + sp.r, zBot: g - 0.5, kind: 'wall' });
-    col.addPlatform(boxPlatform(x, y, body, sp.r * 0.9, hd, zc + sp.r));
-    return { at, fx, fy, lx, ly, g, sp };
+    // fin (swept, tapered) + rudder edge, livery art on both skins
+    const rootLE = -Ln / 2 + (kind === 'dash8' ? 0.27 : 0.3) * Ln, cF = sp.finC, topW = (u) => { const [rr, w] = prof(u); return w + rr * 1.04 - 0.08; };
+    const tipLEu = rootLE - sp.fin * Math.tan(sp.finSw), tipC = cF * (kind === 'dash8' ? 0.62 : 0.36), finTop = Math.max(topW(rootLE), topW(rootLE - cF)) + sp.fin;
+    const fT = [0.22, 0.08], finSkin = (sg) => [F(rootLE, sg * fT[0], topW(rootLE)), F(tipLEu, sg * fT[1], finTop), F(tipLEu - tipC, sg * fT[1], finTop), F(rootLE - cF, sg * fT[0] * 0.5, topW(rootLE - cF))];
+    { const Lf = finSkin(1), Rf = finSkin(-1), fm = finMat(L), uvL = [[0, 0], [(rootLE - tipLEu) / cF, 1], [(rootLE - tipLEu + tipC) / cF, 1], [1, 0]], uvR = uvL.map(([u, v]) => [1 - u, v]);
+      face(fm, Lf, uvL, [lx, ly, 0]); face(fm, Rf, uvR, [-lx, -ly, 0]); const C = cen(Lf.concat(Rf)); for (let i = 0; i < 4; i++) { const j = (i + 1) % 4, Q = [Lf[i], Lf[j], Rf[j], Rf[i]]; face(tailM(L), Q, null, sub3(cen(Q), C)); } }
+    // tailplanes: low on the jets, T-tail on the Dash 8
+    for (const sg of [1, -1]) { const tLE = kind === 'dash8' ? tipLEu + 0.2 : -Ln / 2 + 0.15 * Ln, w0 = kind === 'dash8' ? finTop - 0.05 : prof(tLE)[1] + 0.15, v0 = kind === 'dash8' ? 0.1 : prof(tLE)[0] * 0.7, hs = sp.tpH - v0;
+      const tS = Math.tan(kind === 'dash8' ? 0.2 : 0.6), d = kind === 'dash8' ? 0 : 0.12, c0 = sp.tpC, c1 = sp.tpC * 0.4;
+      const top = [F(tLE, sg * v0, w0), F(tLE - hs * tS, sg * sp.tpH, w0 + hs * d), F(tLE - hs * tS - c1, sg * sp.tpH, w0 + hs * d), F(tLE - c0, sg * v0, w0)];
+      pslab(kind === 'dash8' ? tailM(L) : wingM, top, top.map(p => [p[0], p[1], p[2] - 0.18])); }
+    // nose gear + mains (jets)
+    { const nu = Ln / 2 - sp.nose, belly = prof(nu)[1] - prof(nu)[0]; K.beam([...at(nu, 0), zc + belly + 0.1], [...at(nu, 0), g + 0.36], 0.14, gearM); for (const dv of [-0.22, 0.22]) wheel(...at(nu, dv), hd, 0.36, 0.22); }
+    if (sp.low) { const mu = sp.uLE - sp.cr * 0.66; for (const sg of [1, -1]) { const v = sg * sp.track; K.beam([...at(mu, v), zc + wr - sp.tr], [...at(mu, v), g + 0.55], 0.2, gearM); for (const du of [0]) for (const dv of [-0.35, 0.35]) wheel(...at(mu + du, v + dv), hd, 0.55, 0.36); } }
+    // collision: solid fuselage, skateable crown
+    col.addBox(x, y, Ln - 1.2, r * 2, hd, { zTop: zc + r, zBot: g - 0.5, kind: 'wall' });
+    col.addPlatform(boxPlatform(x, y, Ln * 0.62, r * 0.9, hd, zc + r * 1.04));
+    const doorU = Ln / 2 - sp.d1;
+    return { at, fx, fy, lx, ly, g, sp, kind, hd, zc, door: at(doorU, r), doorU, sill: zc - 0.35 * r / 1.88 * 1.0 - (kind === 'dash8' ? 0.4 : 0) };
   };
-  const tug = (x, y, a) => { const g = gz(x, y), fx = Math.cos(a), fy = Math.sin(a); K.box(x, y, g + 0.35, 3.0, 1.6, 0.8, tugY, { a, c: true, top: true }); K.box(x - fx * 0.7, y - fy * 0.7, g + 1.15, 1.1, 1.4, 0.9, dark, { a, c: true, top: true });
-    for (const [u, v] of [[1, 0.8], [1, -0.8], [-1, 0.8], [-1, -0.8]]) K.cyl(x + fx * u - fy * v, y + fy * u + fx * v, g, 0.35, 0.3, dark, { rz: Math.PI / 2, a: a + Math.PI / 2, seg: 8 }); };
-  const cart = (x, y, a) => { const g = gz(x, y); K.box(x, y, g + 0.35, 3.0, 1.6, 0.12, steel, { a, top: true }); K.box(x, y, g + 0.47, 2.8, 1.5, 1.4, cartG, { a, c: true, top: true }); K.box(x, y, g + 1.87, 3.0, 1.6, 0.06, cartB, { a, top: true }); };
-  const fuel = (x, y, a) => { const g = gz(x, y), fx = Math.cos(a), fy = Math.sin(a); K.box(x + fx * 3.2, y + fy * 3.2, g + 0.5, 2.0, 2.4, 2.0, truckW, { a, c: true, top: true }); K.box(x - fx * 1.2, y - fy * 1.2, g + 0.5, 6.4, 2.4, 0.4, dark, { a, c: true });
-    K.cyl(x - fx * 1.2, y - fy * 1.2, g + 0.9 - 3.0, 1.15, 6.0, tankW, { rz: Math.PI / 2, a, seg: 10 }); col.addBox(x - fx * 1.2, y - fy * 1.2, 6.2, 2.4, a, { zTop: g + 3.1, kind: 'wall' }); col.addPlatform(boxPlatform(x - fx * 1.2, y - fy * 1.2, 6.0, 1.2, a, g + 3.15));
-    K.box(x - fx * 1.2, y - fy * 1.2, g + 1.2, 6.1, 2.42, 0.4, redM, { a }); };
-  const stairs = (x, y, a) => { const g = gz(x, y), fx = Math.cos(a), fy = Math.sin(a); K.box(x, y, g + 0.4, 5.0, 2.2, 0.6, truckW, { a, c: true, top: true });
-    for (let k = 0; k < 8; k++) K.box(x - fx * (1.8 - k * 0.45), y - fy * (1.8 - k * 0.45), g + 1.0 + k * 0.33, 0.5, 1.4, 0.12, steel, { a, top: true }); };
   const sites = [];
+  const SITE_BR = new Map();
   const place = (b, kind, L) => { const door = b[b.length - 1];
-    // nose-in, heading toward the terminal (perpendicular to the bridge run), door on the left at the bridge head
-    const run = Math.atan2(b[0][1] - b[1][1], b[0][0] - b[1][0]);   // from bridge head back to the terminal
-    const fx = Math.cos(run), fy = Math.sin(run), lx = -fy, ly = fx;
-    const sp = kind === 'a320' ? { len: 37.6, r: 1.98 } : { len: 33.6, r: 1.88 };
-    const cx = door[0] - fx * (sp.len / 2 - 5.5) - lx * (sp.r + 0.4), cy = door[1] - fy * (sp.len / 2 - 5.5) - ly * (sp.r + 0.4);
-    return plane(cx, cy, run, kind, L); };
-  if (A.bridges[0]) sites.push(place(A.bridges[0], '737', liv.westjest));
-  if (A.bridges[2]) sites.push(place(A.bridges[2], 'a320', liv.canuck));
+    // nose-in, heading toward the terminal (perpendicular to the bridge run), L1 door on the left at the bridge head
+    const run = Math.atan2(b[0][1] - b[1][1], b[0][0] - b[1][0]);
+    const fx = Math.cos(run), fy = Math.sin(run), lx = -fy, ly = fx, sp = SPEC[kind];
+    const cx = door[0] - fx * (sp.len / 2 - sp.d1) - lx * (sp.r + 1.0), cy = door[1] - fy * (sp.len / 2 - sp.d1) - ly * (sp.r + 1.0);
+    return airliner(cx, cy, run, kind, L); };
+  if (A.bridges[0]) { const s = place(A.bridges[0], '737', LIV.westjest); sites.push(s); SITE_BR.set(0, s); }
+  if (A.bridges[2]) { const s = place(A.bridges[2], 'a320', LIV.canuck); sites.push(s); SITE_BR.set(2, s); }
   // a Dash 8 on a ground-loading stand just past the bridges, nose toward the terminal
-  if (A.bridges[3]) { const b = A.bridges[3], run = Math.atan2(b[0][1] - b[1][1], b[0][0] - b[1][0]), fx = Math.cos(run), fy = Math.sin(run);
-    const x = b[0][0] - fx * 34 - fy * 38, y = b[0][1] - fy * 34 + fx * 38; if (!onLane(x, y, 16)) sites.push(plane(x, y, run, 'dash8', liv.express)); }
-  // ground vehicles around each airliner (right side + behind the wing), skipped if they would sit on a lane
-  for (const s of sites) { const { at, fx, fy } = s, hd = Math.atan2(fy, fx);
-    const P = (u, v) => at(u, v);
-    const items = [[() => tug, P(-4, -9), hd + Math.PI / 2], [() => cart, P(-8.5, -11), hd], [() => cart, P(-12.3, -11), hd], [() => fuel, P(1.5, -14), hd + 0.15], [() => stairs, P(s.sp.len * 0.36, -s.sp.r - 2.2), hd]];
-    for (const [f, [x, y], a] of items) if (!onLane(x, y, 3)) f()(x, y, a); }
+  // m57: was 2 m off the A320's nose (overlapping); now on its own stand on the far side of bridge 4, clear of the tunnel
+  if (A.bridges[3]) { const b = A.bridges[3], run = Math.atan2(b[0][1] - b[1][1], b[0][0] - b[1][0]), fx = Math.cos(run), fy = Math.sin(run), lx = -fy, ly = fx;
+    for (const [du, dl] of [[-8, -18], [-14, -20], [-20, -22]]) { const x = b[1][0] + fx * du + lx * dl, y = b[1][1] + fy * du + ly * dl; if (!onLane(x, y, 14)) { sites.push(airliner(x, y, run, 'dash8', LIV.jive)); A._dash8 = [x, y, run]; break; } } }
+
+  // jet bridges: rotunda -> tunnel -> head; where an aircraft is parked the head swings to its L1 door, the tunnel slopes to the sill and an accordion canopy meets the skin
+  const brM = mat({ map: T.steel, tint: 0xb8b4aa }), canopyM = mat(0x2c2e30), brGlass = mat(0x36505c);
+  const tunnel = (p, q, zp, zq, w, h) => { const a = Math.atan2(q[1] - p[1], q[0] - p[0]), nx = -Math.sin(a) * w / 2, ny = Math.cos(a) * w / 2;
+    const P0 = [p[0] + nx, p[1] + ny], P1 = [p[0] - nx, p[1] - ny], Q0 = [q[0] + nx, q[1] + ny], Q1 = [q[0] - nx, q[1] - ny];
+    const bot = [[...P0, zp], [...P1, zp], [...Q1, zq], [...Q0, zq]], top = bot.map(v => [v[0], v[1], v[2] + h]); slab(brM, top, bot);
+    // glazed strip along both sides
+    for (const [A0, B0] of [[P0, Q0], [P1, Q1]]) { const k = 0.03 / (w / 2);
+      const off = (P) => [P[0] + (P[0] - (P === A0 ? p : q)[0]) * k, P[1] + (P[1] - (P === A0 ? p : q)[1]) * k];
+      const a0 = off(A0), b0 = off(B0); face(brGlass, [[...a0, zp + 1.1], [...b0, zq + 1.1], [...b0, zq + 2.0], [...a0, zp + 2.0]], null, [nx * (A0 === P0 ? 1 : -1), ny * (A0 === P0 ? 1 : -1), 0]); }
+    const L = Math.hypot(q[0] - p[0], q[1] - p[1]); col.addBox((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, L, w, a, { zTop: Math.max(zp, zq) + h, zBot: Math.min(zp, zq), kind: 'wall' }); };
+  A.bridges.forEach((br, bi) => {
+    const gr = gz(br[0][0], br[0][1]), z0 = gr + 3.4, s = SITE_BR.get(bi);
+    K.cyl(br[0][0], br[0][1], gr, 1.6, z0 + 2.9 - gr, concD, { c: true, top: true, seg: 8 });   // rotunda
+    if (!s) { for (let i = 0; i < br.length - 1; i++) tunnel(br[i], br[i + 1], z0, z0, 2.9, 2.9); const m = br[br.length - 2], gl = gz(m[0], m[1]);
+      K.box(m[0], m[1], gl, 1.2, 3.2, 0.6, dark, { c: true, top: true }); K.cyl(m[0] - 0.9, m[1], gl + 0.6, 0.22, z0 - gl - 0.6, steel, { c: true, seg: 6 }); K.cyl(m[0] + 0.9, m[1], gl + 0.6, 0.22, z0 - gl - 0.6, steel, { c: true, seg: 6 }); return; }
+    const sill = s.sill, cabC = [s.door[0] + s.lx * 2.55, s.door[1] + s.ly * 2.55];   // cab 3.1 m deep, its face 1.0 m off the skin + canopy
+    const head = br[1], zh = sill + (z0 - sill) * 0.15;
+    tunnel(br[0], head, z0, zh, 2.9, 2.8); tunnel(head, cabC, zh, sill, 2.9, 2.8);
+    // cab (square to the fuselage) + accordion canopy onto the door
+    K.box(cabC[0], cabC[1], sill - 0.15, 3.2, 3.1, 2.95, brM, { a: s.hd, c: true, top: true });
+    K.box(cabC[0] + s.fx * 0, cabC[1], sill + 1.0, 3.22, 3.12, 0.8, brGlass, { a: s.hd });
+    { const cx = s.door[0] + s.lx * 0.55, cy = s.door[1] + s.ly * 0.55; K.box(cx, cy, sill - 0.05, 1.5, 1.0, 2.25, canopyM, { a: s.hd });
+      for (let k = 0; k < 3; k++) K.box(cx + s.lx * (-0.35 + k * 0.35), cy + s.ly * (-0.35 + k * 0.35), sill - 0.1, 1.62, 0.08, 2.35, brM, { a: s.hd }); }
+    // drive bogie under the head
+    { const gx = (head[0] + cabC[0]) / 2, gy = (head[1] + cabC[1]) / 2, gl = gz(gx, gy), zt = (zh + sill) / 2; K.box(gx, gy, gl + 0.3, 1.2, 3.0, 0.6, dark, { a: s.hd, c: true });
+      for (const sg of [1, -1]) K.beam([gx + s.fx * sg * 0.9, gy + s.fy * sg * 0.9, gl + 0.9], [gx + s.fx * sg * 0.9, gy + s.fy * sg * 0.9, zt], 0.3, steel);
+      for (const sg of [1, -1]) wheel(gx + s.lx * sg * 1.3, gy + s.ly * sg * 1.3, s.hd, 0.4, 0.35); }
+  });
+
+  // ground support equipment around each airliner (service side = right), skipped where it would sit on a lane
+  const gseY = mat(0xd9a414), gseW = mat(0xe8e6e0), gseB = mat(0x2a4a7a), gseG = mat(0x5a6670), tankM = mat(0xd8d6d0);
+  const truckCab = (x, y, a, z, m) => { const c = Math.cos(a), s = Math.sin(a); K.box(x, y, z, 2.1, 2.3, 1.9, m, { a, c: true, top: true }); K.box(x + c * 1.06, y + s * 1.06, z + 0.85, 0.04, 2.0, 0.85, glassD, { a }); for (const sg of [1, -1]) K.box(x + c * 0.2 - s * sg * 1.16, y + s * 0.2 + c * sg * 1.16, z + 0.95, 1.0, 0.04, 0.7, glassD, { a }); };
+  const wheels4 = (x, y, a, len, trk, R) => { const c = Math.cos(a), s = Math.sin(a); for (const du of [len / 2, -len / 2]) for (const dv of [trk / 2, -trk / 2]) wheel(x + c * du - s * dv, y + s * du + c * dv, a, R, 0.3); };
+  const tugTrain = (x, y, a, n) => { const c = Math.cos(a), s = Math.sin(a), g = gz(x, y);
+    // tug: low yellow body, open cab frame + roof
+    K.box(x, y, g + 0.3, 2.8, 1.5, 0.75, gseY, { a, c: true, top: true }); K.box(x - c * 0.5, y - s * 0.5, g + 1.05, 0.9, 1.2, 0.5, dark, { a });
+    for (const [du, dv] of [[0.2, 0.65], [0.2, -0.65], [-1.2, 0.65], [-1.2, -0.65]]) K.box(x + c * du - s * dv, y + s * du + c * dv, g + 1.05, 0.08, 0.08, 1.05, dark, { a });
+    K.box(x - c * 0.5, y - s * 0.5, g + 2.1, 1.6, 1.5, 0.08, gseY, { a }); wheels4(x, y, a, 1.8, 1.5, 0.32);
+    // baggage carts with curtain sides and a roof
+    for (let k = 0; k < n; k++) { const d = 3.1 + k * 3.6, cx = x - c * d, cy = y - s * d, gc = gz(cx, cy);
+      K.box(cx, cy, gc + 0.35, 2.9, 1.5, 0.12, steel, { a, top: true }); K.box(cx, cy, gc + 0.47, 2.7, 1.42, 1.25, gseG, { a, c: true });
+      for (const sg of [1, -1]) K.box(cx - s * sg * 0.73, cy + c * sg * 0.73, gc + 0.55, 2.6, 0.04, 1.1, gseB, { a });
+      K.box(cx, cy, gc + 1.72, 2.95, 1.55, 0.08, gseB, { a, top: true }); wheels4(cx, cy, a, 1.9, 1.3, 0.22);
+      K.beam([cx + c * 1.45, cy + s * 1.45, gc + 0.4], [cx + c * 2.15, cy + s * 2.15, gc + 0.4], 0.07, dark); } };
+  const beltLoader = (x0, y0, x1, y1, z1) => {   // conveyor from the ground (x0,y0) up to a hold door at (x1,y1,z1)
+    const a = Math.atan2(y1 - y0, x1 - x0), c = Math.cos(a), s = Math.sin(a), L = Math.hypot(x1 - x0, y1 - y0), g0 = gz(x0, y0), mx = (x0 + x1) / 2, my = (y0 + y1) / 2, gm = gz(mx, my);
+    K.box(mx - c * 0.6, my - s * 0.6, gm + 0.3, L * 0.72, 1.7, 0.55, gseW, { a, c: true }); wheels4(mx - c * 0.6, my - s * 0.6, a, L * 0.55, 1.7, 0.3);
+    const nx = -s * 0.42, ny = c * 0.42, za = g0 + 0.7, zb = z1 - 0.1;
+    const belt = [[x0 + nx, y0 + ny, za], [x1 + nx, y1 + ny, zb], [x1 - nx, y1 - ny, zb], [x0 - nx, y0 - ny, za]]; pslab(dark, belt, belt.map(p => [p[0], p[1], p[2] - 0.22]), gseW);
+    for (const sg of [1, -1]) K.beam([x0 + nx * sg * 1.15, y0 + ny * sg * 1.15, za + 0.3], [x1 + nx * sg * 1.15, y1 + ny * sg * 1.15, zb + 0.3], 0.06, gseY);
+    K.beam([mx - c * 0.6, my - s * 0.6, gm + 0.85], [mx + c * 1.2, my + s * 1.2, (za + zb) / 2 - 0.2], 0.16, steel);
+    const kx = x0 + c * 1.6 - s * 1.25, ky = y0 + s * 1.6 + c * 1.25; K.box(kx, ky, g0 + 0.55, 1.3, 0.9, 1.2, gseW, { a }); K.box(kx + c * 0.66, ky + s * 0.66, g0 + 1.2, 0.04, 0.8, 0.5, glassD, { a }); };
+  const fuelTruck = (x, y, a) => { const c = Math.cos(a), s = Math.sin(a), g = gz(x, y);
+    K.box(x - c * 0.9, y - s * 0.9, g + 0.55, 7.4, 2.3, 0.35, dark, { a }); truckCab(x + c * 3.6, y + s * 3.6, a, g + 0.6, gseW);
+    loft((u, v, w) => [x + c * u - s * v, y + s * u + c * v, g + w], [[-4.75, 0.6, 2.0], [-4.6, 1.05, 2.0], [1.9, 1.05, 2.0], [2.05, 0.6, 2.0]], SEC8.map(([cc, ss]) => [cc * 1.05, ss * 0.95]), () => [tankM, null], tankM, tankM);
+    K.box(x - c * 1.3, y - s * 1.3, g + 1.75, 6.5, 2.32, 0.28, redM, { a });
+    K.box(x - c * 4.6, y - s * 4.6, g + 0.9, 0.5, 2.0, 1.0, steel, { a }); for (let k = 0; k < 5; k++) K.box(x - c * 4.95 + 0, y - s * 4.95, g + 0.9 + k * 0.38, 0.06, 0.5, 0.05, steel, { a });
+    wheels4(x - c * 1.6, y - s * 1.6, a, 3.0, 2.1, 0.5); wheels4(x + c * 3.2, y + s * 3.2, a, 0.01, 2.1, 0.5);
+    col.addBox(x - c * 1.3, y - s * 1.3, 6.6, 2.3, a, { zTop: g + 3.0, kind: 'wall' }); col.addPlatform(boxPlatform(x - c * 1.3, y - s * 1.3, 6.2, 1.2, a, g + 3.0)); };
+  const cateringTruck = (x, y, a, zDoor) => {   // a points from the truck toward the aircraft; box raised on a scissor lift to the door sill
+    const c = Math.cos(a), s = Math.sin(a), g = gz(x, y); K.box(x, y, g + 0.5, 7.0, 2.3, 0.35, dark, { a }); truckCab(x - c * 2.6, y - s * 2.6, a + Math.PI, g + 0.6, gseW); wheels4(x, y, a, 4.2, 2.1, 0.45);
+    const bx = x + c * 1.0, by = y + s * 1.0, zb = Math.max(g + 1.4, zDoor);
+    for (const sg of [1, -1]) { const ox = -s * sg * 0.9, oy = c * sg * 0.9; K.beam([bx - c * 1.8 + ox, by - s * 1.8 + oy, g + 0.85], [bx + c * 1.8 + ox, by + s * 1.8 + oy, zb], 0.12, steel); K.beam([bx + c * 1.8 + ox, by + s * 1.8 + oy, g + 0.85], [bx - c * 1.8 + ox, by - s * 1.8 + oy, zb], 0.12, steel); }
+    K.box(bx, by, zb, 4.6, 2.4, 2.5, gseW, { a, c: true, top: true }); K.box(bx, by, zb + 1.7, 4.62, 2.42, 0.32, cartB, { a });
+    K.box(bx + c * 2.6, by + s * 2.6, zb, 0.7, 1.8, 0.08, steel, { a, top: true }); };
+  for (const s of sites) { const { at, hd, sp, kind, zc } = s, r = sp.r, Ln = sp.len, R = (u, v) => at(u, -v);   // right side = -l
+    const ok = (p, pad = 3) => !onLane(p[0], p[1], pad);
+    if (kind !== 'dash8') { const cp = R(Ln / 2 - sp.d1 - 0.2, r + 4.0); if (ok(cp)) cateringTruck(cp[0], cp[1], hd + Math.PI / 2, s.sill); }
+    const aftU = kind === 'dash8' ? -Ln * 0.3 : -Ln * 0.2, holdZ = kind === 'dash8' ? zc + 0.1 : zc - r * 0.55;
+    { const p0 = R(aftU, r + 7.2), p1 = R(aftU, r + 0.35); if (ok(p0) && ok(p1)) beltLoader(p0[0], p0[1], p1[0], p1[1], holdZ); }
+    { const tp = R(aftU - 1.0, r + 10.5); if (ok(tp)) tugTrain(tp[0], tp[1], hd, kind === 'dash8' ? 2 : 3); }
+    if (kind !== 'dash8') { const fp = R(sp.uLE - sp.cr - 2.5, r + 14.5); if (ok(fp)) fuelTruck(fp[0], fp[1], hd + 0.12); }
+    if (kind === 'dash8') { const st = at(Ln / 2 - sp.d1, r + 0.2), g = s.g; for (let k = 0; k < 5; k++) { const p = at(Ln / 2 - sp.d1, r + 0.35 + k * 0.32); K.box(p[0], p[1], g + 0.1 + (4 - k) * 0.33, 0.85, 0.32, 0.08, steel, { a: hd, top: true }); } }
+  }
   // (m55: windsocks moved to the runway furniture block)
   // entrance monument on Airport Drive
   { const x = -1772, y = 5600, g = gz(x, y), a = Math.PI / 2 - 0.12;
