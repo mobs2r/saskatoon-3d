@@ -54,7 +54,9 @@ function signMat(text, sub, bg, fg = '#ffffff', key) {
   return M('sg' + (key || text + sub + bg), () => { const c = document.createElement('canvas'); c.width = 768; c.height = 128; const g = c.getContext('2d'); g.fillStyle = bg; g.fillRect(0, 0, 768, 128);
     g.fillStyle = 'rgba(255,255,255,0.08)'; g.fillRect(0, 0, 768, 10); g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
     let fs = 44; g.font = `bold ${fs}px Questrial, sans-serif`; while (g.measureText(text).width > 700 && fs > 22) { fs -= 2; g.font = `bold ${fs}px Questrial, sans-serif`; }
-    g.fillText(text, 384, sub ? 52 : 68); if (sub) { g.globalAlpha = 0.9; g.font = '24px Questrial, sans-serif'; g.fillText(sub, 384, 100); g.globalAlpha = 1; }
+    g.fillText(text, 384, sub ? 50 : 68); if (sub) { g.globalAlpha = 0.9; let sfs = 22; g.font = `${sfs}px Questrial, sans-serif`;
+      while (g.measureText(sub).width > 680 && sfs > 13) { sfs -= 1; g.font = `${sfs}px Questrial, sans-serif`; }
+      g.fillText(sub, 384, 102); g.globalAlpha = 1; }   // m51: sub-lines must fit the canvas (no "breakfast · lu")
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return new THREE.MeshBasicMaterial({ map: t, side: THREE.DoubleSide }); }); }
 const shaftMat = () => M('shaft', () => { const t = canvasTex(16, 128, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(255,248,226,0.9)'); gr.addColorStop(0.7, 'rgba(255,244,214,0.25)'); gr.addColorStop(1, 'rgba(255,240,200,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); }, false);
   return new THREE.MeshBasicMaterial({ map: t, transparent: true, opacity: 0.09, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }); });
@@ -122,11 +124,12 @@ function dressRiversdale20th(scene, ground, col) {
   const frameM = tint(0x1c1a18), panelM = tint(0x2c2824), creamM = tint(0xd8c8b0), gold = tint(0xc8a048), dark = tint(0x1a1a16);
   const corniceA = [tint(0x3a342c), tint(0x4a4038), tint(0x2a2622), tint(0xd0c4b0), tint(0x5a4030)];
   // m49: large plate glass — dark reflective pane, sky tint, a hint of interior goods. Not a grid of lit squares, no daytime glow.
-  const shopWin = (vi) => M('swin49' + vi, () => new THREE.MeshBasicMaterial({ map: canvasTex(256, 192, (g, w, h) => {
+  const shopWin = (vi) => M('swin51' + vi, () => new THREE.MeshBasicMaterial({ map: canvasTex(256, 192, (g, w, h) => {
     const rnd = (() => { let s = (vi + 3) * 977 + 13; return () => (s = s * 16807 % 2147483647) / 2147483647; })();
-    g.fillStyle = ['#1a1814', '#161820', '#1c1612', '#141614'][vi % 4]; g.fillRect(0, 0, w, h);
-    g.fillStyle = '#2a2620'; g.fillRect(0, h * 0.72, w, h * 0.28);
-    g.fillStyle = 'rgba(0,0,0,0.28)'; g.fillRect(0, h * 0.72, w, 3);
+    // m51: dim warm interior (daytime, not a glow), then a lighter sky-tinted glass
+    g.fillStyle = ['#3a322c', '#34343c', '#3c322c', '#32342e'][vi % 4]; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#4a4238'; g.fillRect(0, h * 0.72, w, h * 0.28);
+    g.fillStyle = 'rgba(0,0,0,0.18)'; g.fillRect(0, h * 0.72, w, 3);
     const k = vi % 4;
     if (k === 0) {
       g.fillStyle = '#3a342c'; g.fillRect(16, 28, w - 32, 4);
@@ -146,11 +149,15 @@ function dressRiversdale20th(scene, ground, col) {
       for (let i = 0; i < 5; i++) { g.fillStyle = ['#4a3a28', '#3a3228', '#5a4a38'][i % 3]; const x = 20 + i * 40, bh = 28 + (i % 2) * 12; g.fillRect(x, h * 0.72 - bh, 32, bh); g.strokeStyle = 'rgba(0,0,0,0.3)'; g.strokeRect(x, h * 0.72 - bh, 32, bh); }
       g.fillStyle = '#2a241c'; g.fillRect(170, 90, 36, 6); g.fillRect(174, 96, 6, 28); g.fillRect(196, 96, 6, 28); g.fillRect(172, 70, 32, 22);
     }
+    // warm interior lamps, very dim — daytime shops shouldn't glow
+    for (const lx of [48, 128, 208]) { const lg = g.createRadialGradient(lx, 22, 2, lx, 22, 28);
+      lg.addColorStop(0, 'rgba(232, 196, 120, 0.35)'); lg.addColorStop(1, 'rgba(232, 196, 120, 0)');
+      g.fillStyle = lg; g.fillRect(lx - 28, 0, 56, 50); }
     const gr = g.createLinearGradient(0, 0, w, h);
-    gr.addColorStop(0, 'rgba(48, 64, 78, 0.48)'); gr.addColorStop(0.4, 'rgba(28, 36, 44, 0.40)'); gr.addColorStop(1, 'rgba(14, 16, 18, 0.55)');
+    gr.addColorStop(0, 'rgba(96, 124, 148, 0.28)'); gr.addColorStop(0.35, 'rgba(48, 62, 74, 0.22)'); gr.addColorStop(1, 'rgba(22, 24, 26, 0.32)');
     g.fillStyle = gr; g.fillRect(0, 0, w, h);
-    g.fillStyle = 'rgba(150, 170, 190, 0.12)'; g.beginPath(); g.moveTo(0, 0); g.lineTo(w * 0.28, 0); g.lineTo(0, h * 0.5); g.fill();
-    g.fillStyle = 'rgba(180, 196, 210, 0.05)'; g.fillRect(0, 0, w, h * 0.2);
+    g.fillStyle = 'rgba(170, 196, 220, 0.22)'; g.beginPath(); g.moveTo(0, 0); g.lineTo(w * 0.42, 0); g.lineTo(0, h * 0.62); g.fill();
+    g.fillStyle = 'rgba(200, 216, 230, 0.10)'; g.fillRect(0, 0, w, h * 0.22);
   }, false) }));
   const doorMat = () => M('sdoor', () => new THREE.MeshBasicMaterial({ map: canvasTex(64, 128, (g, w, h) => {
     g.fillStyle = '#3a2a1c'; g.fillRect(0, 0, w, h);
@@ -265,7 +272,7 @@ function dressRiversdale20th(scene, ground, col) {
     // m48: plate-glass shopfront — kickplate, display windows, recessed door, sign band, thick awning, varied parapet
     const kickH = 0.40 + Math.floor(r * 3) * 0.07;
     let signH = 0.82 + Math.floor(r * 4) * 0.08;
-    if (name === 'PARK KAFE') signH = 1.28;
+    if (name === 'PARK KAFE') signH = 1.36;
     const awnD = 1.62 + Math.floor(r * 3) * 0.18;
     const awnT = 0.42 + Math.floor(r * 3) * 0.08;
     const parapet = 0.18 + Math.floor(hv(name + 'p') * 6) * 0.22;
@@ -297,12 +304,15 @@ function dressRiversdale20th(scene, ground, col) {
     // sign band
     const bandZ = 2.72;
     K.box(x + ox * 0.14, y + oy * 0.14, z + bandZ, w, 0.16, signH, tint(parseInt(bg.slice(1), 16) || 0x2a2a28), { a: tyaw });
-    K.plane(x + ox * 0.24, y + oy * 0.24, z + bandZ + signH * 0.52, Math.min(Math.max(w * 0.92, 2.6), w - 0.15), Math.max(0.7, signH * 0.86), signMat(name, sub, bg, fg, 'r20-' + name + sub), oyaw + Math.PI / 2);
+    K.plane(x + ox * 0.24, y + oy * 0.24, z + bandZ + signH * 0.52, Math.min(Math.max(w * 0.96, 2.6), w - 0.06), Math.max(0.78, signH * 0.90), signMat(name, sub, bg, fg, 'r20-' + name + sub), oyaw + Math.PI / 2);
     // m49: perpendicular hanging blades so long names and Park Kafe read down the street
     if (name === 'PARK KAFE' || name === 'GOLDEN DRAGON' || name === 'TAX PREP' || /FARMERS/.test(name)) {
       const bladeH = name === 'PARK KAFE' ? 1.5 : 1.12, bladeW = name === 'PARK KAFE' ? 1.15 : 0.98;
-      const hx = x + ox * 1.38, hy = y + oy * 1.38, hz = z + (name === 'PARK KAFE' ? 2.45 : 2.2);
-      const btitle = /FARMERS/.test(name) ? 'FARMERS' : name, bsub = /FARMERS/.test(name) ? 'CREDIT' : sub;
+      const tx = Math.cos(tyaw), ty = Math.sin(tyaw);
+      // m51: Park Kafe blade sits on the east (Corner Grocery) side so it doesn't cover "breakfast · lunch"
+      const along = name === 'PARK KAFE' ? -w * 0.28 : 0;
+      const hx = x + tx * along + ox * 1.38, hy = y + ty * along + oy * 1.38, hz = z + (name === 'PARK KAFE' ? 2.45 : 2.2);
+      const btitle = /FARMERS/.test(name) ? 'FARMERS' : name, bsub = name === 'PARK KAFE' ? '' : (/FARMERS/.test(name) ? 'CREDIT' : sub);
       K.plane(hx, hy, hz, bladeW, bladeH, signMat(btitle, bsub, bg, fg, 'r20b-' + name), tyaw);
       K.plane(hx, hy, hz, bladeW, bladeH, signMat(btitle, bsub, bg, fg, 'r20b-' + name), tyaw + Math.PI);
     }

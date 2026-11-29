@@ -56,6 +56,9 @@ void main(){
   #endif
   wp = modelMatrix * wp; vWorld = wp.xyz;
   vec3 n = normalize(transformedNormal);
+#ifdef UPFLAT
+  n = normalize(uUpV);   // m51: ignore faceted / derivative-like mesh normals on shore dresses
+#endif
   float hemi = dot(n, uUpV) * 0.5 + 0.5;
   vUpN = dot(n, uUpV);
   float sun = max(dot(n, uSunDirV), 0.0);
@@ -173,6 +176,7 @@ export function psxMaterial(opts = {}) {
   if (opts.frost) defines.FROST = '';
   if (opts.blend) defines.BLEND = '';
   if (opts.fogK != null) defines.FOGK = '';
+  if (opts.upFlat) defines.UPFLAT = '';   // m51: shore patches only — light as if the normal is up
   const m = new THREE.ShaderMaterial({
     defines,
     uniforms: {
