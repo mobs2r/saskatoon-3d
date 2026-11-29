@@ -70,6 +70,14 @@ export const FINE = [-1672, -1628, 610, 1140];
 // m52: shared so buildEastSide and buildCoastProps can both skip / cover the same Hampton + north-join boxes
 const inShorePt = (x, y) => (x >= -5500 && x <= -4500 && y >= 5100 && y <= 6000) || (x >= 1150 && x <= 2000 && y >= 6350 && y <= 6900);
 const inShore = (x0, y0, x1, y1) => inShorePt(x0, y0) && inShorePt(x1, y0) && inShorePt(x0, y1) && inShorePt(x1, y1);
+// m53: Hampton low-frequency relief (90–200 m swells, <= ~2 m, max grade ~8%). No d-dependence, so no contour rings.
+const hamRelief = (x, y) => 1.6 * (0.9 * Math.sin(0.029 * x + 0.012 * y + 1.3) + 0.7 * Math.sin(-0.016 * x + 0.034 * y + 0.4) + 0.4 * Math.sin(0.051 * x + 0.043 * y + 2.1));
+const hamReliefG0 = (x, y) => [0.9 * 0.029 * Math.cos(0.029 * x + 0.012 * y + 1.3) - 0.7 * 0.016 * Math.cos(-0.016 * x + 0.034 * y + 0.4) + 0.4 * 0.051 * Math.cos(0.051 * x + 0.043 * y + 2.1),
+  0.9 * 0.012 * Math.cos(0.029 * x + 0.012 * y + 1.3) + 0.7 * 0.034 * Math.cos(-0.016 * x + 0.034 * y + 0.4) + 0.4 * 0.043 * Math.cos(0.051 * x + 0.043 * y + 2.1)];
+const hamReliefG = (x, y) => { const g = hamReliefG0(x, y); return [g[0] * 1.6, g[1] * 1.6]; };
+const hamFade = (x, y) => Math.max(0, Math.min(1, Math.min(x + 5500, -4500 - x, y - 5100, 6000 - y) / 80));
+const h53 = (x, y) => { const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return v - Math.floor(v); };
+const vn53 = (x, y) => { const i = Math.floor(x), j = Math.floor(y), f = x - i, g = y - j, u = f * f * (3 - 2 * f), w = g * g * (3 - 2 * g); return (h53(i, j) * (1 - u) + h53(i + 1, j) * u) * (1 - w) + (h53(i, j + 1) * (1 - u) + h53(i + 1, j + 1) * u) * w; };
           // the old 2 m LiDAR mesh; everything else draws from the 8 m east grid
 const SOUTHMESH = [-2480, 1336, -4300, YR];   // m28: -3400 -> -4300 with the moved south coast             // south.js draws the synthetic south land here
 const OLDR = [-1672, -1628, 1331, 1637];
@@ -270,12 +278,12 @@ export function prepEastCoast(S, ground, E) {
     // m52: Hampton visible surface is the fitted plane (calm slope), blended to lidar only far inland
     // and pulled to a dry shelf at the real waterline so a curved coast still meets the sea.
     if (x >= -5500 && x <= -4500 && y >= 5100 && y <= 6000) {
-      const ham = Math.max(0, Math.min(1, Math.min(x + 5500, 4500 - x, y - 5100, 6000 - y) / 80));
+      const ham = Math.max(0, Math.min(1, Math.min(x + 5500, -4500 - x, y - 5100, 6000 - y) / 80));
       let hh;
       if (r.d < -2) hh = Math.min(h, Math.max(-8, -0.2 + (r.d + 2) * 0.15));
       else {
         const dP = hamD(x, y);
-        const zP = 0.95 + Math.max(0, dP) * 0.14;
+        const zP = 0.95 + Math.max(0, dP) * 0.14 + hamRelief(x, y) * sstep(6, 45, r.d);   // m53: gentle swells, none at the lip
         const t = sstep(140, 240, dP);
         hh = zP * (1 - t) + h * t;
         const tW = sstep(-1, 16, r.d);
@@ -423,8 +431,8 @@ export function buildEastSide({ scene, S, ground, T, col, DAY, treeCards, camera
   function chunkMesh(c, s) {
     const st = G.step * s, n = Math.round(CS / st), W = n + 1, pos = new Float32Array(W * W * 3), uv = new Float32Array(W * W * 2), idx = [];
     for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) { const x = c.x0 + i * st, y = c.y0 + j * st, k = j * W + i, h = ground.at(x, y) - coastDrop(x, y) - fineDrop(x, y) - (s > 1 ? 0.25 : 0) - (ground.press ? ground.press(x, y) : 0); pos[k * 3] = x; pos[k * 3 + 1] = h; pos[k * 3 + 2] = -y; }
-    const land4 = (x0, y0, x1, y1) => ground.at(x0, y0) > 0.35 && ground.at(x1, y0) > 0.35 && ground.at(x0, y1) > 0.35 && ground.at(x1, y1) > 0.35;
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = c.x0 + i * st, y = c.y0 + j * st; if (inFine(x, y, x + st, y + st) || inSouth(x, y, x + st, y + st) || (inShore(x, y, x + st, y + st) && land4(x, y, x + st, y + st))) continue; const a = j * W + i, b = a + 1, cc = a + W, d = cc + 1; idx.push(a, b, d, a, d, cc); }
+    const land4 = (x0, y0, x1, y1) => ground.at(x0, y0) > -1.0 && ground.at(x1, y0) > -1.0 && ground.at(x0, y1) > -1.0 && ground.at(x1, y1) > -1.0;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = c.x0 + i * st, y = c.y0 + j * st; if (inFine(x, y, x + st, y + st) || inSouth(x, y, x + st, y + st) || (inShore(x, y, x + st, y + st) && land4(x, y, x + st, y + st))   /* m53: land4 threshold -1.0 so 8 m cells can't poke through the dress at the bank kink */) continue; const a = j * W + i, b = a + 1, cc = a + W, d = cc + 1; idx.push(a, b, d, a, d, cc); }
     if (!idx.length) return null;
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
     const m = new THREE.Mesh(g, tmat); m.frustumCulled = false; return m;
@@ -571,6 +579,21 @@ export function buildEastSide({ scene, S, ground, T, col, DAY, treeCards, camera
   }
   // --- coast props (built once) ---
   const coastP = buildCoastProps({ root, S, ground, T, col, DAY, CO, E });
+  // m53: sparse brush, shrubs and a few bare trees on the Hampton bank (cards + trunk, ~14 tris each)
+  try {
+    const r53 = rng(5353), list = [];
+    for (let k = 0; k < 3000 && list.length < 460; k++) {
+      const x = -5470 + r53() * 940, y = 5130 + r53() * 840, q = CO.q(x, y); if (!q || q.d < 14 || q.d > 200) continue;
+      if (hamFade(x, y) < 1) continue;
+      const z = ground.at(x, y); if (!(z > 1.2)) continue;
+      const clump = vn53(x / 55 + 3.7, y / 55 + 1.1); if (clump < 0.38 + 0.3 * r53()) continue;
+      const tree = q.d > 45 && r53() < 0.16;
+      const sp = tree ? (r53() < 0.5 ? 'ash' : r53() < 0.6 ? 'poplar' : 'elm') : 'shrub';
+      const sc = tree ? 0.55 + r53() * 0.35 : 0.5 + r53() * 0.6;
+      list.push([x, y, z, sp, sc, Math.floor(r53() * 360)]);
+    }
+    if (list.length) { const tg = buildTrees({ trees: list }, T, col, () => true, null, treeCards); tg.name = 'hampton-brush'; root.add(tg); }
+  } catch (e) { console.warn('hampton brush', e); }
   // --- streaming update ---
   let lastT = 0;
   function update() {
@@ -875,33 +898,66 @@ K.box(x, y, z, lx, ly, h, wm, { a, c: true, rep: 3 }); K.box(x, y, z + h, lx + 0
   // m50: dedicated shore patches (not tmat) so the terrain shader's vUpN soil/rock mix can't quilt the bluff.
   // Terrain cells inside these bboxes are skipped in chunkMesh. Up-normals, grass/sand by height and coast distance.
   function shorePatch(name, x0, x1, y0, y1, st, kind) {
-    const grass = mat({ map: T.grass_dormant, tint: kind === 'bank' ? 0x9a9a6e : 0x8e9a68, vertexColors: true, upFlat: true });
-    const silt = mat({ map: siltTex(), tint: 0xd4c29a, vertexColors: true, upFlat: true });
+    const grass = mat({ map: T.grass_dormant, tint: kind === 'bank' ? 0xa09c72 : 0xa29e70, vertexColors: true, upFlat: true });   // m53: straw-olive, not lawn green
+    const silt = mat({ map: siltTex(), tint: 0xc6bca6, vertexColors: true, upFlat: true });
+    // m53: a few bare-soil paths down the Hampton bank (s, sway) sampled once
+    const paths = [];
+    if (kind === 'bluff') for (const [s0, ph] of [[23690, 0.3], [23905, 1.9], [23420, 3.1]]) { const pts = []; for (let d = 6; d <= 190; d += 4) { const [px, py] = CO.at(s0 + 14 * Math.sin(d / 27 + ph) + 6 * Math.sin(d / 9 + ph * 2), d); pts.push([px, py]); } paths.push(pts); }
+    const pathD = (x, y) => { let best = 99; for (const pts of paths) for (const [px, py] of pts) { const dx = x - px, dy = y - py; if (dx > 8 || dx < -8 || dy > 8 || dy < -8) continue; const d = Math.hypot(dx, dy); if (d < best) best = d; } return best; };
     grass.polygonOffset = silt.polygonOffset = true; grass.polygonOffsetFactor = silt.polygonOffsetFactor = -3; grass.polygonOffsetUnits = silt.polygonOffsetUnits = -6;
     const nx = Math.round((x1 - x0) / st), ny = Math.round((y1 - y0) / st), W = nx + 1;
     // m52: very gentle colour only — the m51 sine + 8 m low-pass read as striped ridges
     const n1 = (x, y) => 0.5 + 0.06 * Math.sin(x * 0.018 + y * 0.022);
-    const P = [], Gidx = [], Sidx = [];
+    const P = [], Gidx = [], Sidx = [], ecache = new Map();
+    const lerpV = (i0, i1, t) => { const key = i0 < i1 ? i0 * 4194304 + i1 : i1 * 4194304 + i0; const hit = ecache.get(key); if (hit !== undefined) return hit;
+      const A = P[i0], B = P[i1], L = (k) => A[k] + (B[k] - A[k]) * t;
+      const q = { x: L('x'), y: L('y'), z: L('z'), u: L('u'), v: L('v'), cr: L('cr'), cg: L('cg'), cb: L('cb'), sand: false, keep: true, sa: 0.42 };
+      const id = P.length; P.push(q); ecache.set(key, id); return id; };
+    const clipTri = (i0, i1, i2, sg, out) => { const poly = [i0, i1, i2], res = [];
+      for (let k = 0; k < 3; k++) { const cI = poly[k], nI = poly[(k + 1) % 3], fc = sg * (P[cI].sa - 0.42), fn = sg * (P[nI].sa - 0.42);
+        if (fc >= 0) res.push(cI);
+        if ((fc >= 0) !== (fn >= 0)) res.push(lerpV(cI, nI, fc / (fc - fn))); }
+      for (let k = 1; k + 1 < res.length; k++) out.push(res[0], res[k], res[k + 1]); };
     for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) {
       const x = x0 + i * st, y = y0 + j * st, k = n1(x, y);
       const r = CO.q(x, y), dd = r ? r.d : 80, elev = ground.at(x, y);
       const sandAmt = kind === 'bank'
         ? Math.max(0, Math.min(1, (12 - dd) / 16 * 0.75 + (3.0 - elev) / 4 * 0.45))
         : Math.max(0, Math.min(1, (8 - dd) / 14));   // m52 bluff: one narrow sand band at the lip
-      // m52: on land stay above the skin; only tuck under the water when clearly offshore (no river tint)
-      const overWater = elev < 0 && dd < -1;
-      const z = overWater ? -0.10 : Math.max(0.08, elev + 0.12);
-      const cr = sandAmt > 0.42 ? 1.04 : 0.98 + 0.03 * (k - 0.5);
-      const cg2 = sandAmt > 0.42 ? 1.01 : 1.0, cb = sandAmt > 0.42 ? 0.94 : 0.96 + 0.02 * (k - 0.5);
-      const keep = (elev > -0.8 && dd > -8);
-      P.push({ x, y, z, u: (x * 0.737 + y * 0.676) / 56, v: (-x * 0.676 + y * 0.737) / 56, cr, cg: cg2, cb, sand: sandAmt > 0.42, keep });
+      // m53: one continuous surface (no -0.10 jump offshore) so the water cuts it along a smooth curve, not 3 m steps
+      const z = elev + 0.12;
+      let cr, cg2, cb;
+      if (sandAmt > 0.42) {
+        // m53: wet dark at the water, dry pale above
+        const dry = sstep(-0.1, 1.3, elev) * 0.8 + sstep(-12, 14, dd) * 0.2;
+        cr = 0.70 + 0.32 * dry; cg2 = 0.68 + 0.32 * dry; cb = 0.65 + 0.31 * dry;
+      } else {
+        const hf = kind === 'bluff' ? hamFade(x, y) : 0.5;
+        const nA = vn53(x / 42, y / 42) * 0.65 + vn53(x / 13 + 7.1, y / 13 + 3.3) * 0.35;
+        const straw = sstep(0.46, 0.64, nA), green = 1 - sstep(0.30, 0.44, nA), mot = vn53(x / 5.5 + 11.3, y / 5.5 + 2.9) - 0.5;
+        cr = 1.0 + 0.24 * straw - 0.12 * green + 0.08 * mot; cg2 = 1.0 + 0.08 * straw + 0.03 * green + 0.06 * mot; cb = 0.96 - 0.16 * straw - 0.06 * green + 0.03 * mot;
+        // damp, darker ground in hollows and just above the beach
+        const rel = kind === 'bluff' ? hamRelief(x, y) : 0;
+        const damp = Math.min(0.8, (1 - sstep(8, 36, dd)) * 0.55 + Math.max(0, -rel - 0.8) * 0.20 * hf);
+        cr *= 1 - 0.20 * damp; cg2 *= 1 - 0.15 * damp; cb *= 1 - 0.14 * damp;
+        // soft hillshade from the relief only (UPFLAT shading is flat): south-facing brighter
+        if (kind === 'bluff') { const g = hamReliefG(x, y), f = sstep(6, 45, dd) * hf, sh = Math.max(0.80, Math.min(1.18, 1 + (g[1] * 0.85 - g[0] * 0.35) * 5.0 * f)); cr *= sh; cg2 *= sh; cb *= sh; }
+        // bare-soil path
+        if (paths.length) { const pd = pathD(x, y), bare = 1 - sstep(1.4, 3.6, pd); if (bare > 0) { cr = cr * (1 - bare) + 1.02 * bare; cg2 = cg2 * (1 - bare) + 0.86 * bare; cb = cb * (1 - bare) + 0.66 * bare; } }
+        // grass toward sand colour near the beach so the stair between meshes has low contrast
+        const toS = sstep(0.12, 0.42, sandAmt) * 0.75;
+        if (toS > 0) { cr = cr * (1 - toS) + 1.30 * toS; cg2 = cg2 * (1 - toS) + 1.20 * toS; cb = cb * (1 - toS) + 0.96 * toS; }
+        cr += 0.03 * (k - 0.5); cb += 0.02 * (k - 0.5);
+      }
+      const keep = (elev > -1.2 && dd > -30);
+      P.push({ x, y, z, u: (x * 0.737 + y * 0.676) / 56, v: (-x * 0.676 + y * 0.737) / 56, cr, cg: cg2, cb, sand: sandAmt > 0.42, keep, sa: sandAmt });
     }
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
       const a = j * W + i, b = a + 1, c = a + W, d = c + 1;
       // watertight: keep the quad if any corner is on the lip / land (do not punch holes at the waterline)
       if (!(P[a].keep || P[b].keep || P[c].keep || P[d].keep)) continue;
-      const sand = (P[a].sand + P[b].sand + P[c].sand + P[d].sand) >= 2;
-      (sand ? Sidx : Gidx).push(a, b, d, a, d, c);
+      // m53: clip each triangle along the sandAmt = 0.42 contour (shared edge verts) so grass meets sand on a smooth line, not 3 m stairs
+      for (const [t0, t1, t2] of [[a, b, d], [a, d, c]]) { clipTri(t0, t1, t2, 1, Sidx); clipTri(t0, t1, t2, -1, Gidx); }
     }
     const build = (idx, matl, tag) => {
       if (!idx.length) return;
@@ -960,8 +1016,9 @@ K.box(x, y, z, lx, ly, h, wm, { a, c: true, rep: 3 }); K.box(x, y, z + h, lx + 0
     const s0 = Math.max(0, 15700), s1 = Math.min(L, 18500);
     for (let s = s0; s <= s1 + 0.1; s += 2) {
       const nD = 8, n = nD + 1;
+      const inS = (() => { const m = at(s, -10); return inShorePt(m[0], m[1]); })();   // m53: foam sits on the shorePatch waterline here
       for (let j = 0; j <= nD; j++) {
-        const d = -4 + j * 1.1, [x, y] = at(s, d), z = Math.max(0.07, ground.at(x, y) + 0.05);
+        const d = inS ? -24.5 + j * 0.65 : -4 + j * 1.1, [x, y] = at(s, d), z = inS ? 0.045 : Math.max(0.07, ground.at(x, y) + 0.05);
         pos.push(x, z, -y);
       }
       if (prevN === n) { const b0 = pos.length / 3 - n, a0 = b0 - n; for (let j = 0; j < nD; j++) idx.push(a0 + j, b0 + j, a0 + j + 1, a0 + j + 1, b0 + j, b0 + j + 1); }
