@@ -17,7 +17,7 @@ import { KINDS } from './containers.js';
 import { VOICES } from './dialogue.js';
 import { bus } from './mix.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { Kit } from './kit3.js';
+import { Kit, signTex } from './kit3.js';
 
 // ---------- themed loot shelves (containers.js KINDS) ----------
 Object.assign(KINDS, {
@@ -714,6 +714,139 @@ function parkConfedCars(scene, ground, col, spots) {
   grp.userData.n = list.length;
 }
 
+// =====================================================================================================================
+// m63 (user t448u: airport + malls + Riversdale/Midtown/downtown "fully recognizable" for the trailer): Midtown Plaza street side.
+// Ref: Wikimedia Commons "MidtownPlaza.jpg" (Feb 2007, 1st Ave front) + "The Bay, Saskatoon Sask.jpg" (2011). The 1990 front mimics
+// the old CNR station: red brick, a tall hipped central pavilion with a gabled dormer over three arched windows, low wings under a
+// blue-grey mansard with eyebrow dormers, gabled end pavilions, a long canopy fringed with bulbs, red MIDTOWN PLAZA letters; the white
+// ribbed Midtown Tower (57 m) behind. The Bay (real name: closed 2025) holds the north end in a beige panel box; Sears (real: closed
+// 2018) the south end on 20th St. Footprint: OSM way/23452586 (data/scene.json). Visuals + colliders only; the door triggers (m38) stay.
+// =====================================================================================================================
+function dressMidtownStreet(scene, ground, col) {
+  const K = new Kit({ col, ground, name: 'midtown-ext' });
+  const gz = (x, y) => ground.at(x, y);
+  const brickTex = (g, w, h, ox = 0, oy = 0) => { g.fillStyle = '#7a3a2a'; g.fillRect(ox, oy, w, h); const rows = 12, bh = h / rows, bw = w / 4;
+    for (let r = 0; r < rows; r++) for (let c = -1; c < 5; c++) { const x = ox + c * bw + (r % 2 ? bw / 2 : 0), y = oy + r * bh; const k = ((r * 7 + c * 13) % 5);
+      g.fillStyle = ['#84402e', '#7a3828', '#8e4a34', '#723424', '#864432'][k]; g.fillRect(x + 1, y + 1, bw - 2, bh - 2); }
+    g.fillStyle = 'rgba(0,0,0,0.05)'; for (let i = 0; i < 60; i++) g.fillRect(ox + Math.random() * w, oy + Math.random() * h, 3, 2); };
+  const brick = M('mt-brick', () => psxMaterial({ map: canvasTex(128, 128, (g, w, h) => brickTex(g, w, h)) }));
+  const roofM = M('mt-roof', () => psxMaterial({ map: canvasTex(64, 64, (g, w, h) => { g.fillStyle = '#5c6874'; g.fillRect(0, 0, w, h); g.fillStyle = '#6e7a86'; for (let x = 0; x < w; x += 8) g.fillRect(x, 0, 2, h); g.fillStyle = 'rgba(255,255,255,0.05)'; g.fillRect(0, 0, w, 6); }) }));
+  const trim = tint(0xd6c8a8), darkW = tint(0x1c2026), canopyTop = tint(0x8e969c), fascia = tint(0xe6e2d8), post = tint(0x1c1c1e), bulb = basic(0xffe2a0);
+  const shopGlass = M('mt-glass', () => new THREE.MeshBasicMaterial({ map: canvasTex(128, 96, (g, w, h) => { // m63: lit shop interior behind the glass (was flat black from the street)
+    const bg = g.createLinearGradient(0, 0, 0, h); bg.addColorStop(0, '#d8cfb4'); bg.addColorStop(0.55, '#a89c84'); bg.addColorStop(1, '#5a5248'); g.fillStyle = bg; g.fillRect(0, 0, w, h);
+    g.fillStyle = 'rgba(255,248,220,0.9)'; for (let x = 10; x < w; x += 28) g.fillRect(x, 6, 16, 3);
+    for (let i = 0; i < 7; i++) { const x = 6 + i * 18, hh = 22 + ((i * 37) % 19); g.fillStyle = ['#7a4a3a', '#3a4a6a', '#5a6a4a', '#6a5a7a'][i % 4]; g.fillRect(x, h * 0.74 - hh, 12, hh); }
+    const gr = g.createLinearGradient(0, 0, w, h); gr.addColorStop(0, 'rgba(170,190,205,0.35)'); gr.addColorStop(0.5, 'rgba(120,130,140,0.08)'); gr.addColorStop(1, 'rgba(170,190,205,0.25)'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#3e362e'; g.fillRect(0, h * 0.74, w, h * 0.26); g.fillStyle = '#16161a'; g.fillRect(0, 0, w, 3); g.fillRect(0, 0, 3, h); g.fillRect(w - 3, 0, 3, h); }) }));
+  // generic quad / tri with world-scale uvs, wound toward `out`
+  const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _n = new THREE.Vector3();
+  const poly = (m, P, out, uw = 2, uh = 2) => { const Vs = P.map(p => V(p[0], p[1], p[2])), o = V(out[0], out[1], out[2]).sub(V(0, 0, 0)); const pos = [], uv = [];
+    const ex = Vs[1].clone().sub(Vs[0]).normalize(), ey = new THREE.Vector3().crossVectors(_n.crossVectors(ex, Vs[2].clone().sub(Vs[0])), ex).normalize();
+    for (let k = 1; k < Vs.length - 1; k++) { let a = Vs[0], b = Vs[k], c = Vs[k + 1]; _a.subVectors(b, a); _b.subVectors(c, a); _n.crossVectors(_a, _b); if (_n.lengthSq() < 1e-10) continue; if (_n.dot(o) < 0) [b, c] = [c, b];
+      for (const p of [a, b, c]) { pos.push(p.x, p.y, p.z); const d = p.clone().sub(Vs[0]); uv.push(d.dot(ex) / uw, d.dot(ey) / uh); } }
+    if (!pos.length) return; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.computeVertexNormals(); K.geo(g, m); };
+  // ---------- 1st Ave front: facade frame. C = north end of the projecting south block (OSM node, by the 1st Ave door); t = north along 1st Ave, n = out (east)
+  const C = [-402.6, 1430.5], T = [0.298, 0.955], N = [0.955, -0.298], A = Math.atan2(T[1], T[0]);
+  const P = (s, o) => [C[0] + T[0] * s + N[0] * o, C[1] + T[1] * s + N[1] * o];
+  const g0 = gz(...P(0, 3)), Z = (s, o) => { const z = gz(...P(s, o)); return Number.isFinite(z) ? z : g0; };
+  const OUT = [N[0], N[1], 0];
+  // wing: brick skin from s0..s1 on the plane o0, mansard behind, canopy + shopfront glass + eyebrow dormers
+  const wing = (s0, s1, o0, wallH, glassSkip) => { const L = s1 - s0, sm = (s0 + s1) / 2, base = Z(sm, o0 + 2);
+    K.box(...P(sm, o0 + 0.25), base - 0.3, L, 0.5, wallH + 0.3, brick, { a: A, c: true });
+    K.box(...P(sm, o0 + 0.55), base + wallH - 0.5, L, 0.3, 0.45, trim, { a: A });                     // cornice band
+    K.box(...P(sm, o0 + 0.55), base + 4.55, L, 0.12, 0.3, trim, { a: A });                             // string course above the canopy
+    const zT = base + wallH, zR = zT + 2.8; const q = [[...P(s0, o0 + 0.5), zT], [...P(s1, o0 + 0.5), zT], [...P(s1, o0 - 3.2), zR], [...P(s0, o0 - 3.2), zR]];
+    poly(roofM, q, [N[0], N[1], 0.8], 2, 2);
+    for (let s = s0 + 3; s < s1 - 2; s += 5.5) { const p = P(s, o0 - 1.1), zb = zT + 1.0; K.box(...p, zb, 1.3, 1.2, 0.75, roofM, { a: A }); K.box(...P(s, o0 - 0.48), zb + 0.12, 0.9, 0.06, 0.5, darkW, { a: A }); }
+    // shopfront glass bays + brick piers under the canopy
+    for (let s = s0 + 0.6; s < s1 - 0.6; s += 6) { const e = Math.min(s + 5.0, s1 - 0.6); if (glassSkip && glassSkip(s, e)) continue; const mid = (s + e) / 2;
+      K.box(...P(mid, o0 + 0.53), base + 0.35, e - s, 0.06, 3.2, shopGlass, { a: A, rep: 99 }); K.box(...P(mid, o0 + 0.56), base + 0.3, e - s, 0.1, 0.1, post, { a: A }); }
+    // upper-wall windows (small, dark, cream sills) between canopy and cornice
+    for (let s = s0 + 2.5; s < s1 - 2; s += 3.7) { K.box(...P(s, o0 + 0.52), base + 5.4, 1.1, 0.05, 1.6, darkW, { a: A }); K.box(...P(s, o0 + 0.6), base + 5.3, 1.4, 0.18, 0.12, trim, { a: A }); } };
+  // canopy with a bulb fringe (s0..s1 at plane o0)
+  const canopy = (s0, s1, o0, skipPost) => { const L = s1 - s0, sm = (s0 + s1) / 2, base = Z(sm, o0 + 2), zc = base + 3.9;
+    K.box(...P(sm, o0 + 1.9), zc, L, 2.9, 0.32, canopyTop, { a: A, top: true }); K.box(...P(sm, o0 + 3.33), zc - 0.28, L, 0.08, 0.6, fascia, { a: A });
+    for (let s = s0 + 0.5; s < s1; s += 0.9) K.box(...P(s, o0 + 3.38), zc - 0.36, 0.1, 0.1, 0.1, bulb, { a: A });
+    for (let s = s0 + 1.5; s < s1 - 1; s += 6) { if (skipPost && skipPost(s)) continue; K.cyl(...P(s, o0 + 3.1), base, 0.07, 3.9, post, { seg: 6, c: true }); } };
+  // south wing (projecting block) and north wing (recessed 9.2 m)
+  wing(-46, -10, 0, 8.2); canopy(-58, -10, 0);
+  wing(10, 52, -9.2, 8.2); canopy(10, 63.5, -9.2);
+  // ---------- central pavilion over the 1st Ave doors (front just behind the door trigger at o≈1.7)
+  { const pf = 0.55, s0 = -10, s1 = 10, base = Z(0, 3), wallH = 11.0, D = 10.4, cx = 0, co = pf - D / 2;
+    K.box(...P(cx, co), base - 0.3, s1 - s0, D, wallH + 0.3, brick, { a: A, c: true });
+    K.box(...P(cx, pf + 0.12), base + wallH - 0.55, s1 - s0 + 0.4, 0.3, 0.55, trim, { a: A });
+    // tall hip roof (steep, station-style) with a short ridge
+    const zE = base + wallH, zR = base + 21.5, e = 0.5, F0 = [...P(s0 - e, pf + e), zE], F1 = [...P(s1 + e, pf + e), zE], B1 = [...P(s1 + e, pf - D - e), zE], B0 = [...P(s0 - e, pf - D - e), zE];
+    const R0 = [...P(-1.8, co), zR], R1 = [...P(1.8, co), zR];
+    poly(roofM, [F0, F1, R1, R0], [N[0], N[1], 0.7], 2, 2); poly(roofM, [B1, B0, R0, R1], [-N[0], -N[1], 0.7], 2, 2);
+    poly(roofM, [F1, B1, R1], [T[0], T[1], 0.7], 2, 2); poly(roofM, [B0, F0, R0], [-T[0], -T[1], 0.7], 2, 2);
+    K.box(...P(0, co), zR, 3.8, 0.35, 0.35, trim, { a: A });   // ridge cap
+    // front dormer gable with three small windows and a roundel
+    { const dz = zE + 2.2, dw = 4.6, dd = 3.0, dh = 3.0; K.box(...P(0, pf - 0.4), dz, dw, dd, dh, brick, { a: A });
+      for (const ds of [-1.25, 0, 1.25]) K.box(...P(ds, pf + 1.12), dz + 0.6, 0.8, 0.05, 1.6, darkW, { a: A });
+      const gL = [...P(-dw / 2 - 0.2, pf + 1.15), dz + dh], gR = [...P(dw / 2 + 0.2, pf + 1.15), dz + dh], gT = [...P(0, pf + 1.15), dz + dh + 2.0];
+      poly(brick, [gL, gR, gT], OUT, 2, 2); poly(trim, [[...P(-dw / 2 - 0.35, pf + 1.2), dz + dh - 0.05], [...P(dw / 2 + 0.35, pf + 1.2), dz + dh - 0.05], [...P(dw / 2 + 0.35, pf + 1.2), dz + dh + 0.2], [...P(-dw / 2 - 0.35, pf + 1.2), dz + dh + 0.2]], OUT);
+      K.cyl(...P(0, pf + 1.2), dz + dh + 0.55, 0.32, 0.06, trim, { rx: Math.PI / 2, a: A + Math.PI / 2, seg: 8 });
+      // dormer side roofs
+      const rL = [...P(-dw / 2 - 0.3, pf + 1.15), dz + dh], rT = [...P(0, pf + 1.15), dz + dh + 2.0], rTb = [...P(0, pf - 1.9), dz + dh + 2.0], rLb = [...P(-dw / 2 - 0.3, pf - 1.9), dz + dh];
+      poly(roofM, [rL, rT, rTb, rLb], [-T[0], -T[1], 1], 2, 2); const rR = [...P(dw / 2 + 0.3, pf + 1.15), dz + dh], rRb = [...P(dw / 2 + 0.3, pf - 1.9), dz + dh]; poly(roofM, [rT, rR, rRb, rTb], [T[0], T[1], 1], 2, 2); }
+    // three tall arched windows (cream surrounds) above the sign band
+    for (const ws of [-3.1, 0, 3.1]) { const p = P(ws, pf + 0.05), zb = base + 6.2; K.box(...p, zb, 2.2, 0.1, 3.2, trim, { a: A }); K.box(...P(ws, pf + 0.09), zb + 0.15, 1.8, 0.06, 2.95, darkW, { a: A });
+      K.cyl(...P(ws, pf + 0.05), zb + 3.2 - 0.0, 1.1, 0.1, trim, { rx: Math.PI / 2, a: A + Math.PI / 2, seg: 10 }); K.cyl(...P(ws, pf + 0.1), zb + 3.15, 0.9, 0.06, darkW, { rx: Math.PI / 2, a: A + Math.PI / 2, seg: 10 }); }
+    // red MIDTOWN PLAZA letters on the brick (cut-out sign, no board)
+    const sm = M('mt-sign', () => new THREE.MeshBasicMaterial({ map: signTex(1024, 128, null, [{ t: 'MIDTOWN PLAZA', size: 96, color: '#ff4a56', glow: '#c81e2a', blur: 10 }], { grime: false }), transparent: true, alphaTest: 0.35, side: THREE.DoubleSide }));
+    K.plane(...P(0, pf + 0.14), base + 5.35, 11.5, 1.45, sm, A);   // plane normal (sin a, -cos a) = N
+    // brick piers with lamp caps flanking the pavilion
+    for (const ps of [s0 - 0.7, s1 + 0.7]) { K.box(...P(ps, pf - 0.2), base - 0.3, 1.4, 1.5, wallH + 2.6, brick, { a: A, c: true }); K.box(...P(ps, pf - 0.2), base + wallH + 2.3, 1.7, 1.8, 0.35, trim, { a: A }); K.box(...P(ps, pf + 0.6), base + 9.2, 0.5, 0.35, 0.7, basic(0xffe8b0), { a: A }); }
+    // entrance: glass doors + a deeper canopy over the doors
+    K.box(...P(0, pf + 0.06), base + 0.1, 8.0, 0.08, 3.4, shopGlass, { a: A, rep: 99 }); for (const ds of [-4, -2, 0, 2, 4]) K.box(...P(ds, pf + 0.12), base + 0.1, 0.12, 0.12, 3.4, post, { a: A });
+    canopy(-10, 10, pf - 0.55, (s) => Math.abs(s) < 4.5); }
+  // ---------- gabled end pavilions
+  const endPav = (s0, s1, o0) => { const L = s1 - s0, sm = (s0 + s1) / 2, base = Z(sm, o0 + 2), wallH = 9.6, pf = o0 + 0.9;
+    K.box(...P(sm, pf - 5), base - 0.3, L, 10, wallH + 0.3, brick, { a: A, c: true });
+    const gL = [...P(s0 - 0.3, pf + 0.02), base + wallH], gR = [...P(s1 + 0.3, pf + 0.02), base + wallH], gT = [...P(sm, pf + 0.02), base + wallH + 4.4];
+    poly(brick, [gL, gR, gT], OUT, 2, 2);
+    for (const sg of [-1, 1]) { const e0 = [...P(sm + sg * (L / 2 + 0.6), pf + 0.6), base + wallH - 0.3], top0 = [...P(sm, pf + 0.6), base + wallH + 4.7], top1 = [...P(sm, pf - 10.2), base + wallH + 4.7], e1 = [...P(sm + sg * (L / 2 + 0.6), pf - 10.2), base + wallH - 0.3];
+      poly(roofM, [e0, top0, top1, e1], [T[0] * sg, T[1] * sg, 1], 2, 2); }
+    K.box(...P(sm, pf + 0.1), base + wallH + 1.4, 1.3, 0.1, 1.3, trim, { a: A + Math.PI / 4 });   // diamond in the gable
+    for (const ws of [-2.4, 0, 2.4]) K.box(...P(sm + ws, pf + 0.05), base + 5.2, 1.3, 0.06, 2.3, darkW, { a: A });
+    K.box(...P(sm, pf + 0.1), base + 4.6, L + 0.3, 0.16, 0.3, trim, { a: A }); };
+  endPav(-58, -46, 0); endPav(52, 63.5, -9.2);
+  // SPORT CHEX (parody; Sport Chek still operating) band on the south wing, as in 2007
+  K.plane(...P(-22, 0.58), Z(-22, 2) + 5.0, 6.0, 1.0, signMat('SPORT CHEX', '', '#1a1a1a', '#e8e8e8', 'mt-sportchex'), A);
+  // ---------- Midtown Tower (57 m, white precast ribs, dark crown slots)
+  { const TW = [[-480.5, 1406.3], [-471.9, 1434.7], [-443.7, 1426.1], [-452.4, 1397.8]], cx = TW.reduce((a, p) => a + p[0], 0) / 4, cy = TW.reduce((a, p) => a + p[1], 0) / 4, tb = gz(cx, cy), H = 57;
+    const ribs = M('mt-tower', () => psxMaterial({ map: canvasTex(64, 128, (g, w, h) => { g.fillStyle = '#e8e6e0'; g.fillRect(0, 0, w, h); g.fillStyle = '#3a3e44'; g.fillRect(w * 0.18, h * 0.12, w * 0.64, h * 0.5);
+      g.fillStyle = '#56606a'; g.fillRect(w * 0.18, h * 0.12, w * 0.64, h * 0.08); g.fillStyle = '#d4d2cc'; g.fillRect(0, 0, w * 0.1, h); g.fillRect(w * 0.9, 0, w * 0.1, h); }) }));
+    const crown = M('mt-crown', () => psxMaterial({ map: canvasTex(64, 64, (g, w, h) => { g.fillStyle = '#ecebe6'; g.fillRect(0, 0, w, h); g.fillStyle = '#16181c'; g.fillRect(w * 0.3, 0, w * 0.4, h * 0.82); }) }));
+    for (let i = 0; i < 4; i++) { const a = TW[i], b = TW[(i + 1) % 4], ox = (a[0] + b[0]) / 2 - cx, oy = (a[1] + b[1]) / 2 - cy, l = Math.hypot(ox, oy), nx = ox / l * 0.12, ny = oy / l * 0.12;
+      poly(ribs, [[a[0] + nx, a[1] + ny, tb + 2], [b[0] + nx, b[1] + ny, tb + 2], [b[0] + nx, b[1] + ny, tb + H - 3.2], [a[0] + nx, a[1] + ny, tb + H - 3.2]], [ox, oy, 0], 1.55, 3.3);
+      poly(crown, [[a[0] + nx * 1.5, a[1] + ny * 1.5, tb + H - 3.2], [b[0] + nx * 1.5, b[1] + ny * 1.5, tb + H - 3.2], [b[0] + nx * 1.5, b[1] + ny * 1.5, tb + H + 0.2], [a[0] + nx * 1.5, a[1] + ny * 1.5, tb + H + 0.2]], [ox, oy, 0], 1.0, 3.6); }
+    // rooftop mechanical penthouse + flag mast (Canadian flag lives in flags.js elsewhere; just the mast here)
+    K.box(cx, cy, tb + H, 9, 7, 3.2, tint(0xe0ded8), { a: Math.atan2(TW[1][1] - TW[0][1], TW[1][0] - TW[0][0]) }); K.cyl(cx, cy, tb + H + 3.2, 0.06, 7, post, { seg: 5 }); }
+  // ---------- The Bay (north end, beige panel box with a vertical-fin bay and gold lowercase "the Bay")
+  { const beige = M('mt-beige', () => psxMaterial({ map: canvasTex(64, 64, (g, w, h) => { g.fillStyle = '#d6cfbd'; g.fillRect(0, 0, w, h); g.strokeStyle = 'rgba(90,80,60,0.25)'; g.lineWidth = 2; g.strokeRect(1, 1, w - 2, h - 2); }) }));
+    const fin = tint(0xcdc6b4), faces = [[[-364.8, 1549.5], [-383.6, 1491.2]], [[-428.6, 1579.3], [-370.4, 1560.5]]];
+    for (const [a, b] of faces) { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), ang = Math.atan2(b[1] - a[1], b[0] - a[0]), nx = -Math.sin(ang), ny = Math.cos(ang);   // outward = left of a->b (the OSM ring runs CCW)
+      const mx = (a[0] + b[0]) / 2 + nx * 0.25, my = (a[1] + b[1]) / 2 + ny * 0.25, base = gz(mx + nx * 2, my + ny * 2);
+      K.box(mx, my, base - 0.3, L, 0.5, 12.6, beige, { a: ang, c: true, rep: 3.2 }); K.box(mx + nx * 0.3, my + ny * 0.3, base + 10.6, L + 0.4, 0.3, 1.4, beige, { a: ang, rep: 3.2 });
+      for (let k = 0; k < 18; k++) { const f = 0.52 + k * 0.025, fx = a[0] + (b[0] - a[0]) * f + nx * 0.55, fy = a[1] + (b[1] - a[1]) * f + ny * 0.55; K.box(fx, fy, base + 4.4, 0.3, 0.6, 6.0, fin, { a: ang }); }
+      K.box(mx + nx * 0.35, my + ny * 0.35, base + 3.4, L * 0.9, 1.2, 0.5, beige, { a: ang });
+      const bay = M('mt-bay', () => new THREE.MeshBasicMaterial({ map: signTex(512, 160, null, [{ t: 'the Bay', size: 104, color: '#c8a838', glow: '#5a4a10', blur: 4 }], { grime: false }), transparent: true, alphaTest: 0.35, side: THREE.DoubleSide }));
+      const sx = a[0] + (b[0] - a[0]) * 0.3 + nx * 0.6, sy = a[1] + (b[1] - a[1]) * 0.3 + ny * 0.6; K.plane(sx, sy, base + 7.6, 11.5, 3.5, bay, ang + Math.PI); } }
+  // ---------- Sears (south end, 20th St E): blue wordmark on the long south wall
+  { const a = [-462.3, 1244.5], b = [-507.9, 1258.6], ang = Math.atan2(b[1] - a[1], b[0] - a[0]), nx = -Math.sin(ang), ny = Math.cos(ang), mx = (a[0] + b[0]) / 2 + nx * 0.7, my = (a[1] + b[1]) / 2 + ny * 0.7;
+    const sears = M('mt-sears', () => new THREE.MeshBasicMaterial({ map: signTex(512, 160, null, [{ t: 'Sears', size: 120, color: '#1f3f9a', glow: '#0a1a4a', blur: 3 }], { grime: false }), transparent: true, alphaTest: 0.35, side: THREE.DoubleSide }));
+    // m63: the 2009 Sears was a windowless box: tan precast skin over the generic windowed wall, entrance canopy, bigger wordmark
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1]), base = gz(mx + nx * 3, my + ny * 3), cx = mx - nx * 0.45, cy = my - ny * 0.45;
+    const tan = M('mt-searsskin', () => psxMaterial({ map: canvasTex(64, 64, (g, w, h) => { g.fillStyle = '#b9a58a'; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(70,55,40,0.22)'; g.fillRect(0, 0, w, 2); g.fillRect(0, 0, 2, h); g.fillStyle = 'rgba(255,255,255,0.05)'; g.fillRect(0, h / 2, w, 3); }) }));
+    K.box(cx, cy, base - 0.3, L + 0.6, 0.5, 12.8, tan, { a: ang, c: true, rep: 3.0 }); K.box(cx + nx * 0.3, cy + ny * 0.3, base + 11.6, L + 1.0, 0.4, 1.0, tint(0x8a7a66), { a: ang, rep: 3.0 });
+    K.box(cx + nx * 0.3, cy + ny * 0.3, base, 9, 0.12, 2.6, tint(0x2a3038), { a: ang });   // dark glass doors
+    K.box(cx + nx * 1.9, cy + ny * 1.9, base + 3.0, 11, 3.2, 0.4, tint(0x1f3f9a), { a: ang });   // blue entrance canopy (posts-free cantilever, walk-through)
+    K.plane(mx + nx * 0.2, my + ny * 0.2, base + 8.4, 14, 4.2, sears, ang + Math.PI); }
+  K.build(scene);
+}
+
 export function buildMalls({ scene, ground, col, INT, life, MS, player: P, props, camera }) {
   if (!INT) return null;
   const malls = [];
@@ -1383,6 +1516,7 @@ export function buildMalls({ scene, ground, col, INT, life, MS, player: P, props
 
   dressConfedStreet(scene, ground, col, confedStreet);
   dressRiversdale20th(scene, ground, col);   // m47: Riversdale 20th St W storefronts, awnings, signs
+  try { dressMidtownStreet(scene, ground, col); } catch (e) { console.warn('m63 midtown exterior', e); }   // m63: Midtown Plaza 1st Ave station front, Tower, the Bay, Sears
 
   // QA hooks
   api.goto = (id, at) => { const m = malls.find(q => q.spec.id === id); if (m) INT.swapIn(m.def, at); };

@@ -664,7 +664,7 @@ export function buildAirport({ root, S, ground, T, col, A, roads: ROADS }) {
       const span = sp.half - vr, rLE = [sp.uLE, sg * vr, wr], tLE = [sp.uLE - span * tanS, sg * sp.half, wr + span * Math.tan(sp.dih)];
       const top = [F(rLE[0], rLE[1], rLE[2]), F(tLE[0], tLE[1], tLE[2]), F(tLE[0] - sp.ct, tLE[1], tLE[2]), F(rLE[0] - sp.cr, rLE[1], rLE[2])];
       const bot = [F(rLE[0], rLE[1], rLE[2] - sp.tr), F(tLE[0], tLE[1], tLE[2] - sp.tt), F(tLE[0] - sp.ct, tLE[1], tLE[2] - sp.tt * 0.6), F(rLE[0] - sp.cr, rLE[1], rLE[2] - sp.tr * 0.5)];
-      { const AF = [[0, -0.55], [0.08, -0.12], [0.3, 0], [0.75, -0.3], [1, -0.72], [0.58, -1], [0.14, -0.94]], sec = (le, c, t) => AF.map(([a, b]) => F(le[0] - a * c, le[1], le[2] + b * t));
+      { const AF = [[0, -0.5], [0.07, -0.1], [0.3, 0], [0.8, -0.1], [1, -0.42], [0.6, -1], [0.14, -0.92]]   /* m63: flatter upper skin so the wing reads full-chord from above */, sec = (le, c, t) => AF.map(([a, b]) => F(le[0] - a * c, le[1], le[2] + b * t));
         pslab(wingM, sec(rLE, sp.cr, sp.tr), sec(tLE, sp.ct, sp.tt)); }   // m58: 7-point airfoil (round LE, thin TE) instead of a flat plate
       addObs(top, Math.min(...bot.map(p => p[2])) - 0.15, 'wing:' + kind);
       wingTopW.push({ sg, rLE, tLE, top });
@@ -817,7 +817,7 @@ export function buildAirport({ root, S, ground, T, col, A, roads: ROADS }) {
     if (kind !== 'dash8') { const cp = R(Ln / 2 - sp.d1 - 0.2, r + 4.0), a = hd + Math.PI / 2;
       tryPlace(kind, 'catering', [[cp[0], cp[1], a]], (x, y, a) => { const f = fpBox(x, y, a, -3.7, 3.3, 2.5, 0); f.zTop = Math.max(f.zBase + 1.4, s.sill) + 2.5; return f; }, (x, y, a) => cateringTruck(x, y, a, s.sill)); }
     const holdZ = kind === 'dash8' ? zc + 0.1 : zc - r * 0.55;
-    const aftUs = kind === 'dash8' ? [-0.3, -0.27, -0.33].map(k => k * Ln) : [-0.2, -0.235, -0.17].map(k => k * Ln);
+    const aftUs = kind === 'dash8' ? [-0.3, -0.27, -0.33].map(k => k * Ln) : [-0.265, -0.245, -0.285].map(k => k * Ln)   /* m63: aft hold, well clear of the trailing edge */;
     let aftU = aftUs[0];
     tryPlace(kind, 'belt', aftUs.map(u => [...R(u, r + 7.2), ...R(u, r + 0.35), u]), (x0, y0, x1, y1) => { const a = Math.atan2(y1 - y0, x1 - x0), L = Math.hypot(x1 - x0, y1 - y0); const f = fpBox(x0, y0, a, -0.3, L - 1.0, 3.8, 0); f.zTop = holdZ + 0.4; return f; },
       (x0, y0, x1, y1, u) => { aftU = u; beltLoader(x0, y0, x1, y1, holdZ); });
