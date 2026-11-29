@@ -3,8 +3,8 @@
 // is the 2012–15 expansion and is left out), the tower, hangars, parking, Airport Drive, a few parked period airliners and
 // ground vehicles. Everything is solid where it looks solid and walkable / skateable on top; runway lanes stay clear.
 import * as THREE from 'three';
-import { V, buildBuildings, buildRoadTile, boxPlatform } from './world.js';
-import { Kit, mat, signTex, ctex, pip, sstep } from './kit3.js';
+import { V, buildBuildings, buildRoadTile, boxPlatform, glowMaterial } from './world.js';
+import { Kit, mat, signTex, ctex, pip, sstep, rng } from './kit3.js';
 import { buildFlagpoles } from './flags.js';
 
 // ---------- terrain: smooth the plateau under the airfield (runs on the raw 8 m grid before the coast cut) ----------
@@ -72,17 +72,17 @@ class Batch {
 }
 const decal = (m, k = 1) => { m.polygonOffset = true; m.polygonOffsetFactor = -1 * k; m.polygonOffsetUnits = -2 * k; return m; };
 
-export function buildAirport({ root, S, ground, T, col, A }) {
+export function buildAirport({ root, S, ground, T, col, A, roads: ROADS }) {
   if (!A) return null;
   const grp = new THREE.Group(); grp.name = 'airport'; root.add(grp);
   const gz = (x, y) => ground.at(x, y);
   const Bt = new Batch(), K = new Kit({ col, ground, name: 'airport-kit' });
   // materials
   const rwM = decal(mat({ map: T.asphalt, tint: 0x969490 }), 1), twM = decal(mat({ map: T.asphalt, tint: 0xa8a69f }), 1);
-  const apM = decal(mat({ map: T.concrete, tint: 0xc4c0b6 }), 1), pkM = decal(mat({ map: T.asphalt, tint: 0xa4a29c }), 1);
-  const whiteM = decal(mat(0xe6e4dc), 3), yellowM = decal(mat(0xd6a826), 3), shoulderM = decal(mat({ map: T.asphalt_old || T.asphalt, tint: 0x6e6c66 }), 1);
+  const apM = decal(mat({ map: T.concrete, tint: 0xc4c0b6 }), 1), pkM = decal(mat({ map: T.concrete, tint: 0xb2b0aa }), 1);
+  const whiteM = decal(mat(0xe6e4dc), 3), yellowM = decal(mat(0xd6a826), 3), shoulderM = decal(mat({ map: T.asphalt_old || T.asphalt, tint: 0x9a968e }), 1);
   const conc = mat({ map: T.concrete, tint: 0xd0c8b8 }), concD = mat({ map: T.concrete, tint: 0x9c968a }), steel = mat({ map: T.steel, tint: 0xa8acae });
-  const dark = mat(0x26282a), glassM = mat(0x2e4650), roofM = mat({ map: T.concrete, tint: 0x8a8680 }), redM = mat(0xb02a22), orangeM = mat(0xe06a18);
+  const dark = mat(0x26282a), glassM = mat(0x2e4650), roofM = mat({ map: T.concrete, tint: 0xb4b0a8 }), redM = mat(0xb02a22), orangeM = mat(0xe06a18);
   const greenL = mat(0x30c050), whiteL = mat(0xe8e2a0), tugY = mat(0xd9a414), cartG = mat(0x5a6670), cartB = mat(0x2a4a7a), truckW = mat(0xe8e6e0), tankW = mat(0xd8d6d0), trimR = mat(0xa8462e);
   const LIFT = { ap: 0.22, pk: 0.22, tw: 0.26, rw: 0.3, mk: 0.33 };   // m54: coarse far terrain LOD poked through at 0.12
 
@@ -126,6 +126,74 @@ export function buildAirport({ root, S, ground, T, col, A }) {
     for (const t of tris) emit(r[t[0]], r[t[1]], r[t[2]], 0);
   };
 
+  // ================= m55 airfield grass: mown autumn turf over the airside (the lawn shader reads as dusty dirt from the air) =================
+  // Adaptive draped mesh (64 m cells, split to 8 m where the ground bends or an edge crosses), clipped smoothly along the airside
+  // boundary, car roads and the shoreline. Pavement keeps a stronger polygon offset, so runways / taxiways / aprons stay crisp on top.
+  const AIRSIDE_B = [[-2100, 5100], [-2100, 6000], [-2020, 6113], [-1872, 6250], [-1789, 6305], [-1450, 6232], [-1217, 6180], [-860, 6160]];
+  {
+    const X0 = -4480, X1 = -860, Y0 = 5100, Y1 = 7520, LIFTG = 0.19;
+    const dSeg = (x, y, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / L2)); return Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t); };
+    const yB = (x) => { for (let i = 2; i < AIRSIDE_B.length; i++) { const p = AIRSIDE_B[i - 1], q = AIRSIDE_B[i]; if (x <= q[0]) return p[1] + (q[1] - p[1]) * (x - p[0]) / (q[0] - p[0]); } return AIRSIDE_B[AIRSIDE_B.length - 1][1]; };
+    const landside = (x, y) => x > -2100 && y < yB(x);
+    const fB = (x, y) => { let d = 1e9; for (let i = 0; i < AIRSIDE_B.length - 1; i++) d = Math.min(d, dSeg(x, y, AIRSIDE_B[i], AIRSIDE_B[i + 1])); if (x < -2100 && y < 6000) d = Math.min(d, -2100 - x); return landside(x, y) ? -d : d; };
+    const cr = []; for (const r of (ROADS || A.roads)) if (r.k !== 'service' && r.pts && r.pts.length > 1 && r.pts.some(q => q[0] > X0 - 60 && q[0] < X1 + 60 && q[1] > Y0 - 60 && q[1] < Y1 + 60)) for (let k = 0; k < r.pts.length - 1; k++) { const a = r.pts[k], b = r.pts[k + 1];
+      cr.push([a, b, (r.w || 8) / 2 + 1.2, Math.min(a[0], b[0]) - 40, Math.max(a[0], b[0]) + 40, Math.min(a[1], b[1]) - 40, Math.max(a[1], b[1]) + 40]); }
+    const fR = (x, y) => { let d = 1e9; for (const [a, b, hw, x0, x1, y0, y1] of cr) { if (x < x0 || x > x1 || y < y0 || y > y1) continue; d = Math.min(d, dSeg(x, y, a, b) - hw); } return d; };
+    // m55b: the landside open ground inside the airport block (x -2100..-1120, y >= 5440: lc lots already cleared there) is mown too
+    // (m55b tried mowing the landside too: city road strips sit only 8-14 cm up and 16 m cells cannot clip them cleanly, so it stays airside-only)
+    const fRegion = (x, y) => fB(x, y);
+    const field = (x, y) => Math.min(fRegion(x, y), fR(x, y), (gz(x, y) - 2.2) * 4, (x < -4300 && y < 6420) ? -1 : 1e9);
+    // pavement rectangles (runways + taxiway segments) to skip cells that are fully paved over
+    const pav = []; for (const r of A.runways) pav.push([r.a, r.b, r.w / 2 + 7]); for (const t of A.taxiways) for (let k = 0; k < t.pts.length - 1; k++) pav.push([t.pts[k], t.pts[k + 1], t.w / 2]);
+    const paved = (x, y, m) => { for (const [a, b, hw] of pav) if (dSeg(x, y, a, b) < hw - m) return true; return false; };
+    // turf tile: 24 m across the mowing direction (light / dark bands), straw + olive blades
+    const turf = ctex(128, 128, (g, w, h) => { const R = rng(55);
+      g.fillStyle = '#96906a'; g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 2600; i++) { const t = R(), c = t < 0.28 ? [118, 122, 78] : t < 0.5 ? [138, 136, 88] : t < 0.84 ? [164, 152, 104] : [182, 168, 120];
+        const k = 0.88 + R() * 0.22; g.fillStyle = `rgb(${c[0] * k | 0},${c[1] * k | 0},${c[2] * k | 0})`; g.fillRect(R() * w | 0, R() * h | 0, 1 + (R() * 2 | 0), 1 + (R() * 3 | 0)); }
+      const im = g.getImageData(0, 0, w, h), d = im.data;
+      for (let y = 0; y < h; y++) { const band = 1 + 0.014 * Math.tanh(Math.sin((y + 0.5) / h * Math.PI * 2) * 3); for (let x = 0; x < w; x++) { const k = (y * w + x) * 4; d[k] = Math.min(255, d[k] * band); d[k + 1] = Math.min(255, d[k + 1] * band); d[k + 2] = Math.min(255, d[k + 2] * band); } }
+      g.putImageData(im, 0, 0); }, true);
+    const grassM = mat({ map: turf, vertexColors: true, upFlat: true }); grassM.polygonOffset = true; grassM.polygonOffsetFactor = -0.5; grassM.polygonOffsetUnits = -1;
+    const DX = -0.9773, DY = 0.2117;   // 09/27 heading: mowing runs parallel to the main runway
+    const hsh = (i, j) => { const n = Math.abs(Math.sin(i * 12.9898 + j * 78.233) * 43758.5453); return n - Math.floor(n); };
+    const vn = (x, y) => { const i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+      return hsh(i, j) * (1 - u) * (1 - v) + hsh(i + 1, j) * u * (1 - v) + hsh(i, j + 1) * (1 - u) * v + hsh(i + 1, j + 1) * u * v; };
+    const pos = [], uvA = [], colA = [];
+    const vert = (x, y) => { const z = gz(x, y) + LIFTG, n = vn(x / 260, y / 260) * 0.7 + vn(x / 90 + 5.3, y / 90 + 1.7) * 0.3;
+      const straw = sstep(0.42, 0.66, n), green = 1 - sstep(0.28, 0.46, n);
+      let rr = 1.0 + 0.10 * straw - 0.06 * green, gg = 1.0 + 0.04 * straw + 0.03 * green, bb = 0.97 - 0.08 * straw - 0.02 * green;
+      // fade toward the surrounding lawn tone near the fence line and the outer edges so the airside meets it softly
+      const eD = Math.min(Math.abs(fB(x, y)), X1 - x, y - Y0, (x < -4220 && y < 6500) ? Math.hypot(Math.max(0, x + 4300), Math.max(0, y - 6420)) : 1e9), tone = sstep(4, 110, eD);
+      rr = rr * tone + 1.30 * (1 - tone); gg = gg * tone + 1.08 * (1 - tone); bb = bb * tone + 1.38 * (1 - tone);
+      return { x, y, z, u: (x * DX + y * DY) / 32, v: (-x * DY + y * DX) / 32, c: [rr, gg, bb] }; };
+    const emit = (P, Q, R) => { for (const p of [P, Q, R]) { const w = V(p.x, p.y, p.z); pos.push(w.x, w.y, w.z); uvA.push(p.u, p.v); colA.push(...p.c); } };
+    const lerpP = (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t, u: a.u + (b.u - a.u) * t, v: a.v + (b.v - a.v) * t, c: a.c.map((c, k) => c + (b.c[k] - c) * t), f: 0 });
+    const clipEmit = (tri) => { const out = []; for (let k = 0; k < 3; k++) { const c = tri[k], n = tri[(k + 1) % 3]; if (c.f >= 0) out.push(c); if ((c.f >= 0) !== (n.f >= 0)) out.push(lerpP(c, n, c.f / (c.f - n.f))); }
+      for (let k = 1; k + 1 < out.length; k++) emit(out[0], out[k], out[k + 1]); };
+    const TS = {}; A._turfStats = TS;
+    const leaf = (x, y, s) => { TS[s] = (TS[s] || 0) + 1; const C = [[x, y], [x + s, y], [x + s, y + s], [x, y + s]].map(([px, py]) => { const v = vert(px, py); v.f = field(px, py); return v; });
+      if (C.every(v => v.f < 0)) return; if (C.every(v => paved(v.x, v.y, 2)) && paved(x + s / 2, y + s / 2, 2)) return;
+      for (const t of [[C[0], C[1], C[2]], [C[0], C[2], C[3]]]) { if (t.every(v => v.f >= 0)) emit(t[0], t[1], t[2]); else clipEmit(t); } };
+    const node = (x, y, s) => {
+      const cx = x + s / 2, cy = y + s / 2;
+      let need = false;
+      if (s > 8) {
+        const fc = field(cx, cy), f0 = field(x, y), f1 = field(x + s, y), f2 = field(x + s, y + s), f3 = field(x, y + s);
+        if (s > 16 && (Math.abs(fc) < s * 0.72 || Math.min(fc, f0, f1, f2, f3) < 0 && Math.max(fc, f0, f1, f2, f3) > 0)) need = true;   // an edge is near: refine (8 m only on the fence line / roads)
+        if (!need && s > 16) { const z0 = gz(x, y), z1 = gz(x + s, y), z2 = gz(x + s, y + s), z3 = gz(x, y + s); const st = s / 4;
+          for (let j = 0; j <= 4 && !need; j++) for (let i = 0; i <= 4; i++) { const u = i / 4, v = j / 4, bl = z0 * (1 - u) * (1 - v) + z1 * u * (1 - v) + z2 * u * v + z3 * (1 - u) * v; const dz = gz(x + i * st, y + j * st) - bl; if (dz > 0.16 || dz < -0.5) { need = true; break; } } }
+        if (!need && Math.max(fc, f0, f1, f2, f3) < 0) return;
+      }
+      if (need && s > 8) { TS['r' + s] = (TS['r' + s] || 0) + 1; const h = s / 2; node(x, y, h); node(x + h, y, h); node(x, y + h, h); node(x + h, y + h, h); return; }
+      leaf(x, y, s);
+    };
+    for (let y = Y0; y < Y1; y += 128) for (let x = X0; x < X1; x += 128) node(x, y, 128);
+    if (pos.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uvA, 2));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(colA, 3)); const nn = new Float32Array(pos.length); for (let i = 1; i < nn.length; i += 3) nn[i] = 1; g.setAttribute('normal', new THREE.BufferAttribute(nn, 3));
+      g.computeBoundingSphere(); const me = new THREE.Mesh(g, grassM); me.name = 'airport-turf'; me.frustumCulled = false; grp.add(me); A._turfTris = pos.length / 9; }
+  }
+
   // ================= airside surfaces =================
   for (const ap of A.aprons) slab(apM, ap.f, LIFT.ap, 6);
   for (const t of A.taxiways) ribbon(twM, t.pts, t.w, LIFT.tw, 8);
@@ -160,8 +228,81 @@ export function buildAirport({ root, S, ground, T, col, A }) {
       for (const s of [150, 450]) for (const sg of [1, -1]) { const o = sg * (hw * 0.45); rect(whiteM, a, b, Math.min(S0(s), S0(s + 22)), Math.max(S0(s), S0(s + 22)), Math.min(o - 3.4, o + 3.4), Math.max(o - 3.4, o + 3.4), mk); }
       for (const sg of [1, -1]) { const o = sg * (hw * 0.5); rect(whiteM, a, b, Math.min(S0(300), S0(345)), Math.max(S0(300), S0(345)), Math.min(o - 4.5, o + 4.5), Math.max(o - 4.5, o + 4.5), mk); }
     }
-    // edge lights every 90 m (frangible stubs, no colliders; the lanes stay clear)
-    for (let s = 0; s <= L + 0.1; s += 90) for (const sg of [1, -1]) { const o = sg * (hw + 1.5), x = a[0] + fx * s - fy * o, y = a[1] + fy * s + fx * o; K.box(x, y, gz(x, y), 0.25, 0.25, 0.45, s < 1 || s > L - 1 ? greenL : whiteL); }
+  }
+  // ================= m55 runway furniture: edge / threshold lights, threshold bars, distance-remaining + taxi signs, hold bars, PAPI, approach lights =================
+  {
+    const LG = { p: [], c: [] }, glowM = glowMaterial(); glowM.side = THREE.DoubleSide;
+    const lens = (x, y, z, s, hx) => { const c = new THREE.Color(hx), h = s / 2;
+      const P = [[-h, -h, 0], [h, -h, 0], [h, h, 0], [-h, h, 0], [-h, -h, s], [h, -h, s], [h, h, s], [-h, h, s]].map(([dx, dy, dz]) => V(x + dx, y + dy, z + dz));
+      for (const [q0, q1, q2, q3] of [[4, 7, 6, 5], [0, 4, 5, 1], [1, 5, 6, 2], [2, 6, 7, 3], [3, 7, 4, 0]]) for (const k of [q0, q1, q2, q0, q2, q3]) { LG.p.push(P[k].x, P[k].y, P[k].z); LG.c.push(c.r, c.g, c.b); } };
+    const dS = (x, y, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / L2)); return Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t); };
+    const nearRoad = (x, y, m) => { for (const r of A.roads) { if (!r.pts) continue; for (let k = 0; k < r.pts.length - 1; k++) if (dS(x, y, r.pts[k], r.pts[k + 1]) < (r.w || 6) / 2 + m) return true; } return false; };
+    const inBld = (x, y) => A.buildings.some(b => pip(x, y, b.f)) || pip(x, y, A.terminal.f);
+    const stemM = mat(0x4a4c48), signBk = mat(0x161616), WHITE_L = 0xfff4d6, GREEN_L = 0x38ff6a, RED_L = 0xff3a28, AMBER_L = 0xffb030;
+    const digitTex = new Map(); const digitM = (t, bg = '#141414', fg = '#f4f4f0') => { const k = t + bg + fg; if (!digitTex.has(k)) digitTex.set(k, mat({ map: signTex(128, 96, bg, [{ t, size: 76, color: fg }], { border: '#2a2a2a', bw: 4, grime: 10 }) })); return digitTex.get(k); };
+    RW.forEach((r, ri) => {
+      const { a, b, L, hw, fx, fy } = r, nx = -fy, ny = fx, P = (s, o) => [a[0] + fx * s + nx * o, a[1] + fy * s + ny * o];
+      // edge lights every 60 m (white, amber on the last 600 m of each landing direction), on short frangible stems
+      for (let s = 0; s <= L + 0.1; s += 60) for (const sg of [1, -1]) { const [x, y] = P(s, sg * (hw + 1.5)), g = gz(x, y) + LIFT.rw;
+        K.box(x, y, g - 0.3, 0.14, 0.14, 0.62, stemM); lens(x, y, g + 0.32, 0.3, s < 1 || s > L - 1 ? GREEN_L : (s > L - 600 || s < 600) ? AMBER_L : WHITE_L); }
+      // threshold / end bars: split green (approach side) / red (runway side) fixtures every 3 m, with wing bars past the edges
+      for (const [sT, dir] of [[0, 1], [L, -1]]) {
+        for (let o = -hw - 15; o <= hw + 15.01; o += 3) { const [xg, yg] = P(sT - dir * 1.4, o), [xr, yr] = P(sT - dir * 0.8, o), g = gz(xg, yg) + LIFT.rw;
+          if (Math.abs(o) > hw + 1) K.box(xg, yg, g - 0.3, 0.14, 0.14, 0.6, stemM); lens(xg, yg, g + 0.08, 0.32, GREEN_L); if (Math.abs(o) <= hw) lens(xr, yr, g + 0.08, 0.32, RED_L); }
+        rect(whiteM, a, b, Math.min(sT + dir * 1.5, sT + dir * 3.3), Math.max(sT + dir * 1.5, sT + dir * 3.3), -hw + 1.0, hw - 1.0, LIFT.mk);   // painted threshold bar
+      }
+      // distance-remaining boards every 1000 ft on the left of the 27 / 15 roll: front shows thousands of feet left toward b, back toward a
+      for (let k = 1; k * 304.8 < L - 150; k++) { const s = k * 304.8, rem = Math.floor((L - s) / 304.8), done = k; if (rem < 1) continue;
+        const [x, y] = P(s, hw + 22), g = gz(x, y), ra = Math.atan2(fy, fx);
+        K.box(x, y, g, 0.25, 1.9, 0.55, stemM, { a: ra, c: true }); K.box(x, y, g + 0.55, 0.22, 1.9, 1.2, signBk, { a: ra, c: true, top: true });
+        K.plane(x - fx * 0.12, y - fy * 0.12, g + 1.15, 1.8, 1.1, digitM(String(rem)), Math.atan2(-fx, fy)); K.plane(x + fx * 0.12, y + fy * 0.12, g + 1.15, 1.8, 1.1, digitM(String(done)), Math.atan2(fx, -fy)); }
+      // PAPI: four boxes left of each touchdown zone, inner two red / outer two white (on the glide path)
+      for (const [sT, dir] of [[0, 1], [L, -1]]) { const s = sT + dir * 320;
+        for (let k = 0; k < 4; k++) { const o = dir * (hw + 15 + 9 * k), [x, y] = P(s, o), g = gz(x, y) + 0.05, ra = Math.atan2(fy, fx);
+          K.box(x, y, g, 1.0, 1.8, 0.35, stemM, { a: ra, c: true }); K.box(x, y, g + 0.35, 1.2, 2.0, 0.75, mat(0xd8d4c8), { a: ra, c: true, top: true });
+          const col = k < 2 ? RED_L : WHITE_L; for (const v of [-0.5, 0.5]) { const [lx, ly] = P(s - dir * 0.66, o + v); lens(lx, ly, g + 0.55, 0.34, col); } } }
+      // approach light row on the main runway (both ends): 5-light crossbars every 30 m out to 420 m, a 30 m bar at 300 m
+      if (hw > 25) for (const [sT, dir] of [[0, -1], [L, 1]]) { const gT = gz(...P(sT, 0)) + 0.6;
+        for (let k = 1; k <= 14; k++) { const s = sT + dir * 30 * k, [x, y] = P(s, 0), g = gz(x, y); if (g < 2.0 || nearRoad(x, y, 4) || inBld(x, y)) continue;
+          const top = Math.max(g + 0.8, gT), half = k === 10 ? 15 : 2.25;
+          K.cyl(x, y, g, 0.09, top - g, steel, { c: true, seg: 6 }); K.box(x, y, top - 0.08, 0.12, half * 2 + 0.3, 0.12, steel, { a: Math.atan2(fy, fx) });
+          for (let o = -half; o <= half + 0.01; o += (k === 10 ? 1.5 : 1.125)) { const [lx, ly] = P(s, o); lens(lx, ly, top + 0.04, 0.3, WHITE_L); } } }
+    });
+    // taxi signs + hold bars where taxiways meet a runway
+    const tws = A.taxiways.map((t, i) => ({ t, i })); let li = 2;
+    const letter = (t) => { if (t.w >= 23) { const p = t.pts, d = Math.hypot(p[p.length - 1][0] - p[0][0], p[p.length - 1][1] - p[0][1]); return Math.abs(p[p.length - 1][0] - p[0][0]) / d > 0.8 ? 'A' : 'B'; } return 'CDEFGHJKLMNPQRSTU'[(li++ - 2) % 17]; };
+    const holdM = mat({ map: signTex(256, 64, '#b0201a', [{ t: '', size: 10 }], { grime: 10 }) });
+    for (const { t } of tws) { const name = letter(t);
+      for (const end of [0, 1]) { const pts = end ? t.pts.slice().reverse() : t.pts; const e = pts[0];
+        for (const r of RW) { if (dS(e[0], e[1], r.a, r.b) > r.hw + 12) continue;
+          // walk out along the taxiway to 45 m past the runway edge
+          let px = e[0], py = e[1], dx = 0, dy = 0, seg = 0, ok = false;
+          for (let step = 0; step < 400; step++) { const q = pts[Math.min(seg + 1, pts.length - 1)]; let vx = q[0] - px, vy = q[1] - py; const Lq = Math.hypot(vx, vy); if (Lq < 1) { if (seg + 2 >= pts.length) break; seg++; continue; }
+            dx = vx / Lq; dy = vy / Lq; px += dx; py += dy; if (dS(px, py, r.a, r.b) >= r.hw + 45) { ok = true; break; } }
+          if (!ok) continue;
+          const ra = Math.atan2(dy, dx), w = t.w;
+          // hold-short marking: two solid (taxiway side) + two dashed (runway side) yellow lines across the taxiway
+          for (const [off, dash] of [[0.9, false], [0.3, false], [-0.3, true], [-0.9, true]]) { const cx = px + dx * off, cy = py + dy * off;
+            if (!dash) rect(yellowM, [cx - dy * w / 2, cy + dx * w / 2], [cx + dy * w / 2, cy - dx * w / 2], 0, w, -0.15, 0.15, LIFT.tw + 0.03);
+            else for (let s = 0; s < w; s += 2.0) rect(yellowM, [cx - dy * w / 2, cy + dx * w / 2], [cx + dy * w / 2, cy - dx * w / 2], s, Math.min(w, s + 1.0), -0.15, 0.15, LIFT.tw + 0.03); }
+          // sign on the pilot's left as they roll toward the runway (heading -d): left of -d is (dy, -dx)
+          const sx = px + dy * (w / 2 + 9), sy = py - dx * (w / 2 + 9), g = gz(sx, sy), rn = `${r === RW[0] ? '27-09' : '15-33'}`;
+          K.box(sx, sy, g, 2.6, 0.25, 0.5, stemM, { a: ra + Math.PI / 2, c: true }); K.box(sx, sy, g + 0.5, 3.0, 0.3, 1.0, signBk, { a: ra + Math.PI / 2, c: true, top: true });
+          const fm = mat({ map: signTex(384, 128, '#141414', [{ t: name, size: 84, color: '#f2c018', x: 64 }, { t: rn, size: 70, color: '#fff', x: 250 }], { grime: 10, draw: (g2) => { g2.fillStyle = '#b01e18'; g2.fillRect(128, 0, 256, 128); } }) });
+          const bm = mat({ map: signTex(128, 128, '#f2c018', [{ t: name, size: 90, color: '#141414' }], { grime: 10 }) });
+          K.plane(sx + dx * 0.16, sy + dy * 0.16, g + 1.0, 3.0, 1.0, fm, Math.atan2(dx, -dy)); K.plane(sx - dx * 0.16, sy - dy * 0.16, g + 1.0, 1.0, 1.0, bm, Math.atan2(-dx, dy));
+        } } }
+    // windsocks: striped orange / white socks on tall masts, white gravel circle at the foot
+    const sockO = mat(0xec6a16), sockW = mat(0xf2f0ea), circleM = decal(mat({ map: T.concrete, tint: 0xe6e2d8 }), 2);
+    const sock = (x, y) => { const g = gz(x, y), wa = 0.65, cx = Math.cos(wa), cy = Math.sin(wa);
+      slab(circleM, Array.from({ length: 14 }, (_, k) => [x + Math.cos(k / 14 * Math.PI * 2) * 6, y + Math.sin(k / 14 * Math.PI * 2) * 6]), LIFT.ap, 4);
+      K.cyl(x, y, g, 0.12, 8.6, steel, { c: true, seg: 6 }); K.cyl(x, y, g + 8.2, 0.55, 0.12, steel, { seg: 8 });
+      for (let k = 0; k < 5; k++) { const r0 = 0.6 - k * 0.07, r1 = 0.6 - (k + 1) * 0.07, d = 0.45 + k * 0.78 + 0.39; K.cyl(x + cx * d, y + cy * d, g + 8.25 - 0.39 - 0.05 * k, r1, 0.78, k % 2 ? sockW : sockO, { r2: r0, rz: Math.PI / 2, a: wa, seg: 8, open: true }); } };
+    { const r = RW[0]; if (r) { const s = 260, o = r.hw + 95; sock(r.a[0] + r.fx * s - r.fy * o, r.a[1] + r.fy * s + r.fx * o); } }
+    sock(-1700, 6540);
+    { const r = RW[1]; if (r) { const s = r.L - 260, o = -(r.hw + 80); sock(r.a[0] + r.fx * s - r.fy * o, r.a[1] + r.fy * s + r.fx * o); } }
+    if (LG.p.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(LG.p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(LG.c, 3)); g.computeBoundingSphere();
+      const me = new THREE.Mesh(g, glowM); me.name = 'airport-lights'; me.frustumCulled = false; grp.add(me); }
   }
   // parking lots
   for (const p of A.parking || []) slab(pkM, p.f, LIFT.pk, 5);
@@ -173,11 +314,24 @@ export function buildAirport({ root, S, ground, T, col, A }) {
   // ================= roads (Airport Drive loop, Airport Road, Wayne Hicks Lane, airside service track) =================
   try { grp.add(buildRoadTile(A.roads.filter(r => r.k !== 'service'), ground, T)); } catch (e) { console.warn('airport roads', e); }
   // service lanes (curb lanes, lot access, the airside perimeter track): buildRoadTile drops service ways outside car corridors
-  const svcM = decal(mat({ map: T.asphalt_old || T.asphalt, tint: 0xb4b0a8 }), 1);
+  const svcM = decal(mat({ map: T.concrete, tint: 0xa8a6a0 }), 1);
   for (const r of A.roads) if (r.k === 'service') ribbon(svcM, r.pts, Math.max(5, r.w), LIFT.tw - 0.02, 8);
 
-  // ================= buildings: hangars, ops, FBOs (OSM footprints, flat roofs) =================
-  try { grp.add(buildBuildings({ buildings: A.buildings, tint: {} }, ground, T, col, () => true).group); } catch (e) { console.warn('airport bld', e); }
+  // ================= buildings: hangars, ops, FBOs (OSM footprints) — m55: per-building cladding / roof colours, some low gables =================
+  const hB = (n) => { const v = Math.sin(n * 12.9898 + 4.1) * 43758.5453; return v - Math.floor(v); };
+  const PALW = [0xc9ced2, 0xe6dec8, 0xb4c4ae, 0xdcd8d0, 0xa8b8ca, 0xeeece6, 0xc9b89c, 0x9fa9b0, 0xd6c8a8, 0xb9bec2];
+  const PALR = [0xdcdedc, 0xa65a46, 0x7e988a, 0xf0f0ea, 0x707274, 0xb9bdbe, 0x5f7f9c, 0xc8c2b4];
+  const BLD = A.buildings.map((b, i) => { const id = b.id ?? (900000 + i), h1 = hB(id % 99991), h2 = hB(id % 7919 + 3), h3 = hB(id % 104729 + 11), o = { ...b, id };
+    o.c = PALW[Math.floor(h1 * PALW.length)]; o.rc = PALR[Math.floor(h2 * PALR.length)];
+    if (b.hangar) { o.cl = h3 < 0.5 ? 15 : 3; o.vs = 6; if (b.f.length === 4 && h3 > 0.35) { o.r = 'gable'; o.p = 9 + Math.round(h1 * 6); } }
+    else { o.cl = [13, 7, 15, 11, 2, 3, 13][Math.floor(h3 * 7)]; if (o.cl === 11) o.c = 0xf4ece4; }
+    return o; });
+  try { grp.add(buildBuildings({ buildings: BLD, tint: {} }, ground, T, col, () => true).group); } catch (e) { console.warn('airport bld', e); }
+  // rooftop plant on the flat roofs, a few skylight strips on big flat hangars
+  for (const b of BLD) { if (b.r === 'gable') continue; const f = b.f; let ar = 0, cx = 0, cy = 0; for (let i = 0; i < f.length; i++) { const p = f[i], q = f[(i + 1) % f.length]; ar += p[0] * q[1] - q[0] * p[1]; cx += p[0]; cy += p[1]; } ar = Math.abs(ar) / 2; cx /= f.length; cy /= f.length;
+    if (ar < 250) continue; let gmin = 1e9; for (const v of f) gmin = Math.min(gmin, gz(v[0], v[1])); const top = gmin + b.e, e0 = f[0], e1 = f[1], ea = Math.atan2(e1[1] - e0[1], e1[0] - e0[0]);
+    const n = ar > 1500 ? 3 : ar > 700 ? 2 : 1; for (let k = 0; k < n; k++) { const ox = (hB(b.id + k * 7) - 0.5) * Math.sqrt(ar) * 0.35, oy = (hB(b.id + k * 13 + 1) - 0.5) * Math.sqrt(ar) * 0.35, x = cx + ox, y = cy + oy; if (!pip(x, y, f)) continue;
+      K.box(x, y, top, 2.6 + hB(b.id + k) * 2, 1.8 + hB(b.id + k + 5) * 1.4, 1.2 + hB(b.id + k + 9) * 0.8, k % 2 ? concD : steel, { a: ea, c: true, top: true }); } }
   // hangar doors on the face nearest the airside
   const airPts = []; for (const t of A.taxiways) for (const p of t.pts) airPts.push(p); for (const ap of A.aprons) for (const p of ap.f) airPts.push(p);
   const doorM = mat({ map: T.steel, tint: 0x7f8a92 });
@@ -226,24 +380,144 @@ export function buildAirport({ root, S, ground, T, col, A }) {
   // landside face: the long straight SE edge
   let LS = null; for (let i = 0; i < TF.length; i++) { const p = TF[i], q = TF[(i + 1) % TF.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (!LS || L > LS.L) { const mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2; if (mx - tc[0] - (my - tc[1]) > 0) LS = { p, q, L, mx, my }; } }
   if (LS) {
-    const a = Math.atan2(LS.q[1] - LS.p[1], LS.q[0] - LS.p[0]), ux = Math.cos(a), uy = Math.sin(a); let nx = uy, ny = -ux; if ((LS.mx - tc[0]) * nx + (LS.my - tc[1]) * ny < 0) { nx = -nx; ny = -ny; }
-    const cz = gz(LS.mx + nx * 6, LS.my + ny * 6);
-    // canopy over the curb (walkable / skateable top), columns with colliders
-    const cl = Math.min(80, LS.L - 10);
-    K.box(LS.mx + nx * 4.5, LS.my + ny * 4.5, cz + 4.4, cl, 9, 0.5, conc, { a, top: true });
-    K.box(LS.mx + nx * 8.9, LS.my + ny * 8.9, cz + 4.2, cl, 0.25, 0.9, trimR, { a });
-    for (let s = -cl / 2 + 3; s <= cl / 2 - 3 + 0.01; s += 10) { const x = LS.mx + ux * s + nx * 8.2, y = LS.my + uy * s + ny * 8.2; K.cyl(x, y, cz, 0.28, 4.4, steel, { c: true, seg: 8 }); }
-    // sign band above the canopy: parody name, never the real one
+    // m55: the frontage is one straight run of the footprint, s 0..114 from its NE corner (P0). o = metres out from the glass.
+    const P0 = [-1871.5, 6206.3], ux = -0.6753730, uy = -0.7374763, nx = -uy, ny = ux, a = Math.atan2(uy, ux);
+    const F = (s, o) => [P0[0] + ux * s + nx * o, P0[1] + uy * s + ny * o];
+    const gF = (s, o) => { const [x, y] = F(s, o); return gz(x, y); };
+    const faceOut = Math.atan2(nx, -ny), faceIn = Math.atan2(-nx, ny), faceUp = Math.atan2(-ux, uy), faceDn = Math.atan2(ux, -uy);
+    const sl = (mt, pts, lift, uvs = 6) => slab(mt, pts.map(([s, o]) => F(s, o)), lift, uvs, 12);
+    const quadSO = (mt, s0, s1, o0, o1, lift) => { const n = Math.max(1, Math.ceil((s1 - s0) / 20)), m = Math.max(1, Math.ceil((o1 - o0) / 20));
+      for (let i = 0; i < n; i++) for (let k = 0; k < m; k++) { const sa = s0 + (s1 - s0) * i / n, sb = s0 + (s1 - s0) * (i + 1) / n, oa = o0 + (o1 - o0) * k / m, ob = o0 + (o1 - o0) * (k + 1) / m;
+        const P = (s, o) => { const [x, y] = F(s, o); return [V(x, y, gz(x, y) + lift), [x / 4, y / 4]]; };
+        const [p1, u1] = P(sa, oa), [p2, u2] = P(sb, oa), [p3, u3] = P(sb, ob), [p4, u4] = P(sa, ob);
+        Bt.quad(mt, p1, p2, p3, p4, u1, u2, u3, u4); } };
+    const curbM = decal(mat({ map: T.asphalt, tint: 0xb0aea8 }), 1), lotM = decal(mat({ map: T.concrete, tint: 0xb4b2ac }), 1);
+    const walkM = mat({ map: T.concrete, tint: 0xcdc6b6 }), kerbM = mat({ map: T.concrete, tint: 0xb8b2a4 }), blueS = mat(0x1d4f8a);
+    const RL = 0.22, ML = RL + 0.03;   // road / paint lift
+    // --- curb road: departures/arrivals lanes peel off Airport Drive at both ends and run along the glass
+    sl(curbM, [[-60, 28.6], [-40, 9.8], [140, 9.8], [153, 30.2], [137, 26.2], [-16, 26.2], [-43, 26.4], [-52, 27.4]], RL, 6);
+    for (const o of [13.5, 17.1]) for (let s = -32; s < 134; s += 9) quadSO(whiteM, s, s + 3.2, o - 0.08, o + 0.08, ML);
+    quadSO(yellowM, -30, 132, 20.45, 20.6, ML);
+    // zebra crossings: curb road + median gap + Airport Drive, into the short-term lot
+    const XW = [12, 54, 98];
+    for (const c of XW) for (let o = 10.3; o < 33.6; o += 1.25) quadSO(whiteM, c - 1.7, c + 1.7, o, o + 0.62, ML + 0.01);
+    // --- sidewalk under the canopy (raised, skateable), kerb face to the curb lane
+    for (let s0 = -34; s0 < 116; s0 += 30) { const s1 = Math.min(116, s0 + 30), sm = (s0 + s1) / 2, [x, y] = F(sm, 1.55);
+      let g0 = 1e9, g1 = -1e9; for (const s of [s0, sm, s1]) for (const o of [-6.5, 9.6]) { const g = gF(s, o); g0 = Math.min(g0, g); g1 = Math.max(g1, g); }
+      K.box(x, y, g0 - 0.2, s1 - s0, 16.1, (g0 + g1) / 2 + 0.42 - (g0 - 0.2), walkM, { a, top: true, rep: 4 }); }
+    K.grind?.('rail_abs', [[...F(-34, 9.6), gF(-34, 9.6) + 0.42], [...F(116, 9.6), gF(116, 9.6) + 0.42]]);
+    // --- median island with gaps at the crossings, lamp standards
+    { const cuts = [-22, ...XW.flatMap(c => [c - 2.4, c + 2.4]), 126];
+      for (let i = 0; i < cuts.length; i += 2) { const s0 = cuts[i], s1 = cuts[i + 1], sm = (s0 + s1) / 2, [x, y] = F(sm, 22.7), g = Math.min(gF(s0, 22.7), gF(s1, 22.7));
+        K.box(x, y, g - 0.1, s1 - s0, 3.6, 0.52 + (gF(sm, 22.7) - g), kerbM, { a, top: true, c: true, zBot: g - 0.3 }); } }
+    for (const s of [-12, 33, 76, 118]) { const [x, y] = F(s, 22.7), g = gF(s, 22.7) + 0.42; K.cyl(x, y, g, 0.13, 9.0, steel, { c: true, seg: 6 }); K.box(x + nx * 0.9, y + ny * 0.9, g + 8.8, 2.2, 0.5, 0.25, dark, { a: a + Math.PI / 2 }); K.box(x - nx * 0.9, y - ny * 0.9, g + 8.8, 2.2, 0.5, 0.25, dark, { a: a + Math.PI / 2 }); }
+    // --- canopy along the whole frontage (skateable top), columns, fascia trim
+    const cs = 51, cl = 118, [ccx, ccy] = F(cs, 4.5), cz = gF(cs, 6) + 0.42;
+    K.box(ccx, ccy, cz + 4.4, cl, 9, 0.5, conc, { a, top: true });
+    { const [x, y] = F(cs, 8.9); K.box(x, y, cz + 4.2, cl, 0.25, 0.9, trimR, { a }); }
+    for (let s = cs - cl / 2 + 3; s <= cs + cl / 2 - 3 + 0.01; s += 10) { const [x, y] = F(s, 8.2); K.cyl(x, y, gF(s, 8.2) + 0.42, 0.28, cz + 4.4 - gF(s, 8.2) - 0.42, steel, { c: true, seg: 8 }); }
+    // name band on the glass above the canopy (parody name only)
     const sg = signTex(1024, 96, '#1f2c42', [{ t: 'EXE  INTERNATIONAL  AIRPORT', size: 62, color: '#f1ede2' }], { grime: 60 });
-    const sm = mat({ map: sg });
-    K.plane(LS.mx + nx * 0.2, LS.my + ny * 0.2, tmin + 7.6, 40, 3.75, sm, Math.atan2(nx, -ny));
-    // curb: low skateable kerb + bollards; flagpoles (Canada + Métis) on the island
-    K.box(LS.mx + nx * 9.6, LS.my + ny * 9.6, cz, cl, 0.35, 0.16, conc, { a, c: false, top: true });
-    K.grind?.('rail_abs', [[LS.mx - ux * cl / 2 + nx * 9.6, LS.my - uy * cl / 2 + ny * 9.6, cz + 0.16], [LS.mx + ux * cl / 2 + nx * 9.6, LS.my + uy * cl / 2 + ny * 9.6, cz + 0.16]]);
-    const fx0 = LS.mx + nx * 22, fy0 = LS.my + ny * 22;
-    try { grp.add(buildFlagpoles(ground, [{ x: fx0 - ux * 6, y: fy0 - uy * 6, h: 10, flag: 'canada', yaw: 0.7 }, { x: fx0, y: fy0, h: 10, flag: 'metis', yaw: 0.7 }, { x: fx0 + ux * 6, y: fy0 + uy * 6, h: 10, flag: 'canada', yaw: 0.7 }], col)); } catch (e) { console.warn('airport flags', e); }
-    A._front = { x: LS.mx, y: LS.my, nx, ny, ux, uy };
+    { const [x, y] = F(cs, 0.2); K.plane(x, y, tmin + 7.6, 40, 3.75, mat({ map: sg }), faceOut); }
+    // entrance doors (dark glass + frames) and hanging DEPARTURES / ARRIVALS boards under the canopy edge
+    for (const s of [16, 36, 72, 92]) { const [x, y] = F(s, 0.25), g = gF(s, 1) + 0.42; K.box(x, y, g, 6.2, 0.3, 3.0, glassM, { a }); K.box(x, y, g + 3.0, 6.6, 0.4, 0.35, steel, { a }); K.box(x, y, g, 0.2, 0.4, 3.0, steel, { a }); }
+    const boardM = (t, c) => mat({ map: signTex(512, 96, '#1b2433', [{ t, size: 52, color: c }], { grime: 30 }) });
+    for (const [s, t, c] of [[26, 'DEPARTURES', '#f2c94c'], [82, 'ARRIVALS', '#f1ede2']]) { const [x, y] = F(s, 8.95); const z = cz + 3.0;
+      K.box(x, y, z, 7.4, 0.25, 1.35, dark, { a }); K.plane(x + nx * 0.14, y + ny * 0.14, z + 0.68, 7.0, 1.3, boardM(t, c), faceOut); K.plane(x - nx * 0.14, y - ny * 0.14, z + 0.68, 7.0, 1.3, boardM(t, c), faceIn);
+      K.box(x - ux * 3, y - uy * 3, z + 1.35, 0.08, 0.08, cz + 4.4 - z - 1.35, steel); K.box(x + ux * 3, y + uy * 3, z + 1.35, 0.08, 0.08, cz + 4.4 - z - 1.35, steel); }
+    // flagpoles on the island just past the canopy (Canada, Métis, Canada)
+    { const [fx0, fy0] = F(-26, 3); try { grp.add(buildFlagpoles(ground, [{ x: fx0 - ux * 5, y: fy0 - uy * 5, h: 10, flag: 'canada', yaw: 0.7 }, { x: fx0, y: fy0, h: 10, flag: 'metis', yaw: 0.7 }, { x: fx0 + ux * 5, y: fy0 + uy * 5, h: 10, flag: 'canada', yaw: 0.7 }], col)); } catch (e) { console.warn('airport flags', e); } }
+    // taxi stand (arrivals end) + transit shelter (departures end)
+    { const [x, y] = F(108, 8.6), g = gF(108, 8.6) + 0.42; K.cyl(x, y, g, 0.06, 3.0, steel, { c: true, seg: 6 });
+      const tm = mat({ map: signTex(256, 128, '#e8b81c', [{ t: 'TAXI', size: 74, color: '#151515' }], { grime: 20 }) });
+      K.plane(x + nx * 0.05, y + ny * 0.05, g + 2.6, 1.0, 0.5, tm, faceOut); K.plane(x - nx * 0.05, y - ny * 0.05, g + 2.6, 1.0, 0.5, tm, faceIn); }
+    { const s = -15, [x, y] = F(s, 6.6), g = gF(s, 6.6) + 0.42, frame = mat(0x3a4048), gl = mat(0x8fa4ae);
+      K.box(x, y, g + 2.3, 4.6, 1.8, 0.12, frame, { a, top: true }); K.box(x - nx * 0.85, y - ny * 0.85, g, 4.6, 0.06, 2.3, gl, { a, c: true });
+      for (const sg of [-1, 1]) K.box(x + ux * 2.25 * sg, y + uy * 2.25 * sg, g, 0.08, 1.8, 2.3, gl, { a, c: true });
+      K.box(x - nx * 0.4, y - ny * 0.4, g + 0.45, 3.2, 0.4, 0.06, steel, { a, top: true });
+      const [px, py] = F(s + 3.4, 8.9); K.cyl(px, py, g, 0.05, 2.8, steel, { c: true, seg: 6 });
+      const bm = mat({ map: signTex(256, 128, '#1d4f8a', [{ t: 'TRANSIT', size: 46, color: '#fff', y: 46 }, { t: 'AIRPORT · DOWNTOWN', size: 22, color: '#d8e4f0', y: 96 }], { grime: 20 }) });
+      K.plane(px + ux * 0.04, py + uy * 0.04, g + 2.4, 0.9, 0.45, bm, faceDn); K.plane(px - ux * 0.04, py - uy * 0.04, g + 2.4, 0.9, 0.45, bm, faceUp); }
+    // entry gantry over the split, read by drivers coming down Airport Drive
+    { const s = -46, z0 = gF(s, 20); const [x1, y1] = F(s, 6), [x2, y2] = F(s, 35.5);
+      K.cyl(x1, y1, gF(s, 6), 0.22, 6.4, steel, { c: true, seg: 8 }); K.cyl(x2, y2, gF(s, 35.5), 0.22, 6.4, steel, { c: true, seg: 8 });
+      const [bx, by] = F(s, 20.75); K.box(bx, by, z0 + 6.0, 0.4, 29.5, 0.4, steel, { a });
+      const gm = mat({ map: signTex(1024, 128, '#1f5a3a', [{ t: 'DEPARTURES · ARRIVALS  ↙       P1 SHORT-TERM  ↘', size: 46, color: '#f2f2ea' }], { border: '#e8e8e0', bw: 4, grime: 30 }) });
+      K.plane(bx - ux * 0.25, by - uy * 0.25, z0 + 5.4, 16, 2.0, gm, faceUp); K.box(bx, by, z0 + 4.4, 0.3, 16.2, 2.05, dark, { a }); }
+    // --- P1 short-term lot right across the drive: kerbed, striped, lit, signed
+    sl(lotM, [[-34, 34.4], [140, 34.4], [140, 68], [-34, 68]], RL, 5);
+    { const cuts = [-25, ...XW.flatMap(c => [c - 2.2, c + 2.2]), 131];
+      for (let i = 0; i < cuts.length; i += 2) { const s0 = cuts[i], s1 = cuts[i + 1], [x, y] = F((s0 + s1) / 2, 34.75), g = Math.min(gF(s0, 34.75), gF(s1, 34.75)); K.box(x, y, g, s1 - s0, 0.7, RL + 0.16 + Math.abs(gF(s0, 34.75) - gF(s1, 34.75)) * 0.5, kerbM, { a, top: true }); } }
+    { const [x, y] = F(53, 68.2); K.box(x, y, gF(53, 68.2) - 0.1, 174, 5.4, RL + 0.26, walkM, { a, top: true }); }
+    const ROWS = [[35.4, 40.9], [47.9, 53.4], [53.4, 58.9]], skip = (s) => (s > 12.5 && s < 23) || XW.some(c => Math.abs(s - c) < 2.3);
+    const stalls = [];
+    for (const [o0, o1] of ROWS) { for (let s = -24; s <= 130; s += 2.7) { quadSO(whiteM, s - 0.06, s + 0.06, o0, o1, ML); const sc = s + 1.35; if (sc < 130 && !skip(sc) && !skip(s) && !skip(s + 2.7)) stalls.push([sc, (o0 + o1) / 2, o0 < 47 ? 1 : (o0 < 53 ? -1 : 1)]); } }
+    quadSO(whiteM, -24, 130, 53.34, 53.46, ML);
+    for (const c of XW) for (let o = 35.6; o < 66; o += 1.25) quadSO(whiteM, c - 1.2, c + 1.2, o, o + 0.62, ML);   // walkways through the lot
+    for (const s of [-10, 32, 76, 118]) for (const o of [44.4, 62.4]) { const [x, y] = F(s, o), g = gF(s, o) + RL; K.box(x, y, g, 0.7, 0.7, 0.6, concD, { c: true, top: true }); K.cyl(x, y, g + 0.6, 0.11, 8.4, steel, { c: true, seg: 6 }); K.box(x, y, g + 9.0, 1.6, 0.5, 0.25, dark, { a }); }
+    { const pm = mat({ map: signTex(256, 256, '#1d4f8a', [{ t: 'P1', size: 120, color: '#fff', y: 96 }, { t: 'SHORT-TERM', size: 34, color: '#fff', y: 186 }, { t: '$2 / 30 MIN', size: 26, color: '#cfe0f2', y: 226 }], { border: '#fff', bw: 6, grime: 20 }) });
+      for (const s of [-30, 136]) { const [x, y] = F(s, 37.2), g = gF(s, 37.2) + RL; K.cyl(x - ux * 0.8, y - uy * 0.8, g, 0.06, 3.4, steel, { c: true, seg: 6 }); K.cyl(x + ux * 0.8, y + uy * 0.8, g, 0.06, 3.4, steel, { c: true, seg: 6 });
+        K.plane(x - nx * 0.05, y - ny * 0.05, g + 2.6, 1.9, 1.9, pm, faceIn); K.plane(x + nx * 0.05, y + ny * 0.05, g + 2.6, 1.9, 1.9, pm, faceOut); }
+      const [x, y] = F(-20, 66.2), g = gF(-20, 66.2) + RL + 0.26; K.box(x, y, g, 1.0, 0.7, 1.6, blueS, { a, c: true, top: true }); K.box(x, y, g + 1.6, 1.2, 0.9, 0.12, dark, { a }); }   // pay station
+    A._front = { x: F(cs, 0)[0], y: F(cs, 0)[1], nx, ny, ux, uy, F, stalls, RL };
   }
+  // ================= m55: hangar forecourts, airside perimeter fence, work vehicles, car spots (for data/east/parked.json) =================
+  const CARS = [];
+  {
+    const dS = (x, y, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / L2)); return Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t); };
+    const inAnyB = (x, y, m = 0) => A.buildings.some(b => pip(x, y, b.f)) || pip(x, y, A.terminal.f);
+    const nearTw = (x, y, m) => A.taxiways.some(t => { for (let k = 0; k < t.pts.length - 1; k++) if (dS(x, y, t.pts[k], t.pts[k + 1]) < t.w / 2 + m) return true; return false; }) || A.runways.some(r => dS(x, y, r.a, r.b) < r.w / 2 + 12 + m);
+    const nearRd = (x, y, m) => A.roads.some(r => { if (!r.pts) return false; for (let k = 0; k < r.pts.length - 1; k++) if (dS(x, y, r.pts[k], r.pts[k + 1]) < (r.w || 6) / 2 + m) return true; return false; });
+    const inApron = (x, y) => A.aprons.some(ap => pip(x, y, ap.f));
+    // concrete forecourt in front of each hangar door, out toward the taxiway
+    for (const b of A.buildings) { if (!b.hangar) continue; const f = b.f; let best = null;
+      for (let i = 0; i < f.length; i++) { const p = f[i], q = f[(i + 1) % f.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (L < 10) continue; const mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
+        let d = 1e9; for (const s of airPts) d = Math.min(d, Math.hypot(s[0] - mx, s[1] - my)); if (!best || d < best.d) best = { d, p, q, L, mx, my }; }
+      if (!best) continue; let cx = 0, cy = 0; for (const v of f) { cx += v[0]; cy += v[1]; } cx /= f.length; cy /= f.length;
+      const { p, q, mx, my } = best, ex = (q[0] - p[0]) / best.L, ey = (q[1] - p[1]) / best.L; let nx = ey, ny = -ex; if ((mx - cx) * nx + (my - cy) * ny < 0) { nx = -nx; ny = -ny; }
+      const D = Math.min(28, Math.max(10, best.d - 4)); slab(apM, [[p[0] + nx * 0.2, p[1] + ny * 0.2], [q[0] + nx * 0.2, q[1] + ny * 0.2], [q[0] + nx * D, q[1] + ny * D], [p[0] + nx * D, p[1] + ny * D]], LIFT.ap - 0.01, 6);
+      b._door = { mx, my, nx, ny, ex, ey, L: best.L, D }; }
+    // chain-link fence on the airside line, gapped at every taxiway, apron, road and building it meets
+    const chainM = mat({ map: T.chainlink || T.steel, tint: 0xb8bcbc, alphaTest: 0.35, side: THREE.DoubleSide }), postM = mat(0x8c9094);
+    for (let i = 0; i < AIRSIDE_B.length - 1; i++) { const p = AIRSIDE_B[i], q = AIRSIDE_B[i + 1], L = Math.hypot(q[0] - p[0], q[1] - p[1]), n = Math.ceil(L / 9), ex = (q[0] - p[0]) / L, ey = (q[1] - p[1]) / L, ea = Math.atan2(ey, ex);
+      for (let k = 0; k < n; k++) { const s0 = k * L / n, s1 = (k + 1) * L / n, x0 = p[0] + ex * s0, y0 = p[1] + ey * s0, x1 = p[0] + ex * s1, y1 = p[1] + ey * s1, xm = (x0 + x1) / 2, ym = (y0 + y1) / 2;
+        if ([[x0, y0], [xm, ym], [x1, y1]].some(([x, y]) => nearTw(x, y, 10) || nearRd(x, y, 4) || inAnyB(x, y) || inApron(x, y) || gz(x, y) < 2.5)) continue;
+        const g0 = Math.min(gz(x0, y0), gz(x1, y1));
+        { const pg = new THREE.PlaneGeometry(s1 - s0, 2.5), uv = pg.attributes.uv; for (let j = 0; j < uv.count; j++) uv.setXY(j, uv.getX(j) * (s1 - s0) / 2.4, uv.getY(j) * 2.5 / 2.4); pg.rotateY(ea); pg.translate(xm, g0 + 1.15, -ym); K.geo(pg, chainM); }
+        col.addBox(xm, ym, s1 - s0, 0.12, ea, { zTop: g0 + 2.4, kind: 'wall' });
+        K.box(x0, y0, g0 - 0.1, 0.1, 0.1, 2.75, postM); if (k === n - 1) K.box(x1, y1, g0 - 0.1, 0.1, 0.1, 2.75, postM); } }
+    // work vehicles on the forecourts (box trucks, a tug), never on a lane
+    const boxW = mat(0xeeeeea), cabC = [mat(0x2a4a7a), mat(0xb02a22), mat(0xe8e6e0), mat(0x2e6a3e)];
+    const boxTruck = (x, y, a, k) => { const g = gz(x, y) + LIFT.ap, fx = Math.cos(a), fy = Math.sin(a);
+      K.box(x - fx * 1.0, y - fy * 1.0, g + 0.6, 5.2, 2.4, 2.6, boxW, { a, c: true, top: true }); K.box(x + fx * 2.4, y + fy * 2.4, g + 0.5, 1.8, 2.3, 1.9, cabC[k % 4], { a, c: true, top: true });
+      K.box(x + fx * 3.25, y + fy * 3.25, g + 1.4, 0.06, 2.0, 0.8, glassM, { a });
+      for (const [u, v] of [[2.3, 1.05], [2.3, -1.05], [-2.4, 1.05], [-2.4, -1.05]]) K.cyl(x + fx * u - fy * v, y + fy * u + fx * v, g, 0.45, 0.32, dark, { rz: Math.PI / 2, a: a + Math.PI / 2, seg: 8 }); };
+    let vk = 0;
+    for (const b of A.buildings) { const d = b._door; if (!d) continue; const h = hB(b.id % 7777 + 2);
+      const x = d.mx + d.nx * (d.D * 0.55) + d.ex * d.L * 0.32 * (h < 0.5 ? 1 : -1), y = d.my + d.ny * (d.D * 0.55) + d.ey * d.L * 0.32 * (h < 0.5 ? 1 : -1);
+      if (nearTw(x, y, 4) || inAnyB(x, y)) continue; const a = Math.atan2(d.ey, d.ex) + (h < 0.25 || h > 0.75 ? 0 : Math.PI);
+      if (vk % 3 === 2) { const tg = gz(x, y) + LIFT.ap; K.box(x, y, tg + 0.35, 3.0, 1.6, 0.8, mat(0xd9a414), { a, c: true, top: true }); K.box(x - Math.cos(a) * 0.7, y - Math.sin(a) * 0.7, tg + 1.15, 1.1, 1.4, 0.9, dark, { a, c: true, top: true }); }
+      else boxTruck(x, y, a, vk); vk++;
+      // a staff pickup beside the door
+      const px = d.mx + d.nx * 4 - d.ex * d.L * 0.45 * (h < 0.5 ? 1 : -1), py = d.my + d.ny * 4 - d.ey * d.L * 0.45 * (h < 0.5 ? 1 : -1);
+      if (!nearTw(px, py, 3) && !inAnyB(px, py)) CARS.push({ m: h < 0.5 ? 'f150' : 'silverado', x: px, y: py, a: Math.atan2(d.ny, d.nx) * 180 / Math.PI, c: ['white', 'silver', 'navy', 'maroon', 'black'][vk % 5], lift: LIFT.ap }); }
+    // cars beside the ops / FBO buildings (landside), parallel to their longest wall
+    for (const b of A.buildings) { if (b.hangar) continue; const f = b.f; let best = null; for (let i = 0; i < f.length; i++) { const p = f[i], q = f[(i + 1) % f.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (!best || L > best.L) best = { p, q, L }; }
+      if (!best || best.L < 12) continue; let cx = 0, cy = 0; for (const v of f) { cx += v[0]; cy += v[1]; } cx /= f.length; cy /= f.length;
+      const ex = (best.q[0] - best.p[0]) / best.L, ey = (best.q[1] - best.p[1]) / best.L, mx = (best.p[0] + best.q[0]) / 2, my = (best.p[1] + best.q[1]) / 2; let nx = ey, ny = -ex; if ((mx - cx) * nx + (my - cy) * ny < 0) { nx = -nx; ny = -ny; }
+      const nC = Math.min(5, Math.floor(best.L / 7)); for (let k = 0; k < nC; k++) { const h = hB(b.id % 5003 + k * 3); if (h < 0.3) continue; const s = (k - (nC - 1) / 2) * 3.0, x = mx + ex * s + nx * 4.5, y = my + ey * s + ny * 4.5;
+        if (inAnyB(x, y) || nearTw(x, y, 3) || nearRd(x, y, 1)) continue; CARS.push({ m: ['civic', 'sunfire', 'caravan', 'f150', 'silverado', 'crownvic'][Math.floor(h * 6)], x, y, a: Math.atan2(ny, nx) * 180 / Math.PI + (h > 0.6 ? 180 : 0), c: ['silver', 'white', 'maroon', 'darkgreen', 'navy', 'black', 'champagne', 'red'][Math.floor(hB(k + b.id % 101) * 8)], lift: 0 }); } }
+    // P1 short-term stalls (~55 % full), curb drop-offs and the taxi rank, a few rows in the long-term lot
+    const Fr = A._front; if (Fr) { const { F, stalls, RL, ux, uy, nx, ny } = Fr, hd = Math.atan2(uy, ux) * 180 / Math.PI, nd = Math.atan2(ny, nx) * 180 / Math.PI;
+      const MOD = ['civic', 'sunfire', 'caravan', 'civic', 'crownvic', 'f150', 'silverado', 'sunfire'], COL = ['silver', 'white', 'maroon', 'darkgreen', 'navy', 'black', 'champagne', 'red', 'silver', 'white'];
+      stalls.forEach(([s, o, sd], i) => { const h = hB(i * 3.7 + 1.3); if (h > 0.55) return; const [x, y] = F(s, o); CARS.push({ m: MOD[Math.floor(hB(i + 0.7) * MOD.length)], x, y, a: nd + (sd > 0 ? 180 : 0) + (hB(i + 9.1) - 0.5) * 4, c: COL[Math.floor(hB(i + 4.4) * COL.length)], lift: RL }); });
+      for (const s of [100, 106.6, 113.2]) { const [x, y] = F(s, 11.7); CARS.push({ m: 'crownvic', x, y, a: hd, c: 'yellow', lift: RL }); }
+      for (const [s, m, c] of [[18, 'caravan', 'champagne'], [31, 'civic', 'navy'], [78, 'f150', 'white']]) { const [x, y] = F(s, 11.7); CARS.push({ m, x, y, a: hd, c, lift: RL }); }
+      const big = (A.parking || []).find(p => pip(...F(40, 120), p.f));
+      if (big) for (let o = 80; o < 205; o += 16) for (const oo of [o, o + 5.6]) for (let s = -60; s < 150; s += 2.8) { const [x, y] = F(s, oo), h = hB(s * 1.7 + oo * 3.1); if (h > 0.78 - (oo - 80) / 150 - Math.abs(s - 45) / 260 || !pip(x, y, big.f) || nearRd(x, y, 2) || !pip(...F(s, oo + 3), big.f) || !pip(...F(s, oo - 3), big.f)) continue;
+        CARS.push({ m: MOD[Math.floor(hB(h * 91) * MOD.length)], x, y, a: nd + (oo === o ? 180 : 0), c: COL[Math.floor(hB(h * 37) * COL.length)], lift: LIFT.pk }); } }
+  }
+
   // jet bridges (4 of the 2009 bridges that survive in OSM on the old block)
   const brM = mat({ map: T.steel, tint: 0xb8b4aa });
   for (const br of A.bridges) {
@@ -346,9 +620,7 @@ export function buildAirport({ root, S, ground, T, col, A }) {
     const P = (u, v) => at(u, v);
     const items = [[() => tug, P(-4, -9), hd + Math.PI / 2], [() => cart, P(-8.5, -11), hd], [() => cart, P(-12.3, -11), hd], [() => fuel, P(1.5, -14), hd + 0.15], [() => stairs, P(s.sp.len * 0.36, -s.sp.r - 2.2), hd]];
     for (const [f, [x, y], a] of items) if (!onLane(x, y, 3)) f()(x, y, a); }
-  // windsock by the 27 threshold, clear of the strip
-  { const r = RW[0]; if (r) { const s = 260, o = r.hw + 95, x = r.a[0] + r.fx * s - r.fy * o, y = r.a[1] + r.fy * s + r.fx * o, g = gz(x, y);
-    K.cyl(x, y, g, 0.08, 6, steel, { c: true, seg: 6 }); K.cyl(x + 1.2, y, g + 5.6, 0.45, 2.6, orangeM, { r2: 0.2, rz: Math.PI / 2, seg: 8 }); } }
+  // (m55: windsocks moved to the runway furniture block)
   // entrance monument on Airport Drive
   { const x = -1772, y = 5600, g = gz(x, y), a = Math.PI / 2 - 0.12;
     const sm = mat({ map: signTex(512, 160, '#1f2c42', [{ t: 'EXE', size: 84, color: '#f1ede2', y: 58 }, { t: 'INTERNATIONAL AIRPORT', size: 34, color: '#d6cbb0', y: 122 }], { grime: 40 }) });
@@ -356,5 +628,5 @@ export function buildAirport({ root, S, ground, T, col, A }) {
     const c = Math.cos(a), s = Math.sin(a); for (const sg of [1, -1]) K.plane(x - s * 0.42 * sg, y + c * 0.42 * sg, g + 1.7, 6.0, 1.9, sm, a + (sg > 0 ? Math.PI : 0)); }
 
   Bt.build(grp); K.build(grp);
-  return { grp, runways: RW };
+  return { grp, runways: RW, cars: CARS };
 }
