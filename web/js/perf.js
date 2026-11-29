@@ -12,9 +12,9 @@
 import * as THREE from 'three';
 
 export const PRESETS = {
-  low: { name: 'low', resH: 360, shadow: 512, every: 2, rays: 0 },
-  med: { name: 'med', resH: 540, shadow: 1024, every: 2, rays: 1 },    // default: 540-line PS2-style buffer, shadows refresh at half rate (texel-snapped, static world)
-  high: { name: 'high', resH: 0, shadow: 1024, every: 1, rays: 1 },    // pre-perf1 behaviour (half window res, shadows every frame)
+  low: { name: 'low', resH: 360, shadow: 512, every: 2, rays: 0, look: 0 },   // m62 look: env reflections, wet roads, grime, ground mist (look.js)
+  med: { name: 'med', resH: 540, shadow: 1024, every: 2, rays: 1, look: 1 },    // default: 540-line PS2-style buffer, shadows refresh at half rate (texel-snapped, static world)
+  high: { name: 'high', resH: 0, shadow: 1024, every: 1, rays: 1, look: 1 },    // pre-perf1 behaviour (half window res, shadows every frame)
 };
 export function pickQuality(Q) {
   let n = Q.get('q') || Q.get('quality'); if (!PRESETS[n]) { try { n = localStorage.getItem('exQuality'); } catch (e) { n = null; } } if (!PRESETS[n]) n = 'med';

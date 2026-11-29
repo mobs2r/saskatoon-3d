@@ -225,7 +225,7 @@ export class VehicleManager {
   }
   adopt(k) {   // parked instance -> free Vehicle
     const P = k.proto, g = new THREE.Group(), PAINT = this.cars.userData.PAINT; k.taken = true;
-    if (P.paint) g.add(new THREE.Mesh(P.paint, psxMaterial({ vertexColors: true, side: THREE.DoubleSide, tint: PAINT[k.c.c] ?? 0xcccccc }))); g.add(solidCore(k.dim));
+    if (P.paint) g.add(new THREE.Mesh(P.paint, psxMaterial({ vertexColors: true, side: THREE.DoubleSide, tint: PAINT[k.c.c] ?? 0xcccccc, env: 0.5 }))); g.add(solidCore(k.dim));
     if (P.detail) g.add(new THREE.Mesh(P.detail, Object.assign(psxMaterial({ vertexColors: true, side: THREE.DoubleSide }), { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 })));
     g.traverse(o => o.frustumCulled = false); this.cars.add(g);
     for (const im of [k.ip, k.id, k.ic]) if (im) { im.setMatrixAt(k.i, this.m4); im.instanceMatrix.needsUpdate = true; }
@@ -235,7 +235,7 @@ export class VehicleManager {
   // a free drivable vehicle placed by a setpiece (e.g. the Exhibition pickup with the MG trailer)
   spawn({ m, x, y, a = 0, c = 'white' }) {
     const P = this.cars.userData.protos[m], g = new THREE.Group(), PAINT = this.cars.userData.PAINT;
-    if (P.paint) g.add(new THREE.Mesh(P.paint, psxMaterial({ vertexColors: true, side: THREE.DoubleSide, tint: PAINT[c] ?? 0xcccccc }))); g.add(solidCore(this.cars.userData.DIM[m]));
+    if (P.paint) g.add(new THREE.Mesh(P.paint, psxMaterial({ vertexColors: true, side: THREE.DoubleSide, tint: PAINT[c] ?? 0xcccccc, env: 0.5 }))); g.add(solidCore(this.cars.userData.DIM[m]));
     if (P.detail) g.add(new THREE.Mesh(P.detail, Object.assign(psxMaterial({ vertexColors: true, side: THREE.DoubleSide }), { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 })));
     g.traverse(o => o.frustumCulled = false); this.cars.add(g);
     const v = new Vehicle({ scene: this.scene, ground: this.ground, col: this.col, player: this.player, car: { c: { m, x, y, a, c }, g, dim: this.cars.userData.DIM[m] }, input: this.input });

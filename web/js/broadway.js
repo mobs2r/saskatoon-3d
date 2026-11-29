@@ -130,7 +130,7 @@ export function buildBroadway({ S, ground, T = {}, col }) {
   const asphT = ctex(256, 256, (g, w, h) => { g.fillStyle = '#4c4c4e'; g.fillRect(0, 0, w, h); const r = rng(0.31); for (let i = 0; i < 5000; i++) { const v = 50 + r() * 50 | 0; g.fillStyle = `rgba(${v},${v},${v + 3},0.6)`; g.fillRect(r() * w, r() * h, 1 + r() * 2, 1 + r() * 2); }
     g.strokeStyle = 'rgba(25,25,27,0.55)'; g.lineWidth = 2; for (let i = 0; i < 7; i++) { g.beginPath(); let x = r() * w, y = r() * h; g.moveTo(x, y); for (let k = 0; k < 6; k++) { x += (r() - 0.5) * 40; y += (r() - 0.5) * 40; g.lineTo(x, y); } g.stroke(); }
     for (let i = 0; i < 4; i++) { g.fillStyle = 'rgba(30,30,32,0.35)'; g.fillRect(r() * w, r() * h, 20 + r() * 50, 10 + r() * 30); } }, true);
-  mesh(deck, psxMaterial({ map: T.asphalt || asphT, persp: true }));
+  mesh(deck, psxMaterial({ map: T.asphalt || asphT, persp: true, wet: true }));   // m62 wet asphalt
   // ---------- markings ----------
   const wm = new Geo(), ym = new Geo();
   const stripe = (geo, o, yA, yB, w) => { for (let y = yA; y < yB - 1e-6; y += 3) { const y2 = Math.min(yB, y + 3), P = (yy, oo) => V(cx(yy) + oo, yy, gz(cx(yy) + oo, yy) + DECK + 0.012);

@@ -1,5 +1,6 @@
 // PSX-style materials: vertex snapping, affine texture mapping, per-vertex (Gouraud) lighting, vertex fog.
 import * as THREE from 'three';
+import { envCube, ENV_GLSL } from './envprobe.js';   // m62 static PS2-era env map
 THREE.ColorManagement.enabled = false;   // PSX pipeline works in display space: hex colours are used as-is
 
 export const PSX = {
@@ -19,6 +20,8 @@ export const PSX = {
     // m24 sun pass (sun.js): shadow cascade + broken-overcast cloud mask on the sun term
     uShadowMap: { value: null }, uShadowM: { value: new THREE.Matrix4() }, uShadowOn: { value: 0 }, uShadowTexel: { value: new THREE.Vector2(1 / 2048, 1 / 2048) },
     uShadowTint: { value: new THREE.Color(0.86, 0.93, 1.12) }, uDepthPass: { value: 0 }, uCloud: { value: 0.45 },
+    // m62 look (look.js drives these each frame): static env cube + tint, night window glow, aurora tint, master switch
+    uEnv: { value: null }, uEnvTint: { value: new THREE.Color(0.86, 0.91, 0.99) }, uEnvGlow: { value: new THREE.Color(0, 0, 0) }, uEnvAur: { value: new THREE.Color(0, 0, 0) }, uEnvK: { value: 1 },
   },
 };
 
@@ -30,6 +33,9 @@ uniform vec2 uSnap; uniform vec3 uSunDirV; uniform vec3 uUpV; uniform vec3 uSunC
 uniform vec2 uUvScale; uniform float uWave; uniform vec4 uPL[8]; uniform vec3 uPLc[8];
 varying vec3 vUvw; varying vec3 vLight; varying float vFog; varying vec3 vWorld; varying float vUpN; varying float vCamD;
 uniform mat4 uShadowM; varying vec3 vSunL; varying vec4 vShadowC;
+#ifdef ENVMAP
+varying vec3 vEnvR; varying float vFres;   // m62: per-vertex reflection (PS2 car-paint style)
+#endif
 #ifdef USE_CELL
 attribute float cell; varying float vCell;
 #endif
@@ -66,7 +72,11 @@ void main(){
     sun = 0.6; hemi = 0.8;
   #endif
   vLight = mix(uGround, uSky, hemi) + uSunCol * sun; vSunL = uSunCol * sun;
-  { vec3 wn = normalize((vec4(n, 0.0) * viewMatrix).xyz); vShadowC = uShadowM * vec4(vWorld + wn * 0.22, 1.0); }   // normal-offset (no acne at the low Nov sun)
+  { vec3 wn = normalize((vec4(n, 0.0) * viewMatrix).xyz); vShadowC = uShadowM * vec4(vWorld + wn * 0.22, 1.0);
+  #ifdef ENVMAP
+    { vec3 I = normalize(vWorld - cameraPosition); vEnvR = reflect(I, wn); vFres = pow(1.0 - clamp(dot(-I, wn), 0.0, 1.0), 3.0); }   // m62
+  #endif
+  }   // normal-offset (no acne at the low Nov sun)
   for (int i = 0; i < 8; i++) { float dd = distance(vWorld, uPL[i].xyz) / uPL[i].w; float a = clamp(1.0 - dd, 0.0, 1.0); vLight += uPLc[i] * a * a * (0.55 + 0.45 * hemi); }
   // vertex snapping to a low-res grid
   vec4 p = gl_Position;
@@ -92,13 +102,25 @@ void main(){
     vCell = cell;
   #endif
 }`;
-const FRAG = /* glsl */`
+const FRAG = /* glsl */`   // m62: ENV_GLSL interpolated below (envprobe.js)
 uniform sampler2D map; uniform vec3 tint; uniform float uAlphaTest; uniform vec3 uFogCol; uniform float uSnow; uniform float uTime;
 uniform vec2 uAtlas; // cells per row/col
 varying vec3 vUvw; varying vec3 vLight; varying float vFog; varying vec3 vWorld; varying float vUpN; varying float vCamD;
 #include <color_pars_fragment>
 uniform sampler2D uShadowMap; uniform float uShadowOn; uniform vec2 uShadowTexel; uniform vec3 uShadowTint; uniform float uDepthPass; uniform float uCloud;
 varying vec3 vSunL; varying vec4 vShadowC;
+#if defined(ENVMAP) || defined(WET)
+${ENV_GLSL}
+#endif
+#ifdef ENVMAP
+uniform float uEnvAmt; varying vec3 vEnvR; varying float vFres;
+#endif
+#ifdef WET
+uniform vec4 uPL[8]; uniform vec3 uPLc[8];
+#endif
+#if defined(GRIME) && !defined(ENVMAP) && !defined(WET)
+uniform float uEnvK;
+#endif
 float psxHash2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float psxNoise2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(psxHash2(i),psxHash2(i+vec2(1,0)),f.x), mix(psxHash2(i+vec2(0,1)),psxHash2(i+vec2(1,1)),f.x), f.y); }
 vec3 sunLight(vec3 L){
@@ -145,12 +167,12 @@ void main(){
   #ifdef FOLIAGE
     if (vCamD < 3.2) discard;        // don't let branch cards fill the screen when the camera is in a tree
   #endif
-  vec3 col = t.rgb * tint;
+  vec3 col = t.rgb * tint; float glassM = 0.0;
   #ifdef FROST
     // window glass in the facade atlas (dark, bluish pixels): frosted white haze, heavier toward the pane corners
     float gl = step(t.r + 0.03, t.b) * step(max(t.r, max(t.g, t.b)), 0.55);
     vec2 fq = abs(fract(uv * 16.0) - 0.5) * 2.0; float edgeF = smoothstep(0.35, 1.0, max(fq.x, fq.y));
-    col = mix(col, vec3(0.80, 0.84, 0.88), gl * (0.38 + 0.3 * edgeF));
+    col = mix(col, vec3(0.80, 0.84, 0.88), gl * (0.38 + 0.3 * edgeF)); glassM = gl;
   #endif
   #if defined(USE_COLOR) || defined(USE_INSTANCING_COLOR)
     #ifdef SKINSAFE
@@ -160,7 +182,39 @@ void main(){
     #endif
     col *= vColor.rgb;
   #endif
+  #ifdef GRIME
+  if (uEnvK > 0.001) {   // m62 grime: height above the footprint's lowest ground = v * metres-per-v (v is linear in height on these walls)
+    vec2 r0 = vUvw.xy / vUvw.z; float gy = length(vec2(dFdx(vWorld.y), dFdy(vWorld.y))), gv = length(vec2(dFdx(r0.y), dFdy(r0.y)));
+    float hgt = r0.y * clamp(gy / max(gv, 1e-5), 2.0, 16.0); float sx = vWorld.x + vWorld.z;
+    float gr = smoothstep(1.2 + 0.8 * psxNoise2(vec2(sx * 1.3, 0.5)), 0.0, hgt) * uEnvK;
+    float rs = smoothstep(0.62, 0.9, psxNoise2(vec2(sx * 2.7, hgt * 0.12))) * smoothstep(0.0, 2.0, hgt) * uEnvK;   // faint rain streaks
+    col *= (1.0 - 0.38 * gr - 0.08 * rs) * mix(vec3(1.0), vec3(0.94, 0.95, 0.90), gr); }
+  #endif
   vec3 Ls = sunLight(vLight); col *= Ls;
+  #ifdef ENVMAP
+  if (uEnvK > 0.001) {
+  #ifdef FROST
+    if (glassM > 0.0) { vec3 Nf = normalize(cross(dFdx(vWorld), dFdy(vWorld))); vec3 I = normalize(vWorld - cameraPosition); if (dot(Nf, I) > 0.0) Nf = -Nf;   // m62 storefront glass
+      float fr = pow(1.0 - clamp(dot(-I, Nf), 0.0, 1.0), 2.0); col = mix(col, psxEnv(reflect(I, Nf)) * 0.92, glassM * uEnvK * uEnvAmt * (0.22 + 0.6 * fr)); }
+  #else
+    col = mix(col, psxEnv(normalize(vEnvR)), clamp(uEnvK * uEnvAmt * (0.10 + 0.75 * vFres), 0.0, 0.8));   // m62 car paint
+  #endif
+  }
+  #endif
+  #ifdef WET
+  if (uEnvK > 0.001) {   // m62 wet asphalt: damp everywhere, noise puddles mirror the env map; night lamp glints from the 8 nearest point lights
+    vec2 wq = vWorld.xz; float pn = psxNoise2(wq * 0.26) * 0.6 + psxNoise2(wq * 0.9 + 7.3) * 0.4;
+    float pud = smoothstep(0.64, 0.70, pn) * smoothstep(70.0, 25.0, vCamD);
+    vec3 I = normalize(vWorld - cameraPosition);
+    vec2 rip = (vec2(psxNoise2(wq * 2.1 + uTime * 0.6), psxNoise2(wq * 2.1 - uTime * 0.5 + 3.7)) - 0.5) * 0.08 * pud;
+    vec3 R = reflect(I, normalize(vec3(rip.x, 1.0, rip.y))); float fr = 0.05 + 0.95 * pow(1.0 - clamp(-I.y, 0.0, 1.0), 5.0);
+    vec3 refl = psxEnv(R) * 0.72;
+    vec3 gl3 = vec3(0.0); float nt = clamp(uEnvGlow.r / 0.9, 0.0, 1.0);
+    if (uEnvGlow.r > 0.01) for (int i = 0; i < 8; i++) { vec3 Ld = uPL[i].xyz - vWorld; float dl = length(Ld) + 1e-3; gl3 += uPLc[i] * pow(max(dot(R, Ld / dl), 0.0), 14.0) * clamp(1.0 - dl / (uPL[i].w * 4.0), 0.0, 1.0) * 3.0; }
+    float halo = smoothstep(0.55, 0.64, pn) * smoothstep(70.0, 25.0, vCamD);   // damp ring round each puddle
+    col *= 1.0 - (0.05 + 0.30 * pud + 0.10 * halo) * uEnvK * (1.0 - 0.75 * clamp(uEnvGlow.r / 0.9, 0.0, 1.0));   // night: no black holes
+    col = mix(col, refl, clamp(uEnvK * (0.08 + 0.6 * pud) * fr * (1.0 - 0.6 * nt), 0.0, 0.5)) + gl3 * uEnvK * (0.15 + 0.85 * pud) * (0.3 + 0.7 * fr); }
+  #endif
   #ifdef SNOW
     // very light dusting only on up-facing surfaces (roofs), patchy
     float sn = smoothstep(0.75, 0.95, vUpN) * smoothstep(0.62, 0.8, vnoise(vWorld.xz * 0.35) * 0.7 + vnoise(vWorld.xz * 1.7) * 0.3) * uSnow;
@@ -185,7 +239,10 @@ export function psxMaterial(opts = {}) {
   if (opts.frost) defines.FROST = '';
   if (opts.blend) defines.BLEND = '';
   if (opts.fogK != null) defines.FOGK = '';
-  if (opts.upFlat) defines.UPFLAT = '';   // m51: shore patches only — light as if the normal is up
+  if (opts.upFlat) defines.UPFLAT = '';
+  if (opts.env) defines.ENVMAP = '';   // m62: env reflection (car paint; with frost: storefront glass)
+  if (opts.wet) defines.WET = '';      // m62: wet asphalt + puddles
+  if (opts.grime) defines.GRIME = '';  // m62: grime band at wall bases   // m51: shore patches only — light as if the normal is up
   const m = new THREE.ShaderMaterial({
     defines,
     uniforms: {
@@ -198,6 +255,7 @@ export function psxMaterial(opts = {}) {
       uAtlas: { value: new THREE.Vector2(opts.atlas?.[0] ?? 4, opts.atlas?.[1] ?? 4) },
       uWave: { value: opts.wave ? 1 : 0 },
       ...(opts.fogK != null ? { uFogK: { value: opts.fogK } } : {}),
+      ...(opts.env ? { uEnvAmt: { value: +opts.env } } : {}),
     },
     vertexShader: VERT_HEAD + VERT_MAIN,
     fragmentShader: FRAG,
@@ -394,6 +452,7 @@ export function riverMaterial(T, meta) {
     defines: { PERSP: '' },
     vertexShader: VERT_HEAD + VERT_MAIN.replace('vec2 tuv = uv * uUvScale;', 'vec2 tuv = vec2(position.x, -position.z) / 8.0;'),
     fragmentShader: /* glsl */`
+      ${ENV_GLSL}
       uniform sampler2D mask, tIce, tWater, tSnow; uniform vec4 uRegion; uniform vec3 uFogCol; uniform float uTime; uniform sampler2D uSeaM; uniform vec4 uSeaR; uniform float uSeaOn; uniform sampler2D uLead; uniform vec4 uLeadR; uniform float uLeadOn;
       varying vec3 vUvw; varying vec3 vLight; varying float vFog; varying vec3 vWorld; varying float vUpN;
       float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -428,7 +487,7 @@ export function riverMaterial(T, meta) {
           vec3 N = normalize(vec3(sw.x * 0.55 + sw.y * 0.3, 1.0, sw.y * 0.45 - sw.x * 0.2)); vec3 Vd = normalize(cameraPosition - vWorld);
           float fres = pow(1.0 - max(dot(N, Vd), 0.0), 3.0);
           water *= 0.82 + 0.36 * (vnoise(wxy * 0.045 + vec2(uTime * 0.05, uTime * 0.08)));
-          water = mix(water, uFogCol * 0.95, clamp(fres * 0.75, 0.0, 0.7));
+          water = mix(water, mix(uFogCol * 0.95, psxEnv(reflect(-Vd, N)), uEnvK * 0.85), clamp(fres * 0.75, 0.0, 0.7));   // m62: env map instead of the flat fog colour
           float cap = smoothstep(0.86, 0.95, vnoise(wxy * 0.09 + vec2(uTime * 0.25, -uTime * 0.18))) * smoothstep(0.55, 0.8, vnoise(wxy * 0.6 + uTime * 0.9));
           water = mix(water, vec3(0.86, 0.88, 0.88), cap * 0.55 * uSeaOn); }
         float edge = smoothstep(0.35, 0.55, open);
@@ -440,3 +499,5 @@ export function riverMaterial(T, meta) {
       }`,
   });
 }
+// m62: one static env cube shared by every PSX material (built once, ~25k texels of JS at load)
+try { PSX.uniforms.uEnv.value = envCube(); } catch (e) { console.warn('envprobe', e); PSX.uniforms.uEnvK.value = 0; }

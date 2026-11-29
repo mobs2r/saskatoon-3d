@@ -38,7 +38,7 @@ export async function buildCars(ground, colliders, extra = []) {
   // drivable cars: own (non-instanced) meshes so vehicle.js can move them; colliders are managed there too
   grp.userData.drivable = data.cars.filter(c => c.drive && c.m !== 'sps_cvpi').map(c => {
     const P = protos[c.m], g = new THREE.Group(), pm = psxMaterial({ vertexColors: true });
-    if (P.paint) { const m = new THREE.Mesh(P.paint, pm); m.material = psxMaterial({ vertexColors: true, side: THREE.DoubleSide, tint: PAINT[c.c] ?? 0xcccccc }); g.add(m); }
+    if (P.paint) { const m = new THREE.Mesh(P.paint, pm); m.material = psxMaterial({ vertexColors: true, side: THREE.DoubleSide, tint: PAINT[c.c] ?? 0xcccccc, env: 0.5 }); g.add(m); }
     if (P.detail) g.add(new THREE.Mesh(P.detail, Object.assign(psxMaterial({ vertexColors: true, side: THREE.DoubleSide }), { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 })));   // QA M2: GLB detail parts sit coplanar on the paint shell
     g.add(coreMesh(DIM[c.m]));
     g.traverse(o => o.frustumCulled = false); grp.add(g); return { c, g, dim: DIM[c.m] };
@@ -47,7 +47,7 @@ export async function buildCars(ground, colliders, extra = []) {
   // cells per model, each with a real bounding sphere (frustum culled) and hidden past the fog distance by cull() (main loop).
   const CELL = 300, cells = []; grp.userData.cells = cells;
   const byCell = []; for (const [m, all] of Object.entries(byModel)) { const B = new Map(); for (const c of all) { const k = c.lights ? 'L' : Math.floor(c.x / CELL) + ',' + Math.floor(c.y / CELL); if (!B.has(k)) B.set(k, []); B.get(k).push(c); } for (const list of B.values()) byCell.push([m, list]); }
-  const MATS = {}; const mats = (m) => MATS[m] ||= [psxMaterial({ tint: 0x161618 }), psxMaterial({ vertexColors: true, side: THREE.DoubleSide }), Object.assign(psxMaterial({ side: THREE.DoubleSide, vertexColors: true }), { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 })];
+  const MATS = {}; const mats = (m) => MATS[m] ||= [psxMaterial({ tint: 0x161618 }), psxMaterial({ vertexColors: true, side: THREE.DoubleSide, env: 0.5 }), Object.assign(psxMaterial({ side: THREE.DoubleSide, vertexColors: true }), { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 })];
   const CORE = {};
   for (const [m, list] of byCell) {
     const P = protos[m], [L, W] = DIM[m], cellMs = [];

@@ -6,6 +6,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { EyeFX } from './eyefx.js';
 import { buildCutSets } from './cutsets.js';
 import { makeDay } from './daynight.js';
+import { installLook } from './look.js';   // m62 atmosphere / env reflections
+import { buildDumpsters } from './dumpsters.js';   // m62 back-lane dumpsters
 import { makeGtaHud } from './gtahud.js';
 import { carveTunnel, buildTunnel, tunnelRails, TUNNEL_REPLACES, TUNNEL, inTunnelZone, inTunnelBox } from './tunnel.js';
 import { buildTomHortons, TOM_REPLACES } from './tomhortons.js';
@@ -156,12 +158,15 @@ async function main() {
   const rt = new THREE.WebGLRenderTarget(16, 16, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true });
   // post: early-2000s compact digicam look — warm/yellow cast, lifted blacks, soft bloom, mild vignette, slight chromatic softness. No dithering.
   const post = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
-    uniforms: { t: { value: rt.texture }, px: { value: new THREE.Vector2(1 / 320, 1 / 240) }, uGrade: { value: Q.get('grade') === '0' ? 0 : 1 }, uNight: { value: 0 }, uTime: { value: 0 }, uGrain: { value: POSTOPT.grain }, uVig: { value: POSTOPT.vig }, uDither: { value: POSTOPT.dither }, uDepth: { value: null }, uSunS: { value: new THREE.Vector3(0.5, 0.5, 0) } }, depthTest: false, depthWrite: false,
+    uniforms: { t: { value: rt.texture }, px: { value: new THREE.Vector2(1 / 320, 1 / 240) }, uGrade: { value: Q.get('grade') === '0' ? 0 : 1 }, uNight: { value: 0 }, uTime: { value: 0 }, uGrain: { value: POSTOPT.grain }, uVig: { value: POSTOPT.vig }, uDither: { value: POSTOPT.dither }, uDepth: { value: null }, uSunS: { value: new THREE.Vector3(0.5, 0.5, 0) },
+      uMist: { value: 0 }, uCreep: { value: 0 }, uMistCol: { value: new THREE.Color(0.7, 0.72, 0.76) }, uMistAmt: { value: 0.3 }, uCamRot: { value: new THREE.Matrix3() }, uCamPos: { value: new THREE.Vector3() }, uGndY: { value: 0 }, uProj: { value: new THREE.Vector4(1, 1, 0.25, 6000) } }, depthTest: false, depthWrite: false,   // m62 look.js
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
     fragmentShader: `uniform sampler2D t; uniform sampler2D uDepth; uniform vec3 uSunS; uniform vec2 px; uniform float uGrade; uniform float uNight; uniform float uTime, uGrain, uVig, uDither; varying vec2 vUv;
+      uniform float uMist, uCreep, uMistAmt, uGndY; uniform vec3 uMistCol, uCamPos; uniform mat3 uCamRot; uniform vec4 uProj;   // m62 ground mist + split-tone
       float bayer2(vec2 a){ a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }
       float bayer4(vec2 a){ return bayer2(0.5 * a) * 0.25 + bayer2(a) - 0.5; }
       float h12(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+      float vn12(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h12(i), h12(i + vec2(1, 0)), f.x), mix(h12(i + vec2(0, 1)), h12(i + vec2(1, 1)), f.x), f.y); }   // m62
       void main(){
         vec3 c = texture2D(t, vUv).rgb;
         if (uGrade < 0.5) { gl_FragColor = vec4(c, 1.0); return; }
@@ -183,6 +188,7 @@ async function main() {
         // (lifted mids), shadows sink deeper, faint green-grey cast; optional film grain + vignette; 4x4 ordered dither into 5-bit colour.
         float l = dot(c, vec3(0.299, 0.587, 0.114));
         c = mix(vec3(l), c, mix(0.90, 0.76, uNight));                                  // m24 t416u: day colours read true (was 0.62 = crushed); night stays muted
+        if (uCreep > 0.5) { float sw = 1.0 - smoothstep(0.06, 0.45, l); c = mix(c, mix(vec3(l), c, 0.82) * vec3(0.93, 0.98, 1.07), sw * 0.55); c *= mix(vec3(1.0), vec3(1.02, 1.0, 0.975), smoothstep(0.55, 0.95, l)); }   // m62 cool desaturated shadows, faintly warm highlights (GTA IV)
         c *= mix(vec3(1.0, 0.995, 0.985), vec3(0.92, 0.97, 1.06), uNight);             // m24: neutral day (the green cast made asphalt/grass/sky read olive vs the 2009 refs), cold blue night
         c = c * mix(1.04, 0.92, uNight) + vec3(0.02, 0.022, 0.02) * (1.0 - 0.8 * uNight);
         { vec3 cs = clamp(c, 0.0, 1.0); c = mix(c, cs * cs * (3.0 - 2.0 * cs) + max(c - 1.0, 0.0), 0.22 + 0.38 * uNight); }   // S-curve: day gentler (m24), night deep shadows. m26: clamped - the raw cubic went negative above 1.5 and turned the sun disc BLUE
@@ -536,7 +542,7 @@ async function main() {
   let DT = null; try { DT = buildDoorTrans(); window.__DOORT = DT; const Q = (window.__DOORQ ||= []); for (const d of Q) DT.addDoor(d); Q.push = (...a) => { for (const d of a) DT.addDoor(d); return DT.doors.length; }; } catch (e) { console.warn('doortrans', e); }
   let MS = null; try { MS = new Missions({ scene, camera, player, ground, col }); window.__MS = MS; } catch (e) { console.warn('missions', e); }
   try { initShooter({ input, player }); } catch (e) { console.warn('shooter', e); }
-  const DAY = makeDay({ PSX, sky: SKY, post, Q, sunDir, save: MS?.S }); window.__DAY = DAY; if (window.__QA) window.__QA.post = post; if (window.__pinFog) { DAY.fogPinned = true; PSX.uniforms.uFog.value.set(...window.__pinFog); } for (const L of (PH?.litLights || [])) DAY.addLight({ ...L, k: () => DAY.n || 0 }); for (const L of (PH?.garLights || [])) DAY.addLight({ ...L, k: L.night ? () => DAY.n || 0 : () => 1 });
+  const DAY = makeDay({ PSX, sky: SKY, post, Q, sunDir, save: MS?.S }); window.__DAY = DAY; try { installLook({ PSX, post, camera, ground, QUALITY, Q, player }); } catch (e) { console.warn('look', e); } if (window.__QA) window.__QA.post = post; if (window.__pinFog) { DAY.fogPinned = true; PSX.uniforms.uFog.value.set(...window.__pinFog); } for (const L of (PH?.litLights || [])) DAY.addLight({ ...L, k: () => DAY.n || 0 }); for (const L of (PH?.garLights || [])) DAY.addLight({ ...L, k: L.night ? () => DAY.n || 0 : () => 1 });
   for (const L of (PH?.unitx?.LAMPS || []).slice(0, 4)) DAY.addLight({ pos: L.p, col: L.c.clone().multiplyScalar(0.8), r: L.rad, k: () => (PH.state.inside ? 1 : 0) });
   if (PH?.unitx) addEventListener('keydown', (e) => { if (e.code !== 'KeyT' || e.repeat || !PH.state.inside) return; const bd = PH.unitx.bed; if (Math.hypot(player.p.x - bd.x, player.p.y - bd.y) > 1.9) return; e.stopImmediatePropagation(); sleepInUnit(); }, true);
   function sleepInUnit() { if (PH._sleeping) return; PH._sleeping = true; let f = document.getElementById('sleepfade'); if (!f) { f = document.createElement('div'); f.id = 'sleepfade'; f.style.cssText = 'position:fixed;inset:0;background:#000;opacity:0;transition:opacity 1.2s;pointer-events:none;z-index:50;display:flex;align-items:center;justify-content:center;color:#d8d0c0;font:600 28px Questrial,sans-serif;letter-spacing:4px'; document.body.appendChild(f); }
@@ -555,6 +561,7 @@ async function main() {
     const skip = (x, y) => { for (const [dx, dy] of [[0, 0], [0.8, 0], [-0.8, 0], [0, 0.8], [0, -0.8]]) for (const f of bgrid.get(Math.floor((x + dx) / cell) + ',' + Math.floor((y + dy) / cell)) || []) if (inPoly(x + dx, y + dy, f)) return true;
       return (x > -500 && x < -420 && y > 270 && y < 330) || (x > -660 && x < -556 && y > 425 && y < 470) || inTunnelZone(x, y, 1) || !!tomAt(x, y, 30) || (x > -615 && x < -570 && y > 560 && y < 840); };
     const CL = buildClutter({ scene, S, ground, col, T, skip }); window.__CLUTTER = CL.counts; console.log('clutter', JSON.stringify(CL.counts));
+    try { window.__DUMPSTERS = buildDumpsters({ scene, S, ground, col, T, skip }).n; } catch (e) { console.warn('dumpsters', e); }   // m62
   } catch (e) { console.warn('clutter', e); }
   try { window.__SOUTH = buildSouth({ scene, S, ground, T, col, DAY }); } catch (e) { console.warn('south', e); }
   (window.__TICKS ||= []).push(() => SKY.position.copy(camera.position));   // M5b: the dome follows the camera (the island now runs 7 km east of the origin)

@@ -193,7 +193,7 @@ export function buildBuildings(S, ground, T, colliders, playBox, skip = new Set(
     }
   }
   const out = new THREE.Group();
-  const wm = psxMaterial({ map: T.facades, cell: true, atlas: [4, 4], frost: true, vertexColors: true });
+  const wm = psxMaterial({ map: T.facades, cell: true, atlas: [4, 4], frost: true, vertexColors: true, env: 0.8, grime: true });   // m62: glass reflections + base grime
   const rm = psxMaterial({ map: T.roofs, cell: true, atlas: [2, 2], snow: 0.45, side: THREE.DoubleSide, vertexColors: true });
   const wg = walls.build(), rg = roofs.build();
   out.add(new THREE.Mesh(wg, wm), new THREE.Mesh(rg, rm));
@@ -277,11 +277,11 @@ export function buildRoadTile(roads, ground, T, aprons) {
     for (const pts of CAR_K(r.k) ? [r.pts] : splitOutside(r.pts, inCar)) strip(recQuads(g), pts, r.w, ground, roadOffset(r.k), g === asph ? 4 : 3);
   }
   const grp = new THREE.Group();
-  const M = (k, map, tint) => { if (!_RTM.has(k)) _RTM.set(k, psxMaterial({ map, tint, persp: true })); return _RTM.get(k); };
+  const M = (k, map, tint) => { if (!_RTM.has(k)) _RTM.set(k, psxMaterial({ map, tint, persp: true, wet: k === 'a' || k === 'o' })); return _RTM.get(k); };   // m62 wet asphalt
   const add = (geo, k, map, tint) => { const g = geo.build(); if (!g) return; const m = new THREE.Mesh(g, M(k, map, tint)); m.frustumCulled = false; grp.add(m); };
   add(asph, 'a', T.asphalt); add(old, 'o', T.asphalt_old); add(grav, 'g', T.dirt, 0xb8ab96); add(conc, 'c', T.concrete, WALK_TINT);   // m21: walks paler than the (paler) asphalt, as in the 2009 refs
   if (aprons?.length) { try { drawAprons({ aprons }, ground, V, recQuads(apr)); } catch (e) { console.warn('tile aprons', e); }   // M11 C2: junction aprons, pushed back under the strips
-    const g = apr.build(); if (g) { if (!_RTM.has('ap')) { const m = psxMaterial({ map: T.asphalt, persp: true }); m.polygonOffset = true; m.polygonOffsetFactor = 1; m.polygonOffsetUnits = 2; _RTM.set('ap', m); } const m = new THREE.Mesh(g, _RTM.get('ap')); m.frustumCulled = false; grp.add(m); } }
+    const g = apr.build(); if (g) { if (!_RTM.has('ap')) { const m = psxMaterial({ map: T.asphalt, persp: true, wet: true }); m.polygonOffset = true; m.polygonOffsetFactor = 1; m.polygonOffsetUnits = 2; _RTM.set('ap', m); } const m = new THREE.Mesh(g, _RTM.get('ap')); m.frustumCulled = false; grp.add(m); } }
   return grp;
 }
 export function buildRoads(S, ground, T) {
@@ -354,9 +354,9 @@ export function buildRoads(S, ground, T) {
     }
   }
   const grp = new THREE.Group();
-  const add = (geo, map, tint) => { const g = geo.build(); if (!g) return; const m = new THREE.Mesh(g, psxMaterial({ map, tint, persp: true })); m.frustumCulled = false; grp.add(m); };
+  const add = (geo, map, tint) => { const g = geo.build(); if (!g) return; const m = new THREE.Mesh(g, psxMaterial({ map, tint, persp: true, wet: map === T.asphalt || map === T.asphalt_old })); m.frustumCulled = false; grp.add(m); };   // m62 wet asphalt
   add(asph, T.asphalt); add(old, T.asphalt_old); add(grav, T.dirt, 0xb8ab96); add(conc, T.concrete, WALK_TINT); add(curbs, T.concrete, 0xdedad2); add(rails, T.steel, 0x9aa0a4);
-  { const ag = apr.build(); if (ag) { const am = new THREE.Mesh(ag, psxMaterial({ map: T.asphalt, persp: true })); am.material.polygonOffset = true; am.material.polygonOffsetFactor = 1; am.material.polygonOffsetUnits = 2; am.frustumCulled = false; grp.add(am); } }
+  { const ag = apr.build(); if (ag) { const am = new THREE.Mesh(ag, psxMaterial({ map: T.asphalt, persp: true, wet: true })); am.material.polygonOffset = true; am.material.polygonOffsetFactor = 1; am.material.polygonOffsetUnits = 2; am.frustumCulled = false; grp.add(am); } }
   if (mkMesh) grp.add(mkMesh);
   return grp;
 }
@@ -720,7 +720,7 @@ export function buildProps(S, ground, T, colliders, carProto) {
   if (carProto) {
     const cars = S.props.filter(p => p[0] === 'car');
     const palette = [0xb02828, 0x4060a0, 0xf0f0e8, 0x55575c, 0xa0a6aa, 0x5a7a5a, 0xb09a70, 0xd8dce0].map(c => new THREE.Color(c));
-    const im = new THREE.InstancedMesh(carProto.geometry, psxMaterial({ map: carProto.map, vertexColors: true }), cars.length);
+    const im = new THREE.InstancedMesh(carProto.geometry, psxMaterial({ map: carProto.map, vertexColors: true, env: 0.4 }), cars.length);   // m62 paint env
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion();
     cars.forEach((c, i) => {
       const [, x, y, z, ang, col] = c; q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), ang * Math.PI / 180 + carProto.yaw);

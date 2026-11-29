@@ -53,7 +53,7 @@ export class Traffic {
       const raider = this.raidN < 2 && Math.random() < 0.45, m = raider ? (Math.random() < 0.6 ? 'silverado' : 'f150') : MODELS[Math.floor(Math.random() * MODELS.length)];
       const pr = this.cars?.userData.protos?.[m], dim = this.cars?.userData.DIM?.[m]; if (!pr) continue;
       const g = new THREE.Group(), PAINT = this.cars.userData.PAINT, c = raider ? (Math.random() < 0.5 ? 'black' : 'darkgreen') : COLS[Math.floor(Math.random() * COLS.length)];
-      if (pr.paint) g.add(new THREE.Mesh(pr.paint, psxMaterial({ vertexColors: true, tint: PAINT[c] ?? 0xcccccc }))); if (pr.detail) g.add(new THREE.Mesh(pr.detail, Object.assign(psxMaterial({ vertexColors: true }), { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 })));
+      if (pr.paint) g.add(new THREE.Mesh(pr.paint, psxMaterial({ vertexColors: true, tint: PAINT[c] ?? 0xcccccc, env: 0.5 }))); if (pr.detail) g.add(new THREE.Mesh(pr.detail, Object.assign(psxMaterial({ vertexColors: true }), { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 })));
       if (raider) {   // welded plate on the grille + roof-rack spotlights: reads as a raider rig from distance
         const plate = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.7, dim[1] * 0.9), psxMaterial({ tint: 0x4a4038 })); plate.position.set(dim[0] / 2 + 0.05, 0.75, 0); g.add(plate);
         for (const z of [-0.5, 0.5]) { const l2 = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.14, 8).rotateZ(Math.PI / 2), psxMaterial({ tint: 0xfff2c0 })); l2.position.set(0.6, dim[2] + 0.12, z); g.add(l2); }
