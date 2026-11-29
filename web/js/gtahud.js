@@ -134,8 +134,9 @@ export function makeGtaHud({ S, player, life, missions, PH, DAY, ui, camera }) {
     const c = document.createElement('canvas'); c.width = Math.ceil((X1 - X0) / EMPP); c.height = Math.ceil((Y1 - Y0) / EMPP); const e = c.getContext('2d'), ex = (x) => (x - X0) / EMPP, ey = (y) => (Y1 - y) / EMPP;
     const pth = (pts, close) => { e.beginPath(); pts.forEach((p, i) => i ? e.lineTo(ex(p[0]), ey(p[1])) : e.moveTo(ex(p[0]), ey(p[1]))); if (close) e.closePath(); };
     e.fillStyle = '#7d8a72'; e.fillRect(0, 0, c.width, c.height);
-    const P = E.CO.P, n = P.length; e.fillStyle = '#2c4a66'; pth(P.concat([[P[n - 1][0] + 9000, P[n - 1][1]], [P[n - 1][0] + 9000, Y0 - 9000], [P[0][0], Y0 - 9000]]), true); e.fill();   // sea: right of the coast (land on the left)
-    e.fillStyle = '#2c4a66'; e.fillRect(0, ey(-2975), c.width, c.height);   // the south sea below the island
+    if (E.CO.landPoly && E.CO.gap) { e.fillStyle = '#2c4a66'; e.fillRect(0, 0, c.width, c.height); e.fillStyle = '#7d8a72'; pth(E.CO.landPoly, true); e.fill(); }   // m59: closed island outline (rounded SW / SE shores)
+    else { const P = E.CO.P, n = P.length; e.fillStyle = '#2c4a66'; pth(P.concat([[P[n - 1][0] + 9000, P[n - 1][1]], [P[n - 1][0] + 9000, Y0 - 9000], [P[0][0], Y0 - 9000]]), true); e.fill();   // sea: right of the coast (land on the left)
+    e.fillStyle = '#2c4a66'; e.fillRect(0, ey(-2975), c.width, c.height); }   // the south sea below the island
     if (E.H) { e.fillStyle = '#3a5a78'; const sc = G.scale || 0.1, px = G.step / EMPP; for (let j = 0; j < G.h; j++) for (let i = 0; i < G.w; i++) if (E.H[j * G.w + i] * sc < 0.8) e.fillRect(ex(X0 + i * G.step) - px / 2, ey(Y0 + j * G.step) - px / 2, px + 0.6, px + 0.6); }   // M7c: the river (LiDAR water cells)
     e.lineCap = e.lineJoin = 'round'; const rc = { motorway: '#e8c860', trunk: '#e8c860', primary: '#f0e0a0', secondary: '#f0e8c0', gravel: '#c4b494' };
     for (const r of E.roads || []) { if (/rail|foot|path|cycle|steps/.test(r.k || '')) continue; e.strokeStyle = '#2a2a2a'; e.lineWidth = Math.max(1.5, (r.w || 7) / EMPP + 1.2); pth(r.pts); e.stroke(); }

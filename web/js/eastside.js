@@ -143,19 +143,25 @@ function northCap(a, b) {
   return pts;
 }
 
-function makeCoast(east, west) {
+function makeCoast(east, west, se) {
   const P0 = east[0], Pn = east[east.length - 1];
   // m44: close the north join with a rounded cap (replaces the m43 midpoint slash)
-  const P = (west && west.length) ? (() => { const a = east[east.length - 1], b = west[0], d = Math.hypot(b[0] - a[0], b[1] - a[1]); return d > 40 ? east.concat(northCap(a, b), west) : east.concat(west); })() : east;
+  let P = (west && west.length) ? (() => { const a = east[east.length - 1], b = west[0], d = Math.hypot(b[0] - a[0], b[1] - a[1]); return d > 40 ? east.concat(northCap(a, b), west) : east.concat(west); })() : east;
+  // m59: the SE shore (meta.se_coast, ends exactly on east[0]) is appended after the west shore. The segment between them crosses the
+  // south.js Exhibition zone, whose coast stays south.js's own: it is never put in the spatial hash, so q() never returns it.
+  let gapI = -1;
+  if (se && se.length > 1 && west && west.length && P !== east) { gapI = P.length - 1; P.push(...se); }
   const n = P.length, S = new Float64Array(n), tx = new Float64Array(n), ty = new Float64Array(n);
   for (let i = 1; i < n; i++) S[i] = S[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]);
   for (let i = 0; i < n - 1; i++) { const L = Math.hypot(P[i + 1][0] - P[i][0], P[i + 1][1] - P[i][1]) || 1; tx[i] = (P[i + 1][0] - P[i][0]) / L; ty[i] = (P[i + 1][1] - P[i][1]) / L; }
   tx[n - 1] = tx[n - 2]; ty[n - 1] = ty[n - 2];
   const C = 64, R = 440, grid = new Map(), key = (i, j) => i * 65536 + j;
-  for (let i = 0; i < n - 1; i++) { const a = P[i], b = P[i + 1];
+  for (let i = 0; i < n - 1; i++) { if (i === gapI) continue; const a = P[i], b = P[i + 1];
     for (let gi = Math.floor((Math.min(a[0], b[0]) - R) / C); gi <= Math.floor((Math.max(a[0], b[0]) + R) / C); gi++) for (let gj = Math.floor((Math.min(a[1], b[1]) - R) / C); gj <= Math.floor((Math.max(a[1], b[1]) + R) / C); gj++) { const k = key(gi, gj); let L = grid.get(k); if (!L) grid.set(k, L = []); L.push(i); } }
   // far land/sea raster (32 m) from the closed polygon. m40: west raster starts at x=-11000 so the far west is no longer forced to land.
-  const poly = (west && west.length)
+  const alongSouth = (a, b) => { const out = []; for (let x = a[0] + 80; x < b[0] - 40; x += 80) out.push([x, coastY(x)]); return out; };
+  const poly = gapI >= 0 ? P.slice(0, gapI + 1).concat(alongSouth(P[gapI], P[gapI + 1]), P.slice(gapI + 1, n - 1))
+    : (west && west.length)
     ? P.concat(closeAlongSouth(P[n - 1], P0))
     : P.concat([[Pn[0] - 9000, Pn[1]], [-12000, -9000], [P0[0], -9000]]);
   const FX = -11000, FY = -6000, FS = 32, FW = 690, FH = 510, far = new Uint8Array(FW * FH);
@@ -174,7 +180,8 @@ function makeCoast(east, west) {
   function frame(s) { let lo = 0, hi = n - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (S[m] <= s) lo = m; else hi = m; } const t = Math.min(1, Math.max(0, (s - S[lo]) / ((S[lo + 1] - S[lo]) || 1)));
     const x = P[lo][0] + (P[lo + 1][0] - P[lo][0]) * t, y = P[lo][1] + (P[lo + 1][1] - P[lo][1]) * t; const ux = tx[lo], uy = ty[lo]; return { x, y, ux, uy, nx: -uy, ny: ux, a: Math.atan2(uy, ux) }; }
   const at = (s, d) => { const f = frame(s); return [f.x + f.nx * d, f.y + f.ny * d]; };
-  return { P, S, len: S[n - 1], q, frame, at, landFar, landPoly: poly };
+  const gap = gapI >= 0 ? [S[gapI], S[gapI + 1]] : null, inGap = (s) => !!gap && s > gap[0] - 2 && s < gap[1] + 2;
+  return { P, S, len: S[n - 1], q, frame, at, landFar, landPoly: poly, gap, inGap };
 }
 export function typeW(s) {
   let i = SEG.findIndex(g => s >= g[0] && s < g[1]); if (i < 0) i = SEG.length - 1;
@@ -182,6 +189,7 @@ export function typeW(s) {
   if (i > 0 && s < g[0] + BL) { const t = sstep(g[0] - BL, g[0] + BL, s); add(SEG[i - 1][2], 1 - t); add(g[2], t); }
   else if (i < SEG.length - 1 && s > g[1] - BL) { const t = sstep(g[1] - BL, g[1] + BL, s); add(g[2], 1 - t); add(SEG[i + 1][2], t); }
   else add(g[2], 1);
+  if (w.gap !== undefined && Object.keys(w).length > 1) { delete w.gap; let t = 0; for (const k in w) t += w[k]; for (const k in w) w[k] /= t; }   // m59
   return w;
 }
 export const typeAt = (s) => { const w = typeW(s); let b = null, bw = -1; for (const k in w) if (w[k] > bw) { bw = w[k]; b = k; } return b; };
@@ -202,6 +210,7 @@ function profile(d, s, x, y) {
   for (const k in w) if (QP[k]) reach = Math.max(reach, QP[k][2]);
   if (d > reach) return Infinity;
   for (const k in w) { let p;
+    if (k === 'gap' || k === 'mouth') continue;   // m59: q() never returns gap s; the river-mouth crossing never cuts (river bed stays)
     if (k === 'cliff') { const dd = d + wig(s) * 0.7; p = dd >= 0 ? -4 + dd * 3.2 + nz(x, y) * 1.5 : Math.max(-10, -4 + dd * 0.3); }
     else if (k === 'beach') {
       if (s >= 16680) {
@@ -214,7 +223,7 @@ function profile(d, s, x, y) {
     }
     else { const [Q, g] = QP[k]; p = d >= 0 ? (d < Q ? 3.0 : 3.0 + (d - Q) * g) : -6.5; }
     P += p * w[k]; ws += w[k]; }
-  return P / ws;
+  return ws > 0 ? P / ws : Infinity;
 }
 
 // ---------- ground: old LiDAR inside FINE, 8 m east grid elsewhere (blended 24 m) — installed BEFORE prepSouth ----------
@@ -272,8 +281,21 @@ export function installEastGround(E, ground) {
 
 // ---------- coast cut, sea, bounds, roads — installed after prepRail ----------
 export function prepEastCoast(S, ground, E) {
-  const CO = makeCoast(E.coast, E.west_coast); E.CO = CO;
-  const pre = ground.at.bind(ground); E.pre = pre;
+  if (E.m59?.seg && !SEG.m59) { const k = SEG.findIndex(g => g[0] >= 31800 + DS54 - 1); if (k > 0) { SEG.splice(k, SEG.length - k, ...E.m59.seg); SEG.m59 = 1; } }   // m59
+  const CO = makeCoast(E.coast, E.west_coast, E.se_coast); E.CO = CO;
+  const preS = ground.at.bind(ground), at0 = ground.at0 || preS, GX = E.m59?.gap;
+  // m59: south.js's synthetic coast (a straight east-west line) only governs the Exhibition coast now (x GX[0]..GX[1]).
+  // West of it the real terrain runs on (the river leaves the island on its real SW course); east of it the coast-free
+  // south.js plateau runs on; in both, makeCoast's rounded shore cuts the sea.
+  const plat = (x, y) => { const e = at0(x, YR), d = YR - y; return e - 0.032 * Math.min(d, 450) - 0.006 * Math.max(0, d - 450) + 1.2 * Math.sin(x / 210) * sstep(0, 200, d) + 1.6 * Math.sin(x / 330 + y / 270) * sstep(450, 700, d); };
+  const realS = (x, y) => { if (y >= -2716) return at0(x, y); const b = at0(x, -2716), k = sstep(-2716, -2900, y);   // below the DEM's south edge: gentle relief, water stays water
+    return b > 2 ? b + (1.6 * Math.sin(x / 190 + y / 230) + 0.9 * Math.sin(x / 71 - y / 53) - 0.012 * (-2716 - y)) * k * sstep(2, 8, b) : b; };
+  const RW = GX ? [GX[0] - 240, GX[0] + 20] : null, SE = GX ? [GX[1], GX[1] + 120] : null;
+  const pre = !GX ? preS : (x, y) => { if (y >= YR) return preS(x, y);
+    if (x < RW[1]) { const r = realS(x, y); if (x <= RW[0]) return r; const t = sstep(RW[0], RW[1], x); return r * (1 - t) + preS(x, y) * t; }
+    if (x > SE[0] && y < coastY(x) + 60) { const p = plat(x, y); if (x >= SE[1]) return p; const t = sstep(SE[0], SE[1], x); return preS(x, y) * (1 - t) + p * t; }
+    return preS(x, y); };
+  E.pre = pre;
   // m52: a true plane for the Hampton bluff (fit to the local shoreline). z=f(d) on a 3 m XY
   // dress aliases as concentric ridges; a plane meshed on XY has no contour rings at all.
   let hamX = 0, hamY = 0, hamN = 0, hamPts = [];
@@ -313,9 +335,9 @@ export function prepEastCoast(S, ground, E) {
       return hh * ham + old * (1 - ham);
     }
     if (r.s >= 15700 && r.s < 18500 && r.d >= -22 && r.d < 110) return p;   // m47: force the flatter north-join waterline
-    if (r.s >= 16680 && r.d >= -8 && r.d < 36 && (ty === 'beach' || ty === 'bank')) return p;
+    if (r.s >= 16680 && r.d >= -8 && r.d < 36 && (ty === 'beach' || ty === 'bank') && Number.isFinite(p)) return p;
     return p < h ? p : h; };
-  ground.at = (x, y) => cut(x, y, pre(x, y));
+  ground.at = GX ? (x, y) => (y < YR && x > GX[0] && x < GX[1]) ? pre(x, y) : cut(x, y, pre(x, y)) : (x, y) => cut(x, y, pre(x, y));   // m59: south.js cuts its own coast in its zone
   E.lowered = (x, y) => { const r = CO.q(x, y); if (!r) return CO.landFar(x, y) ? 0 : 99; const p = profile(r.d, r.s, x, y); return p === Infinity ? 0 : Math.max(0, pre(x, y) - p); };
   const seaPrev = S.seaAt; S.seaAt = (x, y) => (seaPrev?.(x, y)) || ((() => { const r = CO.q(x, y); return r ? r.d < 3 : !CO.landFar(x, y); })() && ground.at(x, y) < 0.05);
   (S.play.extra ||= []).push([1331, -3135, 7700, 6700], [-700, 1637, 1331, 6700], [455, -3135, 1331, 1637]);   // m28: south bound -2235 -> -3135
@@ -325,7 +347,7 @@ export function prepEastCoast(S, ground, E) {
   if (E.west && (E.west.chunks || []).includes('W3')) S.play.extra.push([-1680, 3000, 4000, 6880], [-1680, 1637, -700, 3300]);   // W3 + m39 Lawson Heights north (height grid now to y=6880)
   if (E.west && (E.west.chunks || []).includes('W4')) S.play.extra.push([-8200, -3200, -1680, 7000]);   // m40: far west to the new shore (no invisible walls; the sea is the edge)
   if (E.airport) S.play.extra.push([-4600, 5200, -500, 7650]);   // m54: the airfield bulge north of y=7000 (no invisible walls; the sea is the edge)
-  S.meta.waterExt = [-11000, -6000, 11000, 10000];   // m40: water plane covers the west and north-west sea
+  S.meta.waterExt = [-11000, -9600, 11000, 10000];   // m59: the far prairie skirt (-3 m, r 9000) showed as a far 'shore' south of y=-6000   // m40: water plane covers the west and north-west sea
   S.meta.seaMask = seaMaskCanvas(CO);
   try { S.meta.leadMask = leadMask(E, ground); } catch (e) { console.warn('leadMask', e); }   // M8a: distance-to-bank for shore ice vs open channel
   // the 8th Street approach down the cove to the East Harbour apron + Harbour Road along it
@@ -575,7 +597,8 @@ export function buildEastSide({ scene, S, ground, T, col, DAY, treeCards, camera
     for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) { const x = x0 + i * s, y = y0 + j * s, k = j * W + i, h = ground.at(x, y); P.push(x, y, h); const r = CO.q(x, y); if (!r) continue; D[k] = r.d; SS[k] = r.s;
       if (r.d < -80 || r.d > 175) continue;
       if (inShorePt(x, y)) continue;   // m52: shorePatch is the surface here (no cobble skin punch-through)
-      keep[k] = 1; const ty = typeAt(r.s);
+      const ty = typeAt(r.s); if (ty === 'mouth' || (r.s > 32000 && h < -0.3 && r.d > 0)) continue;   // m59
+      keep[k] = 1;
       const sl = Math.abs(ground.at(x + 1.5, y) - ground.at(x - 1.5, y)) + Math.abs(ground.at(x, y + 1.5) - ground.at(x, y - 1.5));
       let c = 0;
       const westSand = r.s >= 16680 && (ty === 'beach' || ty === 'bank') && r.d > -2 && r.d < (ty === 'beach' ? 32 : 14);
@@ -771,7 +794,7 @@ function buildCoastProps({ root, S, ground, T, col, DAY, CO, E }) {
   inst(talus, rockGeo(11, 0.55)); inst(outc, rockGeo(23, 0.42)); inst(boul, rockGeo(37, 0.7));   // M6c: faceted, flat-bottomed, strata-cut rocks (were plain dodecahedra)
   for (const p of outc) if (p[3] > 2.4 && p[2] > -1) col.addCircle(p[0], p[1], p[3] * 0.9, { zTop: p[2] + p[3], kind: 'rock' });
   // beach grass + shrubs on the bluff tops (cards)
-  { const list = []; for (let s = 0; s < L; s += 5) { const d = 8 + r() * 40, [x, y] = at(s, d), z = ground.at(x, y); if (z < 2 || r() < 0.4) continue; list.push([x, y, z]); }
+  { const list = []; for (let s = 0; s < L; s += 5) { const d = 8 + r() * 40, [x, y] = at(s, d), z = ground.at(x, y); if (z < 2 || r() < 0.4 || CO.inGap?.(s)) continue; list.push([x, y, z]); }
     const g = new THREE.PlaneGeometry(1.6, 1.0).translate(0, 0.45, 0), g2 = g.clone().rotateY(Math.PI / 2), im = new THREE.InstancedMesh(mergeTwo(g, g2), mat({ map: T.tree_shrub, alphaTest: 0.35, side: THREE.DoubleSide, tint: 0xc8b890 }), list.length), m4 = new THREE.Matrix4(), q = new THREE.Quaternion();
     list.forEach(([x, y, z], i) => { m4.compose(V(x, y, z), q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), i * 2.4), new THREE.Vector3(1, 1, 1).multiplyScalar(0.7 + (i % 7) * 0.12)); im.setMatrixAt(i, m4); }); im.frustumCulled = false; root.add(im); }
   // guard rail + K-rails at cut street ends near the cliff top
@@ -873,10 +896,11 @@ K.box(x, y, z, lx, ly, h, wm, { a, c: true, rep: 3 }); K.box(x, y, z + h, lx + 0
     { const st = signTex(768, 160, '#203a2a', [{ t: 'BRIARWOOD PIER', size: 64, color: '#f2ecd8', y: 70 }, { t: 'est. 1958 · fishing · arcade', size: 30, color: '#d8d0b8', y: 130 }]); const [x, y] = at(sP, d0 - 2); for (const o of [-4.6, 4.6]) K.box(x + fP.ux * o, y + fP.uy * o, DZ, 0.3, 0.3, 4.6, wood); K.plane(x, y, DZ + 4.0, 9.4, 1.9, mat({ map: st, side: THREE.DoubleSide }), fP.a); }
   }
   // ---------- M6c foam: a surf ribbon hugging the whole coastline (bands roll shoreward, broken by noise; quieter at quays) ----------
-  { const pos = [], uvA = [], idx = []; const N = 2; let row = 0;
-    for (let s1 = 0; s1 <= L; s1 += 4) { const t = typeAt(s1), w = t === 'beach' ? 26 : t === 'cliff' ? 12 : 6, k = t === 'beach' ? 1 : t === 'cliff' ? 0.8 : 0.35;
+  { const pos = [], uvA = [], idx = []; const N = 2; let row = 0, fgap = false;
+    for (let s1 = 0; s1 <= L; s1 += 4) { if (CO.inGap?.(s1) || typeAt(s1) === 'mouth') { fgap = true; continue; }   // m59: no foam strip across the south.js zone
+      const t = typeAt(s1), w = t === 'beach' ? 26 : t === 'cliff' ? 12 : 6, k = t === 'beach' ? 1 : t === 'cliff' ? 0.8 : 0.35;
       for (let j = 0; j <= N; j++) { const d = 1.5 - (j / N) * w, [x, y] = at(s1, d); pos.push(x, 0.07, -y); uvA.push(s1, j / N, k); }
-      if (row) { const b = (row - 1) * (N + 1); for (let j = 0; j < N; j++) idx.push(b + j, b + j + N + 1, b + j + 1, b + j + 1, b + j + N + 1, b + j + N + 2); } row++; }
+      if (row && !fgap) { const b = (row - 1) * (N + 1); for (let j = 0; j < N; j++) idx.push(b + j, b + j + N + 1, b + j + 1, b + j + 1, b + j + N + 1, b + j + N + 2); } row++; fgap = false; }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aF', new THREE.Float32BufferAttribute(uvA, 3)); g.setIndex(idx);
     const fm = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { uTime: PSX.uniforms.uTime, uFog: PSX.uniforms.uFog, uFogCol: PSX.uniforms.uFogCol },
       vertexShader: 'attribute vec3 aF; varying vec3 vF; varying float vD; void main(){ vF = aF; vec4 mv = modelViewMatrix * vec4(position, 1.0); vD = length(mv.xyz); gl_Position = projectionMatrix * mv; }',
