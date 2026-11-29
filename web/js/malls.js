@@ -176,8 +176,8 @@ function dressRiversdale20th(scene, ground, col) {
     if (roxy) {
       // m48: proper theatre front — recessed doors, poster cases, thick marquee, vertical blade
       const pil = creamM, brick = tint(0x8a4a38);
-      K.box(x + ox * 0.10, y + oy * 0.10, z, w + 0.4, 0.22, e, brick, { a: tyaw });
-      for (const s of [-w / 2 + 0.25, w / 2 - 0.25]) K.box(x + tx * s + ox * 0.18, y + ty * s + oy * 0.18, z, 0.5, 0.28, e + 0.4, pil, { a: tyaw });
+      K.box(x + ox * 0.10, y + oy * 0.10, z, w - 0.7, 0.22, 4.2, brick, { a: tyaw });   // m50: stop short of the corners, only below the plaster
+      for (const s of [-w / 2 + 0.85, w / 2 - 0.85]) K.box(x + tx * s + ox * 0.18, y + ty * s + oy * 0.18, z, 0.5, 0.28, 3.9, pil, { a: tyaw });   // m50: inset, stop under the plaster
       K.box(x + ox * 0.14, y + oy * 0.14, z + e, w * 0.92, 0.28, 1.15, pil, { a: tyaw });
       K.box(x + ox * 0.16, y + oy * 0.16, z + e + 1.15, w * 0.55, 0.30, 0.85, pil, { a: tyaw });
       K.box(x + ox * 0.16, y + oy * 0.16, z + e + 2.0, w * 0.28, 0.32, 0.55, gold, { a: tyaw });
@@ -217,40 +217,48 @@ function dressRiversdale20th(scene, ground, col) {
         g.font = 'bold 26px Questrial, sans-serif'; g.fillStyle = 'rgba(110, 48, 36, 0.45)'; g.fillText('THEATRE  ·  1930', w / 2, 478);
         for (let i = 0; i < 110; i++) { g.fillStyle = `rgba(40,30,20,${Math.random() * 0.14})`; g.fillRect(Math.random() * w, Math.random() * h, 2 + Math.random() * 16, 1 + Math.random() * 6); }
       }, false) }));
+      // m50: non-overlapping skins + a single corner post so the street/end plaster doesn't z-fight
       const uz = z + 4.15, uh = Math.max(2.6, e - 4.15);
-      K.box(x + ox * 0.22, y + oy * 0.22, uz, w + 0.2, 0.30, uh, plaster, { a: tyaw });
-      for (const s of [-w / 2 + 0.28, -w * 0.18, w * 0.18, w / 2 - 0.28]) K.box(x + tx * s + ox * 0.30, y + ty * s + oy * 0.30, z + 3.95, 0.42, 0.34, e - 3.5, creamM, { a: tyaw });
-      for (const s of [-w * 0.34, 0, w * 0.34]) {
-        K.box(x + tx * s + ox * 0.32, y + ty * s + oy * 0.32, z + 6.35, 1.35, 0.10, 2.2, frameM, { a: tyaw });
-        K.plane(x + tx * s + ox * 0.40, y + ty * s + oy * 0.40, z + 7.45, 1.15, 1.9, winDark, oyaw + Math.PI / 2);
+      K.box(x + ox * 0.22, y + oy * 0.22, uz, w - 0.7, 0.30, uh, plaster, { a: tyaw });
+      for (const s of [-w * 0.22, w * 0.22]) K.box(x + tx * s + ox * 0.32, y + ty * s + oy * 0.32, z + 3.95, 0.42, 0.34, e - 3.5, creamM, { a: tyaw });
+      for (const s of [-w * 0.28, w * 0.28]) {
+        K.box(x + tx * s + ox * 0.34, y + ty * s + oy * 0.34, z + 6.35, 1.35, 0.10, 2.2, frameM, { a: tyaw });
+        K.plane(x + tx * s + ox * 0.42, y + ty * s + oy * 0.42, z + 7.45, 1.15, 1.9, winDark, oyaw + Math.PI / 2);
       }
-      K.box(x + ox * 0.26, y + oy * 0.26, z + e - 0.12, w + 0.5, 0.55, 0.40, creamM, { a: tyaw });
-      K.plane(x + ox * 0.44, y + oy * 0.44, z + 10.55, 5.6, 2.15, ghostFace(), oyaw + Math.PI / 2);
-      // m49: cover the 38 m end elevations (hides the shopfront sliver); ghost sign + pilasters + cornice + windows
+      K.box(x + ox * 0.28, y + oy * 0.28, z + e - 0.12, w - 0.55, 0.50, 0.40, creamM, { a: tyaw });
+      K.plane(x + ox * 0.46, y + oy * 0.46, z + 10.55, 5.2, 2.15, ghostFace(), oyaw + Math.PI / 2);
       const ends = [
-        { mid: [-905.225, 1291.73], a: 1.5423, out: -0.0286, len: 38.16 },
-        { mid: [-919.555, 1292.14], a: 1.5423, out: 3.1130, len: 38.16 }
+        { mid: [-905.225, 1291.73], a: 1.5423, out: -0.0286, len: 38.16, corner: [-905.77, 1272.66] },
+        { mid: [-919.555, 1292.14], a: 1.5423, out: 3.1130, len: 38.16, corner: [-920.10, 1273.07] }
       ];
       for (const end of ends) {
-        const ex = end.mid[0] + Math.cos(end.out) * 0.18, ey = end.mid[1] + Math.sin(end.out) * 0.18;
-        K.box(ex, ey, z, end.len + 0.35, 0.34, e + 0.18, plaster, { a: end.a });
-        K.box(ex + Math.cos(end.out) * 0.06, ey + Math.sin(end.out) * 0.06, z, end.len + 0.2, 0.38, 1.2, tint(0x6a5a48), { a: end.a });
-        const nPil = 6;
+        // inset the end skin at the street so it meets a single corner post, not the street plaster
+        const inset = 0.55, len2 = end.len - inset, midOff = inset / 2;
+        const mx = end.mid[0] + Math.cos(end.a) * midOff, my = end.mid[1] + Math.sin(end.a) * midOff;
+        const ex = mx + Math.cos(end.out) * 0.20, ey = my + Math.sin(end.out) * 0.20;
+        K.box(ex, ey, z, len2, 0.32, e + 0.18, plaster, { a: end.a });
+        K.box(ex + Math.cos(end.out) * 0.06, ey + Math.sin(end.out) * 0.06, z, len2 - 0.1, 0.36, 1.2, tint(0x6a5a48), { a: end.a });
+        const nPil = 5;
         for (let i = 0; i < nPil; i++) {
-          const tt = -end.len / 2 + 1.2 + i * ((end.len - 2.4) / (nPil - 1));
-          K.box(ex + Math.cos(end.a) * tt + Math.cos(end.out) * 0.14, ey + Math.sin(end.a) * tt + Math.sin(end.out) * 0.14, z, 0.5, 0.38, e + 0.22, creamM, { a: end.a });
+          const tt = -len2 / 2 + 2.0 + i * ((len2 - 3.2) / (nPil - 1));
+          K.box(ex + Math.cos(end.a) * tt + Math.cos(end.out) * 0.16, ey + Math.sin(end.a) * tt + Math.sin(end.out) * 0.16, z, 0.48, 0.36, e + 0.15, creamM, { a: end.a });
         }
-        K.box(ex + Math.cos(end.out) * 0.16, ey + Math.sin(end.out) * 0.16, z + e - 0.08, end.len + 0.45, 0.52, 0.42, creamM, { a: end.a });
-        for (const tt of [-end.len / 2 + 6, -end.len / 2 + 11, -end.len / 2 + 16]) {
-          const px = ex + Math.cos(end.a) * tt + Math.cos(end.out) * 0.22, py = ey + Math.sin(end.a) * tt + Math.sin(end.out) * 0.22;
+        K.box(ex + Math.cos(end.out) * 0.16, ey + Math.sin(end.out) * 0.16, z + e - 0.08, len2 - 0.15, 0.48, 0.40, creamM, { a: end.a });
+        for (const tt of [-len2 / 2 + 7, -len2 / 2 + 12, -len2 / 2 + 17]) {
+          const px = ex + Math.cos(end.a) * tt + Math.cos(end.out) * 0.24, py = ey + Math.sin(end.a) * tt + Math.sin(end.out) * 0.24;
           K.box(px, py, z + 6.2, 1.5, 0.12, 2.4, frameM, { a: end.a });
-          K.plane(px + Math.cos(end.out) * 0.10, py + Math.sin(end.out) * 0.10, z + 7.4, 1.28, 2.1, winDark, end.out + Math.PI / 2);
+          K.plane(px + Math.cos(end.out) * 0.12, py + Math.sin(end.out) * 0.12, z + 7.4, 1.28, 2.1, winDark, end.out + Math.PI / 2);
         }
         if (end.out < 1) {
-          const tt = -end.len / 2 + 11;
-          const gx = ex + Math.cos(end.out) * 0.26 + Math.cos(end.a) * tt, gy = ey + Math.sin(end.out) * 0.26 + Math.sin(end.a) * tt;
-          K.plane(gx, gy, z + 7.5, 6.8, 9.8, ghostSide(), end.out + Math.PI / 2);
+          const tt = -len2 / 2 + 12;
+          const gx = ex + Math.cos(end.out) * 0.30 + Math.cos(end.a) * tt, gy = ey + Math.sin(end.out) * 0.30 + Math.sin(end.a) * tt;
+          K.plane(gx, gy, z + 7.5, 6.4, 9.6, ghostSide(), end.out + Math.PI / 2);
         }
+        // m50: one clean corner post, proud of both skins
+        const cxp = end.corner[0] + Math.cos(end.out) * 0.22 + ox * 0.22;
+        const cyp = end.corner[1] + Math.sin(end.out) * 0.22 + oy * 0.22;
+        K.box(cxp, cyp, z, 0.58, 0.58, e + 0.28, creamM, { a: tyaw });
+        K.box(cxp, cyp, z + e + 0.18, 0.72, 0.72, 0.28, creamM, { a: tyaw });
       }
       return;
     }

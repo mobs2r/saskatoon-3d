@@ -305,31 +305,25 @@ export function buildEastSide({ scene, S, ground, T, col, DAY, treeCards, camera
     const ctx = c.getContext('2d'); ctx.drawImage(img, 0, 0);
     const w = c.width, h = c.height, src = ctx.getImageData(0, 0, w, h), d = src.data;
     const x0 = L.x0 - pad * L.step, y0 = L.y0, st = L.step;
-    const isRoad = (k) => { const r = d[k], g = d[k + 1], b = d[k + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b); return (mx - mn < 28 && mx < 130); };
+    const isRoad = (k) => { const c = d[k]; return c === 6 || c === 7 || c === 11; };   // m50: lc red is a class index (6 asphalt, 7 concrete)
     const inPaint = (x, y) => (x < -4300 && y > 4900 && y < 6400) || (x > 1100 && x < 2000 && y > 6350 && y < 6900);
     const fade = (u) => u * u * (3 - 2 * u);
     const hash = (x, y) => { const n = Math.abs(Math.sin(x * 12.9898 + y * 78.233) * 43758.5453); return n - Math.floor(n); };
     const vnoise = (x, y) => { const i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j, u = fade(fx), v = fade(fy);
       return hash(i, j) * (1 - u) * (1 - v) + hash(i + 1, j) * u * (1 - v) + hash(i, j + 1) * (1 - u) * v + hash(i + 1, j + 1) * u * v; };
-    const grass = [132, 142, 96], sand = [214, 196, 158], wet = [232, 214, 178];
+    // m50: gm.r is a class index (1=lawn, 6=asphalt, 10=pale dirt/sand), not an RGB colour. m49 painted colours, so the shader never saw a grass blend.
     const at = (ground && typeof ground.at === 'function') ? ground.at : () => 8;
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
       const x = x0 + i * st, y = y0 + (h - 1 - j) * st; // flipY: row 0 is north
       if (!inPaint(x, y)) continue;
       const k = (j * w + i) * 4; if (isRoad(k)) continue;
-      const elev = at(x, y), sl = Math.abs(at(x + 4, y) - at(x - 4, y)) + Math.abs(at(x, y + 4) - at(x, y - 4));
+      const elev = at(x, y);
       const rq = CO.q ? CO.q(x, y) : null;
       const dd = rq ? rq.d : (elev < 1.2 ? elev - 2 : 40);
       const n = vnoise(x * 0.02, y * 0.02) * 0.55 + vnoise(x * 0.07 + 4, y * 0.07) * 0.45;
-      let sandAmt = fade(Math.max(0, Math.min(1, (10 - dd) / 14))) * 0.85 + fade(Math.max(0, Math.min(1, (3.2 - elev) / 4.0))) * 0.55 - fade(Math.max(0, Math.min(1, (sl - 1.6) / 3.0))) * 0.35;
-      sandAmt = Math.max(0, Math.min(1, sandAmt + (n - 0.5) * 0.18));
-      const wetAmt = sandAmt * fade(Math.max(0, Math.min(1, (3.5 - dd) / 6))) * fade(Math.max(0, Math.min(1, (1.4 - elev) / 1.8)));
-      const tt = sandAmt, u = wetAmt;
-      const cr = grass[0] * (1 - tt) + sand[0] * tt * (1 - u) + wet[0] * u;
-      const cg = grass[1] * (1 - tt) + sand[1] * tt * (1 - u) + wet[1] * u;
-      const cb = grass[2] * (1 - tt) + sand[2] * tt * (1 - u) + wet[2] * u;
-      const gn = (n - 0.5) * 12 * (1 - tt);
-      d[k] = Math.max(0, Math.min(255, cr + gn)); d[k + 1] = Math.max(0, Math.min(255, cg + gn * 0.8)); d[k + 2] = Math.max(0, Math.min(255, cb + gn * 0.4));
+      const sandAmt = fade(Math.max(0, Math.min(1, (8 - dd) / 12))) * 0.8 + fade(Math.max(0, Math.min(1, (2.4 - elev) / 3.2))) * 0.5;
+      const cls = sandAmt + (n - 0.5) * 0.15 > 0.45 ? 10 : 1;
+      d[k] = cls; d[k + 1] = 128 + (n - 0.5) * 20; d[k + 2] = 64;
     }
     ctx.putImageData(src, 0, 0); tex.image = c; tex.needsUpdate = true; tex.userData.shorePaint = 1;
   }
@@ -343,10 +337,13 @@ export function buildEastSide({ scene, S, ground, T, col, DAY, treeCards, camera
   const CS = 512, CX0 = G.x0, CY0 = G.y0, NCX = Math.ceil((G.w - 1) * G.step / CS), NCY = Math.ceil((G.h - 1) * G.step / CS), chunks = [];
   const inFine = (x0, y0, x1, y1) => x0 >= FINE[0] && x1 <= FINE[2] && y0 >= FINE[1] && y1 <= FINE[3];
   const inSouth = (x0, y0, x1, y1) => x0 >= SOUTHMESH[0] && x1 <= SOUTHMESH[1] && y0 >= SOUTHMESH[2] && y1 <= SOUTHMESH[3];
+  // m50: Hampton bluff + north-join bank — take these cells off the terrain shader (vUpN soil/rock quilt on 8 m / 32 m chunks)
+  const inShorePt = (x, y) => (x >= -5500 && x <= -4500 && y >= 5100 && y <= 6000) || (x >= 1150 && x <= 2000 && y >= 6350 && y <= 6900);
+  const inShore = (x0, y0, x1, y1) => inShorePt(x0, y0) && inShorePt(x1, y0) && inShorePt(x0, y1) && inShorePt(x1, y1);
   function chunkMesh(c, s) {
     const st = G.step * s, n = Math.round(CS / st), W = n + 1, pos = new Float32Array(W * W * 3), uv = new Float32Array(W * W * 2), idx = [];
     for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) { const x = c.x0 + i * st, y = c.y0 + j * st, k = j * W + i, h = ground.at(x, y) - coastDrop(x, y) - fineDrop(x, y) - (s > 1 ? 0.25 : 0) - (ground.press ? ground.press(x, y) : 0); pos[k * 3] = x; pos[k * 3 + 1] = h; pos[k * 3 + 2] = -y; }
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = c.x0 + i * st, y = c.y0 + j * st; if (inFine(x, y, x + st, y + st) || inSouth(x, y, x + st, y + st)) continue; const a = j * W + i, b = a + 1, cc = a + W, d = cc + 1; idx.push(a, b, d, a, d, cc); }
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = c.x0 + i * st, y = c.y0 + j * st; if (inFine(x, y, x + st, y + st) || inSouth(x, y, x + st, y + st) || inShore(x, y, x + st, y + st)) continue; const a = j * W + i, b = a + 1, cc = a + W, d = cc + 1; idx.push(a, b, d, a, d, cc); }
     if (!idx.length) return null;
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
     const m = new THREE.Mesh(g, tmat); m.frustumCulled = false; return m;
@@ -455,10 +452,10 @@ export function buildEastSide({ scene, S, ground, T, col, DAY, treeCards, camera
       let c = 0;
       const westSand = r.s >= 16680 && (ty === 'beach' || ty === 'bank') && r.d > -2 && r.d < (ty === 'beach' ? 32 : 14);
       // m49: at Hampton / north-join, class by height and slope — sand near the water, grass up the bank, no dark dirt waterline
-      const shoreProc = r.s >= 15700;
+      const shoreProc = r.s >= 15700 || inShorePt(x, y);
       if (shoreProc) {
-        if (r.d < 16 && h < 5.5) c = 2;
-        else if (r.d < 32 && h < 9 && sl < 2.2) c = (h < 2.8 || r.d < 20) ? 2 : 0;
+        // m50: silt/sand near the water, grass up the bank — never dark dirt or cobble rock
+        if (r.d < 22 && h < 6.5) c = 2;
         else c = 0;
       } else if (h < 0.35 && r.d < 0) c = 3; else if (westSand) c = 2; else if (sl > 2.4) c = 1; else if (ty === 'beach' && r.d < 44 && r.d > -2) c = 2; else if (ty === 'bank' && r.d < 8 && r.d > -2) c = 2; else if (QP[ty] && r.d >= 0 && r.d < QP[ty][0] + 1) c = 4; else if (ty === 'cliff' && r.d < 30 && vn(x * 0.2, y * 0.2) > 0.62) c = 1;
       cls[k] = c; }
@@ -504,6 +501,7 @@ export function buildEastSide({ scene, S, ground, T, col, DAY, treeCards, camera
           if (r.s >= 15700 && r.s < 18500 && r.d > -50 && r.d < 240) { c.fine = 1; break; }
           const ty = typeAt(r.s);
           if (r.s >= 16680 && r.d > -30 && r.d < 420 && (ty === 'beach' || ty === 'bank')) { c.fine = 1; break; }
+          if (inShorePt(x, y)) { c.fine = 1; break; }   // m50: Hampton lookout / north-join even when d > 420
         }
       }
       const want = (d < 560 && c.fine) ? 0.25 : d < 700 ? 1 : 4;
@@ -787,23 +785,44 @@ K.box(x, y, z, lx, ly, h, wm, { a, c: true, rep: 3 }); K.box(x, y, z + h, lx + 0
       const nor = g.getAttribute('normal'); for (let i = 0; i < nor.count; i++) nor.setXYZ(i, 0, 1, 0); nor.needsUpdate = true;
       const me = new THREE.Mesh(g, grass); me.name = 'west-grass-dress'; me.frustumCulled = false; root.add(me); }
   }
-  // m46: Hampton bluff blanket — the shore dress stops short of the 13 m lookout, where 8 m lc facets still read
-  { const grass = mat({ map: T.grass_dormant, tint: 0x8a9a64, vertexColors: true }); grass.polygonOffset = true; grass.polygonOffsetFactor = -4; grass.polygonOffsetUnits = -8;
-    const pos = [], uv = [], colA = [], idx = [];
-    const x0 = -5450, x1 = -4580, y0 = 5200, y1 = 5920, st = 2;   // m49: kept as a soft cap over the procedural lc blend
-    const nx = Math.round((x1 - x0) / st), ny = Math.round((y1 - y0) / st);
-    const n1 = (x, y) => 0.5 + 0.5 * Math.sin(x * 0.07 + y * 0.09) * 0.5 + 0.5 * Math.sin(x * 0.21 - y * 0.15) * 0.5;
+  // m50: dedicated shore patches (not tmat) so the terrain shader's vUpN soil/rock mix can't quilt the bluff.
+  // Terrain cells inside these bboxes are skipped in chunkMesh. Up-normals, grass/sand by height and coast distance.
+  function shorePatch(name, x0, x1, y0, y1, st, kind) {
+    const grass = mat({ map: T.grass_dormant, tint: kind === 'bank' ? 0x9a9a6e : 0x8e9a68, vertexColors: true });
+    const silt = mat({ map: seamlessMap(T.dirt), tint: 0xd4c29a, vertexColors: true });
+    grass.polygonOffset = silt.polygonOffset = true; grass.polygonOffsetFactor = silt.polygonOffsetFactor = -3; grass.polygonOffsetUnits = silt.polygonOffsetUnits = -6;
+    const nx = Math.round((x1 - x0) / st), ny = Math.round((y1 - y0) / st), W = nx + 1;
+    const n1 = (x, y) => 0.5 + 0.35 * Math.sin(x * 0.05 + y * 0.07) + 0.15 * Math.sin(x * 0.19 - y * 0.13);
+    const P = [], Gidx = [], Sidx = [];
     for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) {
       const x = x0 + i * st, y = y0 + j * st, k = n1(x, y);
-      const z = ground.at(x, y) + 0.28 + 0.05 * (k - 0.5);   // m48: sit higher so NearestFilter lc can't z-fight through
-      pos.push(x, z, -y); uv.push(x / 9, y / 9); colA.push(0.98 + 0.04 * (k - 0.5), 1.0, 0.92 + 0.03 * (k - 0.5));   // m49: flatter tint; lc now carries the grass/sand blend
+      const r = CO.q(x, y), dd = r ? r.d : 80, elev = ground.at(x, y);
+      const sandAmt = Math.max(0, Math.min(1, (12 - dd) / 16 * 0.75 + (3.0 - elev) / 4 * 0.45 + (k - 0.5) * 0.12));
+      const z = Math.max(0.06, elev + 0.16);
+      const cg = 0.88 + 0.10 * (k - 0.5), gb = 0.78 + 0.08 * (k - 0.5);
+      const cr = sandAmt > 0.42 ? 1.08 - 0.06 * Math.max(0, (2 - dd) / 6) : 0.92 + 0.06 * (k - 0.5);
+      const cg2 = sandAmt > 0.42 ? 1.02 : 1.0, cb = sandAmt > 0.42 ? 0.90 : gb;
+      P.push({ x, y, z, u: x / 9, v: y / 9, cr, cg: cg2, cb, sand: sandAmt > 0.42 });
     }
-    const W = nx + 1;
-    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const a = j * W + i, b = a + 1, c = a + W, d = c + 1; idx.push(a, b, d, a, d, c); }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(colA, 3)); g.setIndex(idx); g.computeVertexNormals();
-    const nor = g.getAttribute('normal'); for (let i = 0; i < nor.count; i++) nor.setXYZ(i, 0, 1, 0); nor.needsUpdate = true;
-    const me = new THREE.Mesh(g, grass); me.name = 'hampton-bluff-dress'; me.frustumCulled = false; root.add(me);
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      const a = j * W + i, b = a + 1, c = a + W, d = c + 1;
+      const sand = (P[a].sand + P[b].sand + P[c].sand + P[d].sand) >= 2;
+      (sand ? Sidx : Gidx).push(a, b, d, a, d, c);
+    }
+    const build = (idx, matl, tag) => {
+      if (!idx.length) return;
+      const pos = [], uv = [], colA = [];
+      const remap = new Int32Array(P.length); remap.fill(-1);
+      for (const i of idx) if (remap[i] < 0) { const q = P[i]; remap[i] = pos.length / 3; pos.push(q.x, q.z, -q.y); uv.push(q.u, q.v); colA.push(q.cr, q.cg, q.cb); }
+      const ii = idx.map(i => remap[i]);
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(colA, 3)); g.setIndex(ii); g.computeVertexNormals();
+      const nor = g.getAttribute('normal'); for (let i = 0; i < nor.count; i++) nor.setXYZ(i, 0, 1, 0); nor.needsUpdate = true;
+      const me = new THREE.Mesh(g, matl); me.name = name + '-' + tag; me.frustumCulled = false; root.add(me);
+    };
+    build(Gidx, grass, 'grass'); build(Sidx, silt, 'silt');
   }
+  shorePatch('hampton-bluff', -5510, -4490, 5090, 6010, 3, 'bluff');   // m50: replaces the old dress; covers the skipped terrain cells
+  shorePatch('north-join-bank', 1140, 2010, 6340, 6910, 3, 'bank');
   // m46: a shallow wet-sand lip on the north join so the waterline isn't a dark vertical face
   { const wet = mat({ map: seamlessMap(T.dirt), tint: 0xead8b4 }); wet.polygonOffset = true; wet.polygonOffsetFactor = -3; wet.polygonOffsetUnits = -5;
     const pos = [], uv = [], idx = []; let prevN = 0;
@@ -838,6 +857,42 @@ K.box(x, y, z, lx, ly, h, wm, { a, c: true, rep: 3 }); K.box(x, y, z + h, lx + 0
         const nor = g.getAttribute('normal'); for (let i = 0; i < nor.count; i++) nor.setXYZ(i, 0, 1, 0); nor.needsUpdate = true;
         const me = new THREE.Mesh(g, pale); me.name = 'hampton-wet-lip'; me.frustumCulled = false; root.add(me); }
     }
+  }
+  // m50: shallow translucent foam / wet band at the north-join water edge
+  { const foam = new THREE.MeshBasicMaterial({ color: 0xe4eef2, transparent: true, opacity: 0.30, depthWrite: false, side: THREE.DoubleSide, fog: true });
+    const pos = [], idx = []; let prevN = 0;
+    const s0 = Math.max(0, 15700), s1 = Math.min(L, 18500);
+    for (let s = s0; s <= s1 + 0.1; s += 2) {
+      const nD = 8, n = nD + 1;
+      for (let j = 0; j <= nD; j++) {
+        const d = -4 + j * 1.1, [x, y] = at(s, d), z = Math.max(0.07, ground.at(x, y) + 0.05);
+        pos.push(x, z, -y);
+      }
+      if (prevN === n) { const b0 = pos.length / 3 - n, a0 = b0 - n; for (let j = 0; j < nD; j++) idx.push(a0 + j, b0 + j, a0 + j + 1, a0 + j + 1, b0 + j, b0 + j + 1); }
+      prevN = n;
+    }
+    if (idx.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+      const me = new THREE.Mesh(g, foam); me.name = 'north-join-foam'; me.frustumCulled = false; me.renderOrder = 3; root.add(me); }
+    // scattered rock on the north-join bank (not in the road, not a debris field)
+    const rockM = mat({ map: T.rock || T.concrete, tint: 0x8a8478 });
+    const hsh = (x, y) => { const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return v - Math.floor(v); };
+    const rpos = [], ridx = []; let rv = 0;
+    for (let s = s0 + 8; s < s1; s += 14) {
+      for (const d of [10, 18, 28, 38]) {
+        if (hsh(s, d) < 0.55) continue;
+        const [x, y] = at(s + (hsh(s + 3, d) - 0.5) * 6, d + (hsh(s, d + 2) - 0.5) * 4);
+        const z = ground.at(x, y) + 0.02, sc = 0.25 + hsh(s * 0.3, d) * 0.45;
+        const box = new THREE.BoxGeometry(sc * (0.8 + hsh(d, s) * 0.6), sc * 0.55, sc * (0.7 + hsh(s, d) * 0.5));
+        box.rotateY(hsh(s, d) * 6.28); box.translate(x, z + sc * 0.22, -y);
+        const posA = box.attributes.position;
+        for (let i = 0; i < posA.count; i++) rpos.push(posA.getX(i), posA.getY(i), posA.getZ(i));
+        const base = rv; rv += posA.count;
+        const id = box.index; if (id) { for (let i = 0; i < id.count; i++) ridx.push(id.getX(i) + base); } else { for (let i = 0; i < posA.count; i += 3) ridx.push(base + i, base + i + 1, base + i + 2); }
+        box.dispose();
+      }
+    }
+    if (ridx.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(rpos, 3)); g.setIndex(ridx); g.computeVertexNormals();
+      const me = new THREE.Mesh(g, rockM); me.name = 'north-join-rocks'; me.frustumCulled = false; root.add(me); }
   }
   // m41: packed-dirt shore path along west beaches and grass banks (land side). Not a grind rail.
   // m41b: visual path only (no platforms) — a merged K.box loop blew the play-page load budget.
