@@ -12,6 +12,7 @@ import { V, Geo, buildBuildings, buildRoadTile, buildTrees } from './world.js';
 import { terrainMaterial, psxMaterial, PSX } from './psx.js';
 import { Kit, mat, signTex, sstep, rng } from './kit3.js';
 import { YR, coastY } from './south.js';
+import { flattenAirfield, buildAirport, paintAirportLc } from './airport.js';   // m54 EXE International Airport
 
 
 // m44: dirt.png has a dark wrap seam that tiles as beach furrows. Blend the edges into a cached seamless map.
@@ -98,16 +99,30 @@ export async function loadEast(vurl) {
       const dest = j * W2; for (let i = 0; i < PADX; i++) H2[dest + i] = edge; H2.set(src.subarray(base, base + W0), dest + PADX);
     }
     meta.H = H2; meta.hgrid = { ...G, x0: G.x0 - PADX * G.step, w: W2, y0: G.y0 - PADY * G.step, h: H2h }; }
+  // m54: the NW shore now bulges north to y≈7490 around the EXE airfield, past the raster's north edge (y=6888). Pad 104 rows
+  // (to y≈7720): the real edge row eases into a 320 m running mean of itself plus a faint swell, so there are no north-south streaks.
+  { const G = meta.hgrid, PADN = 104, W = G.w, H0 = G.h, src = meta.H, H3 = new Int16Array((H0 + PADN) * W), R = 20;
+    H3.set(src); const e0 = (H0 - 1) * W, sm = new Float32Array(W);
+    for (let i = 0; i < W; i++) { let a = 0, n = 0; for (let k = -R; k <= R; k++) { const ii = i + k; if (ii < 0 || ii >= W) continue; a += src[e0 + ii]; n++; } sm[i] = a / n; }
+    for (let j = 1; j <= PADN; j++) { const u = Math.min(1, j / 24), t = u * u * (3 - 2 * u), d = (H0 - 1 + j) * W, y = G.y0 + (H0 - 1 + j) * G.step;
+      for (let i = 0; i < W; i++) { const x = G.x0 + i * G.step, sw = (Math.sin(x * 0.0041 + 1.3) * Math.sin(y * 0.0037 + 0.4) * 0.6 + Math.sin(x * 0.011 + y * 0.009) * 0.25) / G.scale;
+        H3[d + i] = Math.round(src[e0 + i] * (1 - t) + (sm[i] + sw) * t); } }
+    meta.H = H3; meta.hgrid = { ...G, h: H0 + PADN }; }
+  // m54: EXE airport data (runways, taxiways, aprons, buildings, Airport Drive loop). Its roads are drivable like the farm roads.
+  try { meta.airport = await fetch(vurl('data/east/airport.json')).then(r => r.json()); for (const r of meta.airport.roads) roads.push({ n: r.n, k: r.k, w: r.w, pts: r.pts, e: 1, oneway: r.oneway || 0 }); } catch (e) { console.warn('airport', e); }
   try { meta.farms = await fetch(vurl('data/east/farms.json')).then(r => r.json()); for (const r of meta.farms.roads) roads.push({ n: r.n, k: 'gravel', w: 8, pts: r.pts, e: 1, oneway: 0, gravel: 1 }); } catch (e) { console.warn('farms', e); }   // M8b
   return meta;
 }
 
 // ---------- coast: polyline (land on the left), spatial hash, signed distance ----------
+const DS54 = 1562.4;   // m54: coast length added by the airfield bulge (tools/m54_coast.py → meta.m54.dL); s constants past it shift
 const SEG = [[0, 880, 'cliff'], [880, 1300, 'docks'], [1300, 1650, 'cliff'], [1650, 2200, 'beach'], [2200, 2380, 'cliff'], [2380, 2770, 'seawall'], [2770, 3290, 'harbour'],
   [3290, 4150, 'cliff'], [4150, 4800, 'beach'], [4800, 8500, 'cliff'], [8500, 9300, 'beach'], [9300, 11900, 'cliff'], [11900, 12700, 'beach'], [12700, 15700, 'cliff'],
   [15700, 16680, 'bank'],   // m45: bank starts before the southward jog so the east headland is not a blocky mesa
   // m41 west / NW / SW shore: grass banks, beaches at Hampton / Parkridge / Montgomery (s after the east coast ≈ 16680 m)
-  [16680, 21000, 'bank'], [21000, 22400, 'cliff'], [22400, 25000, 'beach'], [25000, 30200, 'bank'], [30200, 31800, 'beach'], [31800, 33800, 'bank'], [33800, 1e9, 'beach']];
+  // m54: the NW shore now bulges north around the EXE airfield (meta.m54: +DS54 m of coast after s≈19090). The old
+  // 21000–22400 cliff sat inside the replaced stretch; the bulge is a grass bank and the beach resumes ~350 m before the old shore.
+  [16680, 24050, 'bank'], [24050, 25000 + DS54, 'beach'], [25000 + DS54, 30200 + DS54, 'bank'], [30200 + DS54, 31800 + DS54, 'beach'], [31800 + DS54, 33800 + DS54, 'bank'], [33800 + DS54, 1e9, 'beach']];
 const QP = { harbour: [45, 0.14, 420], seawall: [14, 0.5, 260], docks: [30, 0.2, 360] };   // apron width, bank grade, reach
 const BL = 30;
 export const SH = 3020;   // East Harbour centre (where 8th Street meets the coast)
@@ -227,6 +242,7 @@ export function installEastGround(E, ground) {
       H[j * W + i] = (src[j * W + i] * (1 - fade) + (num / den) * fade) | 0;
     }
   }
+  try { flattenAirfield(E.airport, G, H); } catch (e) { console.warn('airfield flatten', e); }   // m54: calm plateau under runways / taxiways / aprons
   const cr1 = (p0, p1, p2, p3, u) => { const u2 = u * u, u3 = u2 * u; return 0.5 * ((2 * p1) + (-p0 + p2) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u2 + (-p0 + 3 * p1 - 3 * p2 + p3) * u3); };
   const Hxy = (i, j) => H[Math.max(0, Math.min(Hh - 1, j)) * W + Math.max(0, Math.min(W - 1, i))] * sc;
   const eAtBilin = (x, y) => { let fx = (x - G.x0) / G.step, fy = (y - G.y0) / G.step; fx = Math.min(Math.max(fx, 0), W - 1.001); fy = Math.min(Math.max(fy, 0), Hh - 1.001);
@@ -261,7 +277,7 @@ export function prepEastCoast(S, ground, E) {
   // m52: a true plane for the Hampton bluff (fit to the local shoreline). z=f(d) on a 3 m XY
   // dress aliases as concentric ridges; a plane meshed on XY has no contour rings at all.
   let hamX = 0, hamY = 0, hamN = 0, hamPts = [];
-  for (let s = 22000; s <= 25500 && s <= CO.len; s += 40) {
+  for (let s = 22000 + DS54; s <= 25500 + DS54 && s <= CO.len; s += 40) {
     const a = CO.at(s, 0);
     if (a[0] >= -5550 && a[0] <= -4450 && a[1] >= 5050 && a[1] <= 6050) { hamPts.push(a); hamX += a[0]; hamY += a[1]; hamN++; }
   }
@@ -308,6 +324,7 @@ export function prepEastCoast(S, ground, E) {
   if (E.west && (E.west.chunks || []).includes('W2')) S.play.extra.push([-1460, 3200, -700, 4480]);
   if (E.west && (E.west.chunks || []).includes('W3')) S.play.extra.push([-1680, 3000, 4000, 6880], [-1680, 1637, -700, 3300]);   // W3 + m39 Lawson Heights north (height grid now to y=6880)
   if (E.west && (E.west.chunks || []).includes('W4')) S.play.extra.push([-8200, -3200, -1680, 7000]);   // m40: far west to the new shore (no invisible walls; the sea is the edge)
+  if (E.airport) S.play.extra.push([-4600, 5200, -500, 7650]);   // m54: the airfield bulge north of y=7000 (no invisible walls; the sea is the edge)
   S.meta.waterExt = [-11000, -6000, 11000, 10000];   // m40: water plane covers the west and north-west sea
   S.meta.seaMask = seaMaskCanvas(CO);
   try { S.meta.leadMask = leadMask(E, ground); } catch (e) { console.warn('leadMask', e); }   // M8a: distance-to-bank for shore ice vs open channel
@@ -350,7 +367,7 @@ export function buildEastSide({ scene, S, ground, T, col, DAY, treeCards, camera
   const E = window.__EASTDATA, CO = E.CO, G = E.hgrid || E.grid, GT = E.grid;   // m28: raster grid (padded) vs tile grid
   const L = E.lc, padM = Math.max(0, L.x0 - G.x0);
   let tmat;
-  const lcTex = new THREE.TextureLoader().load(E.vurl('data/east/lc_e.png'), (tex) => { expandWestLc(tex); paintShoreLc(tex); });
+  const lcTex = new THREE.TextureLoader().load(E.vurl('data/east/lc_e.png'), (tex) => { expandWestLc(tex); expandNorthLc(tex); airLc(tex); paintShoreLc(tex); });
   lcTex.colorSpace = THREE.NoColorSpace; lcTex.generateMipmaps = false; lcTex.magFilter = lcTex.minFilter = THREE.NearestFilter; lcTex.wrapS = lcTex.wrapT = THREE.ClampToEdgeWrapping; lcTex.flipY = true;
   tmat = terrainMaterial({ ...T, groundmap: lcTex }, { region: [L.x0, L.y0, L.x0 + L.w * L.step, L.y0 + L.h * L.step] });
   function expandWestLc(tex) {
@@ -386,6 +403,25 @@ export function buildEastSide({ scene, S, ground, T, col, DAY, treeCards, camera
     ctx.putImageData(out, 0, 0); tex.image = c; tex.needsUpdate = true; tex.userData.westPad = 2;
     tmat.uniforms.uRegion.value.set(L.x0 - padM, L.y0, L.w * L.step + padM, L.h * L.step);
   }
+  // m54: lc_e.png stops at y=6880; the airfield bulge reaches y≈7490. Add rows on top (row 0 is north) of plain
+  // autumn lawn (class 1) with the same quantised leaf / frost noise the m39 strip used, so the clamp does not streak.
+  function airLc(tex) { try { paintAirportLc(tex, L, padM, E.airport, E.roads); } catch (e) { console.warn('airport lc', e); } }   // m54
+  function expandNorthLc(tex) {
+    if (!tmat || !tex || !tex.image || tex.userData.northPad || !tex.userData.westPad) return;
+    const PADN = 210, img = tex.image, c = document.createElement('canvas'); c.width = img.width; c.height = img.height + PADN;
+    const ctx = c.getContext('2d'); ctx.drawImage(img, 0, PADN);
+    const out = ctx.createImageData(c.width, PADN), d = out.data;
+    const hash = (x, y) => { const n = Math.abs(Math.sin(x * 12.9898 + y * 78.233) * 43758.5453); return n - Math.floor(n); };
+    const fade = (u) => u * u * (3 - 2 * u);
+    const vnoise = (x, y) => { const i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j, u = fade(fx), v = fade(fy);
+      return hash(i, j) * (1 - u) * (1 - v) + hash(i + 1, j) * u * (1 - v) + hash(i, j + 1) * (1 - u) * v + hash(i + 1, j + 1) * u * v; };
+    for (let j = 0; j < PADN; j++) for (let i = 0; i < c.width; i++) {
+      const k = (j * c.width + i) * 4, lv = Math.max(0, Math.min(1, vnoise(i / 12, j / 12) * 1.6 - 0.7)), sn = Math.max(0, Math.min(1, vnoise(i / 20 + 7, j / 20) * 1.5 - 0.6));
+      d[k] = 1; d[k + 1] = Math.floor(lv * 255 / 64) * 64; d[k + 2] = Math.floor(sn * 255 / 64) * 64; d[k + 3] = 255;
+    }
+    ctx.putImageData(out, 0, 0); tex.image = c; tex.needsUpdate = true; tex.userData.northPad = 1;
+    tmat.uniforms.uRegion.value.set(L.x0 - padM, L.y0, L.w * L.step + padM, (L.h + PADN) * L.step);
+  }
   // m49: replace classified landcover on the Hampton bluff and north-join bank with a
   // procedural grass/sand blend by height and slope, plus a lighter wet-sand band. Roads stay sharp.
   function paintShoreLc(tex) {
@@ -417,7 +453,7 @@ export function buildEastSide({ scene, S, ground, T, col, DAY, treeCards, camera
     }
     ctx.putImageData(src, 0, 0); tex.image = c; tex.needsUpdate = true; tex.userData.shorePaint = 1;
   }
-  if (lcTex.image && lcTex.image.width) { expandWestLc(lcTex); paintShoreLc(lcTex); }
+  if (lcTex.image && lcTex.image.width) { expandWestLc(lcTex); expandNorthLc(lcTex); airLc(lcTex); paintShoreLc(lcTex); }
   if (E.farms) { const ft = new THREE.TextureLoader().load(E.vurl('data/east/farm_e.png')); ft.colorSpace = THREE.NoColorSpace; ft.generateMipmaps = false; ft.magFilter = ft.minFilter = THREE.NearestFilter; ft.flipY = true;
     tmat.uniforms.uFarm.value = ft; tmat.uniforms.uFarmR.value.set(...E.farms.region); tmat.uniforms.uFarmOn.value = 1; }   // M8b farmland surface classes
   const root = new THREE.Group(); root.name = 'eastside'; scene.add(root);
@@ -596,9 +632,13 @@ export function buildEastSide({ scene, S, ground, T, col, DAY, treeCards, camera
   } catch (e) { console.warn('hampton brush', e); }
   // --- streaming update ---
   let lastT = 0;
+  // m54: EXE International Airport (own file). Built once; hidden when the camera is far away.
+  let AP = null; try { AP = buildAirport({ root, S, ground, T, col, A: E.airport }); } catch (e) { console.warn('airport build', e); }
+  window.__AIRPORT = AP;
   function update() {
     const cp = camera.position, cx = cp.x, cy = -cp.z;
     let budget = 4;
+    if (AP) AP.grp.visible = Math.hypot(cx + 2300, cy - 6300) < 4200;
     // terrain LOD
     for (const c of chunks) { const d = Math.max(Math.abs(c.cx - cx), Math.abs(c.cy - cy)) - CS / 2;
       // m46: 2 m terrain on the north-join bank and west beach/bluff so 8 m facets don't read as steps or terrace rings
@@ -902,7 +942,7 @@ K.box(x, y, z, lx, ly, h, wm, { a, c: true, rep: 3 }); K.box(x, y, z + h, lx + 0
     const silt = mat({ map: siltTex(), tint: 0xc6bca6, vertexColors: true, upFlat: true });
     // m53: a few bare-soil paths down the Hampton bank (s, sway) sampled once
     const paths = [];
-    if (kind === 'bluff') for (const [s0, ph] of [[23690, 0.3], [23905, 1.9], [23420, 3.1]]) { const pts = []; for (let d = 6; d <= 190; d += 4) { const [px, py] = CO.at(s0 + 14 * Math.sin(d / 27 + ph) + 6 * Math.sin(d / 9 + ph * 2), d); pts.push([px, py]); } paths.push(pts); }
+    if (kind === 'bluff') for (const [s0, ph] of [[23690 + DS54, 0.3], [23905 + DS54, 1.9], [23420 + DS54, 3.1]]) { const pts = []; for (let d = 6; d <= 190; d += 4) { const [px, py] = CO.at(s0 + 14 * Math.sin(d / 27 + ph) + 6 * Math.sin(d / 9 + ph * 2), d); pts.push([px, py]); } paths.push(pts); }
     const pathD = (x, y) => { let best = 99; for (const pts of paths) for (const [px, py] of pts) { const dx = x - px, dy = y - py; if (dx > 8 || dx < -8 || dy > 8 || dy < -8) continue; const d = Math.hypot(dx, dy); if (d < best) best = d; } return best; };
     grass.polygonOffset = silt.polygonOffset = true; grass.polygonOffsetFactor = silt.polygonOffsetFactor = -3; grass.polygonOffsetUnits = silt.polygonOffsetUnits = -6;
     const nx = Math.round((x1 - x0) / st), ny = Math.round((y1 - y0) / st), W = nx + 1;
@@ -1070,7 +1110,7 @@ K.box(x, y, z, lx, ly, h, wm, { a, c: true, rep: 3 }); K.box(x, y, z + h, lx + 0
       const me = new THREE.Mesh(g, dirt); me.name = 'west-shore-path'; me.frustumCulled = false; root.add(me); }
   }
   // m41: a few short fishing docks on the west beaches (Hampton, Parkridge, Montgomery). Planks are skateable.
-  { const spots = [23690, 30940, 34360];
+  { const spots = [23690 + DS54, 30940 + DS54, 34360 + DS54];
     for (const s0 of spots) { if (s0 >= L - 40) continue; const f = fr(s0);
       for (let d = 2; d > -30; d -= 2.4) { const [x, y] = at(s0, d), g = ground.at(x, y), zDeck = g > 0.45 ? g - 0.02 : 0.32; K.box(x, y, zDeck, 2.3, 2.5, 0.28, plankW, { a: f.a, top: true }); }
       for (const d of [-8, -18, -28]) { const [x, y] = at(s0, d); for (const o of [-1.05, 1.05]) { const px = x + f.ux * o, py = y + f.uy * o; K.cyl(px, py, -4, 0.22, 5.0, wood); } }
