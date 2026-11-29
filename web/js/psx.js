@@ -103,6 +103,15 @@ float psxHash2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.545
 float psxNoise2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(psxHash2(i),psxHash2(i+vec2(1,0)),f.x), mix(psxHash2(i+vec2(0,1)),psxHash2(i+vec2(1,1)),f.x), f.y); }
 vec3 sunLight(vec3 L){
   if (uShadowOn < 0.5) return L;
+#ifdef UPFLAT
+  // m52: the cascade self-shadows a 3 m shore grid into plow-line ridges at the low Nov sun.
+  // Keep the soft overcast dimming, drop the shadow map (UPFLAT is shore dresses only).
+  {
+    vec2 cw = vWorld.xz * 0.0045 + vec2(uTime * 0.006, uTime * 0.0025);
+    float cl = smoothstep(0.16, 0.46, psxNoise2(cw) * 0.7 + psxNoise2(cw * 2.7 + 3.1) * 0.3); float sunK = mix(1.0 - uCloud, 1.0, cl);
+    vec3 amb = L - vSunL; vec3 lit = amb * mix(uShadowTint * 0.70, vec3(1.05, 1.0, 0.93), sunK) + vSunL * sunK; return lit / (1.0 + max(lit - 1.15, 0.0) * 0.9);
+  }
+#endif
   float sh = 1.0; vec3 s = vShadowC.xyz / vShadowC.w;
   if (s.x > 0.0 && s.x < 1.0 && s.y > 0.0 && s.y < 1.0 && s.z < 1.0) { float acc = 0.0;
     for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) acc += step(s.z - 0.0009, texture2D(uShadowMap, s.xy + vec2(float(i), float(j)) * uShadowTexel * 1.25).r);
