@@ -325,7 +325,7 @@ export function terrainMaterial(T, meta) {
         vec3 base = texture2D(tGrass, uv).rgb;
         // dormant November lawn (2007-09 Street View): two-scale texture so the 6 m repeat disappears, straw/olive mottling, worn darker
         // patches, and a light snow dusting that lies in the low spots
-        if (cls <= 2 || cls == 4) {
+        if (cls <= 2 || cls == 4 || cls == 15) {
           vec3 g2 = texture2D(tGrass, uv * 0.31 + 0.17).rgb;
           float n1 = vnoise(wxy * 0.18), n2 = vnoise(wxy * 0.9), n3 = vnoise(wxy * 3.7);
           base = mix(base, g2, 0.45);
@@ -341,6 +341,14 @@ export function terrainMaterial(T, meta) {
           float frost = smoothstep(0.66, 0.86, vnoise(wxy * 0.45 + 7.0)) * smoothstep(0.35, 0.6, n3) * 0.28;
           base = mix(base, vec3(0.78, 0.82, 0.86), frost);
         }
+        // m56: class 15 = EXE airport landside grass (painted at runtime by airport.js paintAirportLc). Blend t lives in m.b (0..0.5, below
+        // the snow threshold) so it fades softly into the city lawn. Same straw/olive palette and noise scales as the airside turf mesh.
+        if (cls == 15) { float tq = clamp(m.b * 2.0, 0.0, 1.0);
+          float tn = vnoise(wxy / 260.0) * 0.7 + vnoise(wxy / 90.0 + vec2(5.3, 1.7)) * 0.3;
+          float tsw = smoothstep(0.42, 0.66, tn), tgr = 1.0 - smoothstep(0.28, 0.46, tn);
+          vec3 tc = vec3(0.41, 0.39, 0.24) * vec3(1.0 + 0.10 * tsw - 0.06 * tgr, 1.0 + 0.04 * tsw + 0.03 * tgr, 0.97 - 0.08 * tsw - 0.02 * tgr);
+          vec3 gt = texture2D(tGrass, uv).rgb; tc *= mix(1.0, dot(gt, vec3(0.3, 0.59, 0.11)) * 2.1, 0.35) * (0.92 + 0.14 * vnoise(wxy * 0.9) + 0.06 * (vnoise(wxy * 3.7) - 0.5));
+          base = mix(base, tc, tq); }
         if (cls == 3 || cls == 5 || cls == 12) base = texture2D(tDirt, uv).rgb;
         else if (cls == 6) base = texture2D(tAsph, uv).rgb;
         else if (cls == 7 || cls == 11) { base = texture2D(tConc, uv).rgb * (0.74 + 0.16 * vnoise(wxy * 0.07) - 0.1 * smoothstep(0.6, 0.85, vnoise(wxy * 0.5 + 2.0)));   // M6c: lots read snow-white → weathered, oil-stained
