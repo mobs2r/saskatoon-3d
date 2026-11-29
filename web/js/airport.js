@@ -720,7 +720,7 @@ export function buildAirport({ root, S, ground, T, col, A, roads: ROADS }) {
   const brM = mat({ map: T.steel, tint: 0xb8b4aa }), canopyM = mat(0x2c2e30), brGlass = mat(0x36505c);
   const tunnel = (p, q, zp, zq, w, h) => { const a = Math.atan2(q[1] - p[1], q[0] - p[0]), nx = -Math.sin(a) * w / 2, ny = Math.cos(a) * w / 2;
     const P0 = [p[0] + nx, p[1] + ny], P1 = [p[0] - nx, p[1] - ny], Q0 = [q[0] + nx, q[1] + ny], Q1 = [q[0] - nx, q[1] - ny];
-    const bot = [[...P0, zp], [...P1, zp], [...Q1, zq], [...Q0, zq]], top = bot.map(v => [v[0], v[1], v[2] + h]); slab(brM, top, bot);
+    const bot = [[...P0, zp], [...P1, zp], [...Q1, zq], [...Q0, zq]], top = bot.map(v => [v[0], v[1], v[2] + h]); pslab(brM, top, bot);
     // glazed strip along both sides
     for (const [A0, B0] of [[P0, Q0], [P1, Q1]]) { const k = 0.03 / (w / 2);
       const off = (P) => [P[0] + (P[0] - (P === A0 ? p : q)[0]) * k, P[1] + (P[1] - (P === A0 ? p : q)[1]) * k];
