@@ -98,6 +98,7 @@ import { buildFarms } from './farms.js';
 import { loadEast, installEastGround, prepEastCoast, buildEastSide, FINE as EAST_FINE } from './eastside.js';
 import { FEATURES as FLAGS } from './features.js';
 import { buildBus } from './bus.js';
+import { installPrisoner, PRISON } from './prison.js';   // m61 prisoner intro
 
 const Q = new URLSearchParams(location.search);
 const SHOT = Q.get('shot'), STEP = Q.has('step'), FIXED = Q.has('fixed') || STEP, FPS = +(Q.get('fps') || 30);
@@ -356,7 +357,7 @@ async function main() {
   const model = await loadPlayer(T);
   try { initNpc(model); } catch (e) { console.warn('npc', e); }
   const player = new Player(scene, model, makeBoard(T), world);
-  const spawnAt = () => { if (PH) { player.spawn(PH.entrance.x, PH.entrance.y + 4.5, Math.PI / 2); } else { const sp = S.play.spawn; player.spawn(sp[0], sp[1], 0); } player.mode = 'skate'; player.sub = 'ground'; };
+  const spawnAt = () => { if (PRISON.on) { player.spawn(PRISON.spawn[0], PRISON.spawn[1], PRISON.spawn[2]); } else if (PH) { player.spawn(PH.entrance.x, PH.entrance.y + 4.5, Math.PI / 2); } else { const sp = S.play.spawn; player.spawn(sp[0], sp[1], 0); } player.mode = 'skate'; player.sub = 'ground'; };
   spawnAt();
 
   // ---------- input: GTA on foot, Skate on the board (keyboard+mouse w/ pointer lock, or gamepad) ----------
@@ -656,6 +657,7 @@ async function main() {
   try { const SWIM = buildSwim({ scene, S, ground, T, player, renderer, camera, cam, sky: SKY, DAY }); window.__SWIM = SWIM; (window.__TICKS ||= []).push(dt => SWIM.update(dt)); } catch (e) { console.warn('swim', e); }   // m60
   let TRAF = null; try { TRAF = new Traffic({ scene, S, ground, col, player, cars: CARS, life: LIFE, veh: VEH }); window.__TRAF = TRAF; } catch (e) { console.warn('traffic', e); }
   const CAP = makeCapture({ input, ground }); window.__REC = CAP.REC; window.__REPLAY = CAP.REPLAY; window.__CINE = CAP.CINE;
+  let PRIS = null; try { PRIS = installPrisoner({ scene, S, ground, col, player, life: LIFE, DAY, PSX, camera, cam, MS }); } catch (e) { console.warn('prisoner', e); }   // m61
   const SETS = buildCutSets(scene); window.__SETS = SETS;   // cutscene-only interiors (5th-floor hall, rec room); usage __SETS.play('hall'|'rec', __CINE) lint-ok
   // ---- start-up safety net: never leave the player/camera under the terrain or at NaN, and never let one exception kill the loop ----
   const fin = v => Number.isFinite(v);
@@ -737,7 +739,7 @@ async function main() {
   if (!STEP) { try { updateCamera(0); camera.updateMatrixWorld(); if (renderer.compileAsync) await Promise.race([renderer.compileAsync(scene, camera), new Promise(r => setTimeout(r, 12000))]); } catch (e) { console.warn('precompile', e); } }
   $('load').remove();
   // EXHiBiT title screen: live 3D shot of the collapsed Traffic Bridge + HL2-style menu (title.js); skipped for scripted shots unless ?shot=title
-  { if (!SHOT || SHOT === 'title') { try { TITLE = buildTitle({ camera, scene, ground, S, DAY, PSX, player, onStart: () => { ui.title = false; cam.cur = null; renderer.domElement.requestPointerLock?.(); } }); ui.title = true; window.__TITLEUI = TITLE; } catch (e) { console.warn('title', e); } } } window.__player = player; window.__S = S; window.__PH = PH; window.__cam = cam;
+  { if (!SHOT || SHOT === 'title') { try { TITLE = buildTitle({ camera, scene, ground, S, DAY, PSX, player, onStart: () => { ui.title = false; cam.cur = null; renderer.domElement.requestPointerLock?.(); PRIS?.onStart?.(); } }); ui.title = true; window.__TITLEUI = TITLE; } catch (e) { console.warn('title', e); } } } window.__player = player; window.__S = S; window.__PH = PH; window.__cam = cam;
   frame();
 }
 
