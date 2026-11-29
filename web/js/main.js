@@ -88,6 +88,7 @@ import { pickQuality, saveQuality, PRESETS, chunkInstances, installCull } from '
 import { buildEsko } from './esso.js';
 import { installCensus } from './census.js';
 import { prepRiverLanding, buildRiverLanding } from './riverlanding.js';
+import { buildSwim } from './swim.js';   // m60: swimming, diving, floes, riverbed
 import { prepRail, buildRail } from './rail.js';
 import { buildPitches } from './pitches.js';
 import { loadRoadFix, applyRoadJoins, applyRamps, withApronPress } from './roadfix.js';
@@ -522,7 +523,7 @@ async function main() {
     if (SHOT || dt === 0 || dist < rig.dsm) rig.dsm = dist; else rig.dsm += (dist - rig.dsm) * Math.min(1, dt * 4);
     const look = V(sx, sy, tgt.y);
     const p = look.clone().add(tmp.set(dx * rig.dsm, Math.sin(pitch) * rig.dsm, -dy * rig.dsm));
-    const gz = world.surface(p.x, -p.z, p.y + 0.5) + 0.35; if (p.y < gz) p.y = gz;
+    if (!window.__SWIM?.camClamp(p)) { const gz = world.surface(p.x, -p.z, p.y + 0.5) + 0.35; if (p.y < gz) p.y = gz; }   // m60: the swim cam may go under water
     if (PH?.state.inside) { const c = PH.uz + 2.25; if (p.y > c) p.y = c; }
     { const ic = window.__INT?.ceilAt(); if (ic != null) { const c = ic - 0.35; if (p.y > c) p.y = c; } }
     // M9d first person: blend the camera from the TPS rig into the eyes (body hidden, viewmodel on)
@@ -652,6 +653,7 @@ async function main() {
   try { buildPlayerFx({ player, input, scene, cam: camera, camState: cam }); } catch (e) { console.warn('playerfx', e); }
   try { const VB = buildVladBays({ scene, col, ground, GAS: GAS_SITES[0], VEH, life: LIFE, player }); if (VB) { for (const L of VB.lights) DAY.addLight({ ...L, k: () => 1 }); (window.__TICKS ||= []).push(dt => VB.update(dt)); window.__VB = VB; } } catch (e) { console.warn('vlad bays', e); }
   let EDGES = null; try { EDGES = buildEdges({ scene, S, ground, col, life: LIFE, cars: CARS, player }); window.__EDGES = EDGES; } catch (e) { console.warn('edges', e); }
+  try { const SWIM = buildSwim({ scene, S, ground, T, player, renderer, camera, cam, sky: SKY, DAY }); window.__SWIM = SWIM; (window.__TICKS ||= []).push(dt => SWIM.update(dt)); } catch (e) { console.warn('swim', e); }   // m60
   let TRAF = null; try { TRAF = new Traffic({ scene, S, ground, col, player, cars: CARS, life: LIFE, veh: VEH }); window.__TRAF = TRAF; } catch (e) { console.warn('traffic', e); }
   const CAP = makeCapture({ input, ground }); window.__REC = CAP.REC; window.__REPLAY = CAP.REPLAY; window.__CINE = CAP.CINE;
   const SETS = buildCutSets(scene); window.__SETS = SETS;   // cutscene-only interiors (5th-floor hall, rec room); usage __SETS.play('hall'|'rec', __CINE) lint-ok
@@ -662,6 +664,7 @@ async function main() {
   function guardPlayer() {
     if (VEH?.driving || PH?.state.inside || window.__INT?.inside || CAP.CINE.active || fixedCam) return;
     if (!fin(player.p.x) || !fin(player.p.y) || !fin(player.z) || !fin(player.v ?? 0)) { spawnAt(); cam.cur = null; if (guardN++ < 5) console.warn('guard: player NaN → respawn at the Penthouse'); return; }
+    if (player.sub === 'swim') return;   // m60: divers are below the terrain sheet on purpose (swim.js keeps them above the bed)
     const g = terrainAt(player.p.x, player.p.y);
     if (player.z < g - 1.2 && !inTunnel(player.p.x, player.p.y, player.z)) { player.z = world.surface(player.p.x, player.p.y, g + 2) + 0.05; player.vz = 0; if (player.sub === 'air') player.sub = 'ground'; cam.cur = null; if (guardN++ < 5) console.warn('guard: player below terrain → snapped up'); }
   }
@@ -669,6 +672,7 @@ async function main() {
     const c = camera.position;
     if (!fin(c.x) || !fin(c.y) || !fin(c.z)) { cam.cur = null; c.copy(V(player.p.x - Math.cos(player.yaw) * 4, player.p.y - Math.sin(player.yaw) * 4, player.z + 2)); camera.lookAt(V(player.p.x, player.p.y, player.z + 1.2)); if (guardN++ < 5) console.warn('guard: camera NaN'); return; }
     if (PH?.state.inside || window.__INT?.inside || CAP.CINE.active || fixedCam || window.__POST || c.z > 20000) return;
+    if (window.__SWIM?.on) return;   // m60: swim.js camClamp keeps the camera between the bed and the surface
     const g = terrainAt(c.x, -c.z);
     if (c.y < g + 0.25 && !inTunnel(c.x, -c.z, c.y)) { c.y = world.surface(c.x, -c.z, g + 2) + 0.4; if (cam.cur) cam.cur.y = c.y; }
     // 11th St E tunnel: keep the chase cam under the ceiling and between the walls while the player is inside

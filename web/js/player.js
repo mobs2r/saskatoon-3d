@@ -29,7 +29,7 @@ export async function loadPlayer(T) {
     'ClimbUp_1m', 'NinjaJump_Start', 'NinjaJump_Idle_Loop', 'NinjaJump_Land', 'Idle_Rail_Loop',
     // m27 (t424u Rockstar / Dead Rising pass): reactions, contextual one-shots, idle variety, the dead's own shamble, ambient activities
     'Hit_Chest', 'Hit_Head', 'Hit_Knockback', 'LayToIdle', 'PickUp_Table', 'OverhandThrow', 'Walk_Carry_Loop', 'Interact', 'Consume', 'Idle_TalkingPhone_Loop', 'Idle_FoldArms_Loop',
-    'Idle_Torch_Loop', 'Idle_Talking_Loop', 'Idle_No_Loop', 'Sitting_Idle_Loop', 'Zombie_Idle_Loop', 'Zombie_Walk_Fwd_Loop', 'Zombie_Scratch', 'Push_Loop', 'Yes'];
+    'Idle_Torch_Loop', 'Idle_Talking_Loop', 'Idle_No_Loop', 'Sitting_Idle_Loop', 'Zombie_Idle_Loop', 'Zombie_Walk_Fwd_Loop', 'Zombie_Scratch', 'Push_Loop', 'Yes', 'Swim_Fwd_Loop', 'Swim_Idle_Loop'];   // m60: swimming
   const clips = {};
   for (const c of [...ual.animations, ...ual2.animations]) {
     if (!keep.includes(c.name) || clips[c.name]) continue;
@@ -349,6 +349,7 @@ export class Player {
     if (this.grabbed) {   // m27 Dead Rising grab: rooted, shoving the zombie off (life.js counts the mashes)
       this.hv.x = this.hv.y = 0; let d = (this.grabYaw ?? this.yaw) - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); this.yaw += d * Math.min(1, dt * 12);
       if (this.mode !== 'walk') { this.mode = 'walk'; this.sub = 'ground'; this.v = 0; } const a = this.play('Push_Loop', 0.1); if (this.cur) this.cur.timeScale = 1.9; this.speed = 0; this.idleT = 0; return this.sync(dt); }
+    if (window.__SWIM?.step(this, dt, camYaw, fwd, back, left, right)) { this.speed = Math.hypot(this.p.x - x0, this.p.y - y0) / Math.max(dt, 1e-4); return this.sync(dt); }   // m60: swimming / diving (swim.js)
     if (this.sub === 'bail') {
       this.bailT -= dt; this.p.x += this.bv.x * dt; this.p.y += this.bv.y * dt; this.bv.x *= 0.92; this.bv.y *= 0.92; W.col.resolve(this.p, 0.35, this.z); this.z = W.surface(this.p.x, this.p.y, this.z + 0.4);
       if (this.bailT <= 0) { this.sub = 'ground'; this.play('Idle_Loop'); }
@@ -539,7 +540,7 @@ export class Player {
     const skate = this.mode === 'skate' && this.sub !== 'bail' && !this.downed;
     this.obj.position.copy(V(this.p.x, this.p.y, this.z + (skate ? 0.11 : 0)));
     const face = this.yaw + Math.PI / 2 + (skate ? -Math.PI / 2 + (this.slideVis || 0) : 0);   // sideways stance on the board
-    this.obj.rotation.order = 'YXZ'; this.obj.rotation.set(this.footPitch || 0, face, this.footRoll || 0); if (skate) { this.obj.rotation.x = (this.lean || 0); this.landSquash = Math.max(0, (this.landSquash || 0) - dt * 4); this.obj.position.y -= (this.landSquash || 0) * 0.08; }
+    this.obj.rotation.order = 'YXZ'; this.obj.rotation.set((this.footPitch || 0) + (this.sub === 'swim' ? this.swimPitch || 0 : 0), face, this.footRoll || 0); if (skate) { this.obj.rotation.x = (this.lean || 0); this.landSquash = Math.max(0, (this.landSquash || 0) - dt * 4); this.obj.position.y -= (this.landSquash || 0) * 0.08; }
     this.board.visible = this.mode === 'skate';
     this.backBoard.visible = this.mode === 'walk' && this.hasBoard();
     if (this.board.visible) {

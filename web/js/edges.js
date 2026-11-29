@@ -133,13 +133,16 @@ export function buildEdges({ scene, S, ground, col, life, cars, player }) {
           else if (y > KESTREL_NORTH - 8 && st.warnT <= 0) { st.warnT = 4.5; L.MS?.pop('KESTREL SENTRY: Turn around! Military checkpoint — no further!', '#d8e070'); sfx('shot', 0.7); setTimeout(() => sfx('shot', 0.6), 260); } } }
       const onPad = (window.__PADS || []).some(q => Math.hypot(x - q.x, y - q.y) < q.r && z > q.z - 0.25);   // standing on a waterline pier pad (Traffic Bridge)
       const wet = inWater(x, y) && z < 0.9 && Pl.sub !== 'air' && !onPad;
-      if (wet) {
+      const SWM = window.__SWIM?.active;   // m60: on foot you swim now (swim.js); vehicles still go through, and you bail out and swim
+      if (wet && SWM && !Pl.driving) { st.inT = 0; st.cold = Math.max(0, st.cold - dt * 0.6); }
+      else if (wet && SWM) { const sea = !!S.seaAt?.(x, y); if (st.inT === 0) { splash(x, y); L.MS?.pop(sea ? 'INTO THE SEA' : 'THROUGH THE ICE', '#bfe4ff'); if (veh) { veh.v *= 0.2; veh.dead = true; } } st.inT += dt; if (st.inT > 1.1) { st.inT = 0; window.__VEH?.exit?.(); } }
+      else if (wet) {
         const sea = !!S.seaAt?.(x, y); if (st.inT === 0) { splash(x, y); L.MS?.pop(sea ? (Pl.driving ? 'INTO THE SEA' : 'INTO THE FREEZING SEA') : Pl.driving ? 'THROUGH THE ICE' : 'FELL THROUGH THE ICE', '#bfe4ff'); if (Pl.driving && veh) { veh.v *= 0.2; veh.dead = true; } }
         st.inT += dt; st.cold = Math.min(1, st.cold + dt / 2.5);
         if (!Pl.driving) { Pl.v *= Math.max(0, 1 - dt * 4); if (Pl.hv) { Pl.hv.x *= 0.85; Pl.hv.y *= 0.85; } if (Pl.mode === 'skate') Pl.bail?.('Through the ice'); Pl.obj && (Pl.obj.position.y -= Math.min(0.9, st.inT * 0.6)); }
         if (st.cold >= 1) { st.inT = 0; if (Pl.driving && veh) window.__VEH.exit?.(); L.hp = 0; L.die(sea ? 'The sea took you.' : 'The river took you.', 'FROZE TO DEATH'); }
       } else { st.inT = 0; st.cold = Math.max(0, st.cold - dt * 0.6); }
-      frost.style.opacity = st.cold.toFixed(3);
+      frost.style.opacity = Math.max(st.cold, window.__SWIM?.cold || 0).toFixed(3);
     },
   };
 }
