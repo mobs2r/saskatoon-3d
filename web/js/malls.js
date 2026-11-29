@@ -760,7 +760,7 @@ function dressMidtownStreet(scene, ground, col) {
     for (let s = s0 + 3; s < s1 - 2; s += 5.5) { const p = P(s, o0 - 1.1), zb = zT + 1.0; K.box(...p, zb, 1.3, 1.2, 0.75, roofM, { a: A }); K.box(...P(s, o0 - 0.48), zb + 0.12, 0.9, 0.06, 0.5, darkW, { a: A }); }
     // shopfront glass bays + brick piers under the canopy
     for (let s = s0 + 0.6; s < s1 - 0.6; s += 6) { const e = Math.min(s + 5.0, s1 - 0.6); if (glassSkip && glassSkip(s, e)) continue; const mid = (s + e) / 2;
-      K.box(...P(mid, o0 + 0.53), base + 0.35, e - s, 0.06, 3.2, shopGlass, { a: A, rep: 99 }); K.box(...P(mid, o0 + 0.56), base + 0.3, e - s, 0.1, 0.1, post, { a: A }); }
+      K.box(...P(mid, o0 + 0.53), base + 0.35, e - s, 0.06, 3.2, shopGlass, { a: A, rep: 3.4 }); K.box(...P(mid, o0 + 0.56), base + 0.3, e - s, 0.1, 0.1, post, { a: A }); }
     // upper-wall windows (small, dark, cream sills) between canopy and cornice
     for (let s = s0 + 2.5; s < s1 - 2; s += 3.7) { K.box(...P(s, o0 + 0.52), base + 5.4, 1.1, 0.05, 1.6, darkW, { a: A }); K.box(...P(s, o0 + 0.6), base + 5.3, 1.4, 0.18, 0.12, trim, { a: A }); } };
   // canopy with a bulb fringe (s0..s1 at plane o0)
@@ -799,7 +799,7 @@ function dressMidtownStreet(scene, ground, col) {
     // brick piers with lamp caps flanking the pavilion
     for (const ps of [s0 - 0.7, s1 + 0.7]) { K.box(...P(ps, pf - 0.2), base - 0.3, 1.4, 1.5, wallH + 2.6, brick, { a: A, c: true }); K.box(...P(ps, pf - 0.2), base + wallH + 2.3, 1.7, 1.8, 0.35, trim, { a: A }); K.box(...P(ps, pf + 0.6), base + 9.2, 0.5, 0.35, 0.7, basic(0xffe8b0), { a: A }); }
     // entrance: glass doors + a deeper canopy over the doors
-    K.box(...P(0, pf + 0.06), base + 0.1, 8.0, 0.08, 3.4, shopGlass, { a: A, rep: 99 }); for (const ds of [-4, -2, 0, 2, 4]) K.box(...P(ds, pf + 0.12), base + 0.1, 0.12, 0.12, 3.4, post, { a: A });
+    K.box(...P(0, pf + 0.06), base + 0.1, 8.0, 0.08, 3.4, shopGlass, { a: A, rep: 3.5 }); for (const ds of [-4, -2, 0, 2, 4]) K.box(...P(ds, pf + 0.12), base + 0.1, 0.12, 0.12, 3.4, post, { a: A });
     canopy(-10, 10, pf - 0.55, (s) => Math.abs(s) < 4.5); }
   // ---------- gabled end pavilions
   const endPav = (s0, s1, o0) => { const L = s1 - s0, sm = (s0 + s1) / 2, base = Z(sm, o0 + 2), wallH = 9.6, pf = o0 + 0.9;
@@ -827,12 +827,12 @@ function dressMidtownStreet(scene, ground, col) {
   // ---------- The Bay (north end, beige panel box with a vertical-fin bay and gold lowercase "the Bay")
   { const beige = M('mt-beige', () => psxMaterial({ map: canvasTex(64, 64, (g, w, h) => { g.fillStyle = '#d6cfbd'; g.fillRect(0, 0, w, h); g.strokeStyle = 'rgba(90,80,60,0.25)'; g.lineWidth = 2; g.strokeRect(1, 1, w - 2, h - 2); }) }));
     const fin = tint(0xcdc6b4), faces = [[[-364.8, 1549.5], [-383.6, 1491.2]], [[-428.6, 1579.3], [-370.4, 1560.5]]];
-    for (const [a, b] of faces) { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), ang = Math.atan2(b[1] - a[1], b[0] - a[0]), nx = -Math.sin(ang), ny = Math.cos(ang);   // outward = left of a->b (the OSM ring runs CCW)
+    for (const [a, b] of faces) { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), ang = Math.atan2(b[1] - a[1], b[0] - a[0]), nx = -Math.sin(ang), ny = Math.cos(ang);   // outward = left of a->b (the OSM ring runs CW in map coords)
       const mx = (a[0] + b[0]) / 2 + nx * 0.25, my = (a[1] + b[1]) / 2 + ny * 0.25, base = gz(mx + nx * 2, my + ny * 2);
       K.box(mx, my, base - 0.3, L, 0.5, 12.6, beige, { a: ang, c: true, rep: 3.2 }); K.box(mx + nx * 0.3, my + ny * 0.3, base + 10.6, L + 0.4, 0.3, 1.4, beige, { a: ang, rep: 3.2 });
       for (let k = 0; k < 18; k++) { const f = 0.52 + k * 0.025, fx = a[0] + (b[0] - a[0]) * f + nx * 0.55, fy = a[1] + (b[1] - a[1]) * f + ny * 0.55; K.box(fx, fy, base + 4.4, 0.3, 0.6, 6.0, fin, { a: ang }); }
       K.box(mx + nx * 0.35, my + ny * 0.35, base + 3.4, L * 0.9, 1.2, 0.5, beige, { a: ang });
-      const bay = M('mt-bay', () => new THREE.MeshBasicMaterial({ map: signTex(512, 160, null, [{ t: 'the Bay', size: 104, color: '#c8a838', glow: '#5a4a10', blur: 4 }], { grime: false }), transparent: true, alphaTest: 0.35, side: THREE.DoubleSide }));
+      const bay = M('mt-bay', () => new THREE.MeshBasicMaterial({ map: signTex(640, 160, null, [{ t: 'the Bay', size: 112, color: '#2a2018', glow: '#f0e8d0', blur: 3 }], { grime: false })   /* m64: dark on beige (gold read as nothing) */, transparent: true, alphaTest: 0.35, side: THREE.DoubleSide }));
       const sx = a[0] + (b[0] - a[0]) * 0.3 + nx * 0.6, sy = a[1] + (b[1] - a[1]) * 0.3 + ny * 0.6; K.plane(sx, sy, base + 7.6, 11.5, 3.5, bay, ang + Math.PI); } }
   // ---------- Sears (south end, 20th St E): blue wordmark on the long south wall
   { const a = [-462.3, 1244.5], b = [-507.9, 1258.6], ang = Math.atan2(b[1] - a[1], b[0] - a[0]), nx = -Math.sin(ang), ny = Math.cos(ang), mx = (a[0] + b[0]) / 2 + nx * 0.7, my = (a[1] + b[1]) / 2 + ny * 0.7;
@@ -844,6 +844,67 @@ function dressMidtownStreet(scene, ground, col) {
     K.box(cx + nx * 0.3, cy + ny * 0.3, base, 9, 0.12, 2.6, tint(0x2a3038), { a: ang });   // dark glass doors
     K.box(cx + nx * 1.9, cy + ny * 1.9, base + 3.0, 11, 3.2, 0.4, tint(0x1f3f9a), { a: ang });   // blue entrance canopy (posts-free cantilever, walk-through)
     K.plane(mx + nx * 0.2, my + ny * 0.2, base + 8.4, 14, 4.2, sears, ang + Math.PI); }
+  K.build(scene);
+}
+
+// m64: Market Mall street side (2325 Preston Ave S, opened 1966; 2009 state). Real name (the brand is still open but the
+// game already uses it for the interior, same as Midtown Plaza). Anchors 2009: Safeway (operating -> "SAFEWEIGH" parody,
+// matches the interior door label), Zellers (closed 2013 -> real name) on the McEown (east) side, transit terminal (2006)
+// on Louise St (south). Low 1960s/1992 brown brick box with a tan fascia band. OSM ring 56008434 is CW in map coords
+// -> outward = left of a->b. Doors: W trigger (2595.5,-1579.6), S trigger (2763.6,-1679.1) — canopies only, no colliders there.
+function dressMarketStreet(scene, ground, col) {
+  const K = new Kit({ col, ground, name: 'market-ext' });
+  const gz = (x, y) => { const z = ground.at(x, y); return Number.isFinite(z) ? z : 0; };
+  const E = (a, b) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), ang = Math.atan2(b[1] - a[1], b[0] - a[0]), tx = (b[0] - a[0]) / L, ty = (b[1] - a[1]) / L, nx = -ty, ny = tx;
+    return { a, b, L, ang, nx, ny, at: (f, o = 0) => [a[0] + (b[0] - a[0]) * f + nx * o, a[1] + (b[1] - a[1]) * f + ny * o] }; };
+  const brownBrick = M('mm-brick', () => psxMaterial({ map: canvasTex(128, 128, (g, w, h) => { g.fillStyle = '#8a6a52'; g.fillRect(0, 0, w, h); const rows = 16, bh = h / rows, bw = w / 4;   // m64: lighter — the darker brick read black in-game
+    for (let r = 0; r < rows; r++) for (let c = -1; c < 5; c++) { g.fillStyle = ['#a07a5c', '#966e52', '#aa8464', '#8e684c'][(r * 5 + c * 3) & 3]; g.fillRect(c * bw + (r % 2 ? bw / 2 : 0) + 1, r * bh + 1, bw - 2, bh - 2); } }) }));
+  const fasciaM = M('mm-fascia', () => psxMaterial({ map: canvasTex(64, 32, (g, w, h) => { g.fillStyle = '#cbbd9c'; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(80,60,40,0.25)'; g.fillRect(0, 0, 1, h); g.fillRect(0, h - 2, w, 2); }) }));
+  const cap = tint(0x6e5a44), dark = tint(0x22262c), post = tint(0x2a2a2c), lampM = basic(0xffe2a0);
+  const sign = (t, size, color, glow, key, w = 512, h = 128, bg = null) => M(key, () => new THREE.MeshBasicMaterial({ map: signTex(w, h, bg, [{ t, size, color, glow, blur: 3 }], { grime: false }), transparent: !bg, alphaTest: bg ? 0 : 0.35, side: THREE.DoubleSide }));
+  // skin: brick wainscot to 4.6 (matches the OSM block) + tan fascia band 4.6..6.4 on every long street face
+  const skin = (e, h0 = 6.4, f0 = 0, f1 = 1) => { const L = e.L * (f1 - f0), [mx, my] = e.at((f0 + f1) / 2, 0.22), base = gz(...e.at((f0 + f1) / 2, 3));
+    K.box(mx, my, base - 0.3, L + 0.4, 0.44, 4.9, brownBrick, { a: e.ang, c: true, rep: 3 });
+    const [fx, fy] = e.at((f0 + f1) / 2, 0.5); K.box(fx, fy, base + 4.4, L + 0.9, 0.9, h0 - 4.4, fasciaM, { a: e.ang, rep: 4 });
+    const [cx, cy] = e.at((f0 + f1) / 2, 0.55); K.box(cx, cy, base + h0, L + 1.0, 1.0, 0.25, cap, { a: e.ang });
+    const nP = Math.max(1, Math.round(L / 8)); for (let i = 0; i <= nP; i++) { const [px, py] = e.at(f0 + (f1 - f0) * i / nP, 0.5); K.box(px, py, base - 0.2, 0.7, 0.35, 4.6, cap, { a: e.ang }); }   // pilaster rhythm
+    return base; };
+  const R = [[2599.9, -1477.3], [2628.7, -1478.2], [2628.9, -1471.1], [2738.5, -1473.6], [2737.9, -1493.6], [2737.6, -1508.8], [2736.2, -1575.7], [2752.6, -1576.1], [2752.8, -1562.8],
+    [2769.2, -1563.5], [2823.3, -1564.4], [2837.5, -1558.4], [2834.7, -1690.9], [2818.4, -1690.3], [2809.8, -1678.5], [2763.6, -1677.3], [2763.9, -1656.9], [2737.3, -1656.5],
+    [2719.1, -1650.1], [2670.6, -1648.8], [2624.7, -1647.9], [2625.0, -1626.3], [2596.3, -1618.4], [2598.6, -1533.1], [2596.7, -1533.0], [2597.6, -1509.0], [2599.3, -1509.0]];
+  // west / Preston side (edges 47, 49, 51 in OSM order)
+  const W1 = E([2596.3, -1618.4], [2598.6, -1533.1]), W2 = E([2596.7, -1533.0], [2597.6, -1509.0]), W3 = E([2599.3, -1509.0], [2599.9, -1477.3]);
+  const bw = skin(W1); skin(W2); skin(W3);
+  // Safeweigh (Safeway parody) anchor block on the south half of the Preston face: taller red-brown parapet + sign
+  { const [x, y] = W1.at(0.2, 0.8); K.box(x, y, bw + 4.4, W1.L * 0.34, 1.0, 3.4, tint(0x9a3a2e), { a: W1.ang });   // f 0.03..0.37, clear of the door bay (f 0.455)
+    const [sx, sy] = W1.at(0.2, 1.4); K.plane(sx, sy, bw + 6.1, 15, 2.9, sign('SAFEWEIGH', 92, '#f2efe6', '#4a0a08', 'mm-safe', 672, 128), W1.ang + Math.PI); }
+  // main Preston doors (trigger f≈0.455 on W1): glass vestibule face flush to the wall, cantilever canopy, MARKET MALL letters above
+  { const fD = 0.455, [dx, dy] = W1.at(fD, 0.48); K.box(dx, dy, bw, 7.2, 0.1, 2.7, dark, { a: W1.ang });
+    const [cx, cy] = W1.at(fD, 2.4); K.box(cx, cy, bw + 3.1, 10.5, 4.2, 0.35, tint(0x3a3a40), { a: W1.ang });
+    for (const k of [-4.6, -1.6, 1.6, 4.6]) { const [lx, ly] = W1.at(fD + k / W1.L, 2.3); K.box(lx, ly, bw + 3.0, 0.5, 0.5, 0.08, lampM, { a: W1.ang }); }
+    const [sx, sy] = W1.at(fD, 1.5); K.plane(sx, sy, bw + 7.6, 16, 2.7, sign('MARKET MALL', 96, '#e8d8a8', '#3a2a10', 'mm-name', 768, 128), W1.ang + Math.PI); }
+  // south / Louise St (edge 26) + south door canopy (trigger at f≈1 of the edge, the 2763.6 end) and the 2006 transit terminal shelters
+  const S1 = E([2809.8, -1678.5], [2763.6, -1677.3]); const bs = skin(S1);
+  { const [cx, cy] = S1.at(0.93, 2.4); K.box(cx, cy, bs + 3.1, 8, 4.2, 0.35, tint(0x3a3a40), { a: S1.ang });
+    const [dx, dy] = S1.at(0.95, 0.48); K.box(dx, dy, bs, 5.5, 0.1, 2.7, dark, { a: S1.ang });
+    const [sx, sy] = S1.at(0.45, 1.05); K.plane(sx, sy, bs + 5.4, 17, 2.1, sign('MARKET MALL TERMINAL', 64, '#e8d8a8', '#3a2a10', 'mm-term', 1024, 128), S1.ang + Math.PI);
+    for (const f of [0.2, 0.45, 0.7]) { const [hx, hy] = S1.at(f, 7.0), b = gz(hx, hy);   // bus shelters on the mall apron (well clear of Louise St carriageway, ~16 m out)
+      K.box(hx, hy, b + 2.5, 5.6, 2.0, 0.15, tint(0x3c4a5a), { a: S1.ang }); const [kx, ky] = S1.at(f, 6.1); K.box(kx, ky, b, 5.4, 0.08, 2.4, M('mm-shglass', () => new THREE.MeshBasicMaterial({ color: 0x9ab8c8, transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide })), { a: S1.ang });
+      for (const s of [-2.6, 2.6]) { const [px, py] = S1.at(f + s / S1.L, 7.9); K.box(px, py, b, 0.12, 0.12, 2.5, post, { c: true }); } } }
+  // east / McEown (edge 19): Zellers (closed 2013, real name) red band + wordmark, and its own entrance canopy
+  const E1 = E([2837.5, -1558.4], [2834.7, -1690.9]); const be = skin(E1, 7.0);
+  { const [x, y] = E1.at(0.5, 0.95); K.box(x, y, be + 4.6, E1.L * 0.55, 0.3, 1.1, tint(0xc8202a), { a: E1.ang });
+    const [wx, wy] = E1.at(0.5, 1.05); K.box(wx, wy, be + 4.5, 14.5, 0.2, 3.1, tint(0xf2f0ea), { a: E1.ang });   // white panel behind the red wordmark
+    const [sx, sy] = E1.at(0.5, 1.2); K.plane(sx, sy, be + 6.0, 13, 2.6, sign('Zellers', 104, '#d8202c', '#3a0006', 'mm-zellers'), E1.ang + Math.PI);
+    const [cx, cy] = E1.at(0.5, 2.4); K.box(cx, cy, be + 3.1, 9, 4.2, 0.35, tint(0x3a3a40), { a: E1.ang }); const [dx, dy] = E1.at(0.5, 0.48); K.box(dx, dy, be, 6, 0.1, 2.7, dark, { a: E1.ang }); }
+  // north / Adelaide (edge 2): plain brick + fascia (food court side, 1987)
+  skin(E([2628.9, -1471.1], [2738.5, -1473.6]));
+  // Preston Ave pylon in the west lot (≈13 m east of the Preston curb, no parked cars there): twin posts, Zellers cap panel, MARKET MALL board
+  { const px = 2545, py = -1556, b = gz(px, py), ang = W1.ang;
+    for (const s of [-1.6, 1.6]) K.box(px, py + s, b, 0.5, 0.5, 9.2, tint(0x5a3e30), { c: true });
+    K.box(px, py, b + 5.2, 4.2, 0.6, 2.4, tint(0xe8e2d2), { a: ang, c: true }); K.box(px, py, b + 7.8, 4.2, 0.6, 1.6, tint(0xc8202a), { a: ang });   // lx runs along a (north)
+    for (const fl of [0, Math.PI]) { K.plane(px - 0.34 * Math.cos(fl), py, b + 6.4, 4.0, 1.3, sign('MARKET MALL', 80, '#5a3e30', '#ffffff', 'mm-py1', 640, 208), ang + Math.PI + fl);
+      K.plane(px - 0.34 * Math.cos(fl), py, b + 8.6, 4.0, 1.2, sign('Zellers', 96, '#ffffff', '#5a0008', 'mm-py2'), ang + Math.PI + fl); } }
   K.build(scene);
 }
 
@@ -1517,6 +1578,7 @@ export function buildMalls({ scene, ground, col, INT, life, MS, player: P, props
   dressConfedStreet(scene, ground, col, confedStreet);
   dressRiversdale20th(scene, ground, col);   // m47: Riversdale 20th St W storefronts, awnings, signs
   try { dressMidtownStreet(scene, ground, col); } catch (e) { console.warn('m63 midtown exterior', e); }   // m63: Midtown Plaza 1st Ave station front, Tower, the Bay, Sears
+  try { dressMarketStreet(scene, ground, col); } catch (e) { console.warn('m64 market exterior', e); }   // m64: Market Mall Preston front, Safeweigh, Zellers, terminal, pylon
 
   // QA hooks
   api.goto = (id, at) => { const m = malls.find(q => q.spec.id === id); if (m) INT.swapIn(m.def, at); };
