@@ -624,6 +624,13 @@ export function buildAirport({ root, S, ground, T, col, A, roads: ROADS }) {
   // 10-gon cross-section with flat vertical sides (facet 9 = left side, 4 = right side)
   const SEC = []; for (let k = 0; k < 10; k++) { const ph = (18 + 36 * k) * Math.PI / 180; SEC.push([Math.cos(ph), Math.sin(ph)]); }
   const SEC8 = []; for (let k = 0; k < 8; k++) { const ph = (22.5 + 45 * k) * Math.PI / 180; SEC8.push([Math.cos(ph), Math.sin(ph)]); }
+  const SEC12 = []; for (let k = 0; k < 12; k++) { const ph = (15 + 30 * k) * Math.PI / 180; SEC12.push([Math.cos(ph), Math.sin(ph)]); }
+  // m58: obstacle registry (2D convex footprint + lowest underside z) so GSE never clips an aircraft, a jet bridge or other GSE
+  const OBS = [], obsRect = (cx, cy, a, len, wid) => { const c = Math.cos(a), s = Math.sin(a), P = (u, v) => [cx + c * u - s * v, cy + s * u + c * v]; return [P(-len / 2, -wid / 2), P(len / 2, -wid / 2), P(len / 2, wid / 2), P(-len / 2, wid / 2)]; };
+  const addObs = (poly, zMin, tag) => OBS.push({ poly: poly.map(p => [p[0], p[1]]), zMin, tag });
+  const sat = (A_, B_) => { for (const P of [A_, B_]) for (let i = 0; i < P.length; i++) { const j = (i + 1) % P.length, nx = P[j][1] - P[i][1], ny = P[i][0] - P[j][0]; let a0 = 1e9, a1 = -1e9, b0 = 1e9, b1 = -1e9;
+      for (const q of A_) { const d = q[0] * nx + q[1] * ny; a0 = Math.min(a0, d); a1 = Math.max(a1, d); } for (const q of B_) { const d = q[0] * nx + q[1] * ny; b0 = Math.min(b0, d); b1 = Math.max(b1, d); } if (a1 < b0 || b1 < a0) return false; } return true; };
+  const clashes = (poly, zTop) => OBS.filter(o => zTop > o.zMin - 0.3 && sat(poly, o.poly)).map(o => o.tag);
   // generic loft along the heading: st = [[u, r, w(centre offset), sv(optional width scale)]] in order; sec = cross-section; mOf(i,k) -> material
   const loft = (F, st, sec, mOf, capA, capB) => { const R = st.map(([u, r, w, sv]) => sec.map(([c, s]) => F(u, c * r * (sv || 1), w + s * r)));
     for (let i = 0; i < st.length - 1; i++) for (let k = 0; k < sec.length; k++) { const k2 = (k + 1) % sec.length, Q = [R[i][k], R[i][k2], R[i + 1][k2], R[i + 1][k]];
@@ -652,12 +659,14 @@ export function buildAirport({ root, S, ground, T, col, A, roads: ROADS }) {
       return [m, [[u0, v0], [u0, v1], [u1, v1], [u1, v0]]]; };
     loft(F, ST.map(([u, rr, w]) => [u, rr, w]), SEC.map(([c, s]) => [c, s * 1.04]), fus, mL, mL);
     // wings: swept, tapered, dihedral; low wing on the jets, shoulder wing on the Dash 8
-    const vr = r * (sp.low ? 0.72 : 0.35), wr = sp.low ? -0.62 * r : 0.92 * r, tanS = Math.tan(sp.sw), wingTopW = [];
+    const vr = sp.low ? r * 0.72 : 0.3, wr = sp.low ? -0.62 * r : r * 1.04 + 0.16,   /* m58: Dash 8 wing sits on the crown (faired), not through the cabin */ tanS = Math.tan(sp.sw), wingTopW = [];
     for (const sg of [1, -1]) {
       const span = sp.half - vr, rLE = [sp.uLE, sg * vr, wr], tLE = [sp.uLE - span * tanS, sg * sp.half, wr + span * Math.tan(sp.dih)];
       const top = [F(rLE[0], rLE[1], rLE[2]), F(tLE[0], tLE[1], tLE[2]), F(tLE[0] - sp.ct, tLE[1], tLE[2]), F(rLE[0] - sp.cr, rLE[1], rLE[2])];
       const bot = [F(rLE[0], rLE[1], rLE[2] - sp.tr), F(tLE[0], tLE[1], tLE[2] - sp.tt), F(tLE[0] - sp.ct, tLE[1], tLE[2] - sp.tt * 0.6), F(rLE[0] - sp.cr, rLE[1], rLE[2] - sp.tr * 0.5)];
-      pslab(wingM, top, bot);
+      { const AF = [[0, -0.55], [0.08, -0.12], [0.3, 0], [0.75, -0.3], [1, -0.72], [0.58, -1], [0.14, -0.94]], sec = (le, c, t) => AF.map(([a, b]) => F(le[0] - a * c, le[1], le[2] + b * t));
+        pslab(wingM, sec(rLE, sp.cr, sp.tr), sec(tLE, sp.ct, sp.tt)); }   // m58: 7-point airfoil (round LE, thin TE) instead of a flat plate
+      addObs(top, Math.min(...bot.map(p => p[2])) - 0.15, 'wing:' + kind);
       wingTopW.push({ sg, rLE, tLE, top });
       if (sp.tip === 'winglet') { const b0 = F(tLE[0] - 0.1, tLE[1], tLE[2]), b1 = F(tLE[0] - sp.ct, tLE[1], tLE[2]), t0 = F(tLE[0] - 1.5, tLE[1] + sg * 0.35, tLE[2] + 2.3), t1 = F(tLE[0] - 2.2, tLE[1] + sg * 0.35, tLE[2] + 2.3); face(tailM(L), [b0, b1, t1, t0], null, [lx * sg, ly * sg, 0], true); }
       if (sp.tip === 'fence') { const b0 = F(tLE[0] + 0.2, tLE[1], tLE[2] - 0.35), b1 = F(tLE[0] - 1.0, tLE[1], tLE[2] - 0.35), t0 = F(tLE[0] - 0.35, tLE[1], tLE[2] + 0.55), t1 = F(tLE[0] - 1.0, tLE[1], tLE[2] + 0.55); face(tailM(L), [b0, b1, t1, t0], null, [lx * sg, ly * sg, 0], true); }
@@ -668,19 +677,33 @@ export function buildAirport({ root, S, ground, T, col, A, roads: ROADS }) {
       // engines
       const v = sg * sp.engV, leU = sp.uLE - (sp.engV - vr) * tanS, wingW = wr + (sp.engV - vr) * Math.tan(sp.dih);
       if (sp.eng === 'jet') { const R0 = sp.engR, ec = wingW - 0.12 - R0 * 0.55, u0 = leU + 2.3, EF = (u, vv, w) => F(u, v + vv, w);
-        loft(EF, [[u0 - sp.engL - 0.6, R0 * 0.25, ec], [u0 - sp.engL, R0 * 0.62, ec], [u0 - 2.2, R0 * 0.96, ec - 0.03], [u0 - 0.55, R0, ec - 0.04], [u0, R0 * 0.93, ec - 0.02]], SEC8.map(([c, s]) => [c, s]), () => [engM, null], engM, intakeM);
+        loft(EF, [[u0 - sp.engL - 0.6, R0 * 0.25, ec], [u0 - sp.engL, R0 * 0.62, ec], [u0 - 2.2, R0 * 0.96, ec - 0.03], [u0 - 0.55, R0, ec - 0.04], [u0, R0 * 0.93, ec - 0.02]], SEC12, () => [engM, null], engM, intakeM);
+        addObs(obsRect(...at(u0 - sp.engL / 2, v), hd, sp.engL + 1.6, R0 * 2 + 0.4), g, 'engine:' + kind);
         // pylon
         K.box(...at(u0 - 2.6, v), zc + ec + R0 * 0.6, 3.2, 0.32, wingW - sp.tr * 0.7 - ec - R0 * 0.6 + 0.2, wingM, { a: hd });
         col.addCircle(...at(u0 - 1.8, v), R0 + 0.1, { zTop: zc + ec + R0, kind: 'wall' }); }
-      else { const R0 = sp.engR, ec = wingW - sp.tr - R0 * 0.35, u0 = leU + 2.4, EF = (u, vv, w) => F(u, v + vv, w);
-        loft(EF, [[u0 - sp.engL, R0 * 0.35, ec + 0.1], [u0 - 3.2, R0 * 0.9, ec], [u0 - 0.9, R0, ec], [u0, R0 * 0.72, ec]], SEC8.map(([c, s]) => [c, s * 1.15]), () => [engM, null], null, null);
-        loft(EF, [[u0, R0 * 0.55, ec], [u0 + 0.45, R0 * 0.35, ec], [u0 + 0.8, R0 * 0.05, ec]], SEC8, () => [propM, null], null, null);   // spinner
-        for (let b = 0; b < 4; b++) { const ang = Math.PI / 4 + b * Math.PI / 2, c = Math.cos(ang), s = Math.sin(ang), pu = u0 + 0.25;
+      else { // m58: Dash 8 nacelle hangs under the wing (top buried in the wing), runs past the trailing edge; prop at its nose; mains retract into it
+        const R0 = sp.engR, cLoc = sp.cr - (sp.cr - sp.ct) * (sp.engV - vr) / (sp.half - vr), tLoc = sp.tr - (sp.tr - sp.tt) * (sp.engV - vr) / (sp.half - vr), wb = wingW - tLoc;
+        const ec = wb - 0.48, u0 = leU + 2.2, uEnd = leU - cLoc - 1.4, EF = (u, vv, w) => F(u, v + vv, w), NS = SEC12.map(([c, s]) => [c, s * 1.3]);
+        loft(EF, [[u0, R0 * 0.62, ec + 0.04], [u0 - 0.45, R0 * 0.94, ec], [u0 - 1.5, R0, ec], [leU - cLoc * 0.55, R0 * 0.96, ec + 0.04], [uEnd + 0.6, R0 * 0.6, ec + 0.3], [uEnd, R0 * 0.22, ec + 0.45]], NS, () => [engM, null], intakeM, engM);
+        loft(EF, [[u0, R0 * 0.6, ec], [u0 + 0.35, R0 * 0.45, ec], [u0 + 0.75, R0 * 0.08, ec]], SEC8, () => [propM, null], null, null);   // spinner
+        for (let b = 0; b < 4; b++) { const ang = Math.PI / 4 + b * Math.PI / 2, c = Math.cos(ang), s = Math.sin(ang), pu = u0 + 0.22;
           const q = (rad, wd) => [F(pu + wd * 0.2, v + c * rad - s * wd, ec + s * rad + c * wd), F(pu - wd * 0.2, v + c * rad + s * wd, ec + s * rad - c * wd)];
-          const [a0, a1] = q(0.35, 0.14), [b0, b1] = q(1.95, 0.08); face(propM, [a0, b0, b1, a1], null, [fx, fy, 0], true); }
-        // main gear in the nacelles
-        const gu = leU - 1.4; K.beam([...at(gu, v), zc + ec - R0 * 0.8], [...at(gu, v), g + 0.42], 0.16, gearM); for (const dv of [-0.28, 0.28]) wheel(...at(gu, v + dv), hd, 0.42, 0.3); }
+          const [a0, a1] = q(0.35, 0.15), [b0, b1] = q(1.95, 0.08); face(propM, [a0, b0, b1, a1], null, [fx, fy, 0], true); }
+        // exhaust stub on the outboard flank
+        K.box(...at(leU - cLoc * 0.35, v + sg * R0 * 0.85), zc + ec + 0.1, 0.9, 0.18, 0.28, intakeM, { a: hd });
+        // main gear: oleo + drag brace from the nacelle bay, twin wheels, open bay doors
+        const gu = leU - cLoc * 0.5, nb = zc + ec - R0 * 1.18;
+        K.beam([...at(gu, v), nb + 0.1], [...at(gu, v), g + 0.42], 0.17, gearM); K.beam([...at(gu, v), g + 0.95], [...at(gu + 1.1, v), nb + 0.05], 0.09, gearM);
+        for (const dv of [-0.3, 0.3]) wheel(...at(gu, v + dv), hd, 0.42, 0.3);
+        for (const d of [1, -1]) K.box(...at(gu - 0.1, v + d * R0 * 0.5), nb - 0.5, 1.3, 0.04, 0.5, gearM, { a: hd });
+        col.addBox(...at((u0 + uEnd) / 2, v), u0 - uEnd, R0 * 2, hd, { zTop: zc + ec + R0 * 1.2, zBot: nb, kind: 'wall' });
+        addObs(obsRect(...at((u0 + uEnd) / 2, v), hd, u0 - uEnd + 0.8, R0 * 2 + 0.4), nb, 'nacelle:' + kind);
+        addObs(obsRect(...at(u0 + 0.2, v), hd, 0.9, 4.1), zc + ec - 2.0, 'prop:' + kind);
+        addObs(obsRect(...at(gu, v), hd, 1.4, 1.2), g, 'gear:' + kind); }
     }
+    if (!sp.low) { const bodyM = mat(parseInt(L.body.slice(1), 16)), sv = 1.0 / 0.62;   // m58: wing-to-body fairing on the crown
+      loft(F, [[sp.uLE + 1.6, 0.12, 1.35, sv], [sp.uLE + 0.3, 0.62, 0.95, sv], [sp.uLE - sp.cr + 0.1, 0.62, 0.95, sv], [sp.uLE - sp.cr - 1.9, 0.14, 1.25, sv]], SEC8, () => [bodyM, null], bodyM, bodyM); }
     // fin (swept, tapered) + rudder edge, livery art on both skins
     const rootLE = -Ln / 2 + (kind === 'dash8' ? 0.27 : 0.3) * Ln, cF = sp.finC, topW = (u) => { const [rr, w] = prof(u); return w + rr * 1.04 - 0.08; };
     const tipLEu = rootLE - sp.fin * Math.tan(sp.finSw), tipC = cF * (kind === 'dash8' ? 0.62 : 0.36), finTop = Math.max(topW(rootLE), topW(rootLE - cF)) + sp.fin;
@@ -691,15 +714,17 @@ export function buildAirport({ root, S, ground, T, col, A, roads: ROADS }) {
     for (const sg of [1, -1]) { const tLE = kind === 'dash8' ? tipLEu + 0.2 : -Ln / 2 + 0.15 * Ln, w0 = kind === 'dash8' ? finTop - 0.05 : prof(tLE)[1] + 0.15, v0 = kind === 'dash8' ? 0.1 : prof(tLE)[0] * 0.7, hs = sp.tpH - v0;
       const tS = Math.tan(kind === 'dash8' ? 0.2 : 0.6), d = kind === 'dash8' ? 0 : 0.12, c0 = sp.tpC, c1 = sp.tpC * 0.4;
       const top = [F(tLE, sg * v0, w0), F(tLE - hs * tS, sg * sp.tpH, w0 + hs * d), F(tLE - hs * tS - c1, sg * sp.tpH, w0 + hs * d), F(tLE - c0, sg * v0, w0)];
-      pslab(kind === 'dash8' ? tailM(L) : wingM, top, top.map(p => [p[0], p[1], p[2] - 0.18])); }
+      pslab(kind === 'dash8' ? tailM(L) : wingM, top, top.map(p => [p[0], p[1], p[2] - 0.18])); addObs(top, Math.min(...top.map(p => p[2])) - 0.3, 'tailplane:' + kind); }
     // nose gear + mains (jets)
     { const nu = Ln / 2 - sp.nose, belly = prof(nu)[1] - prof(nu)[0]; K.beam([...at(nu, 0), zc + belly + 0.1], [...at(nu, 0), g + 0.36], 0.14, gearM); for (const dv of [-0.22, 0.22]) wheel(...at(nu, dv), hd, 0.36, 0.22); }
     if (sp.low) { const mu = sp.uLE - sp.cr * 0.66; for (const sg of [1, -1]) { const v = sg * sp.track; K.beam([...at(mu, v), zc + wr - sp.tr], [...at(mu, v), g + 0.55], 0.2, gearM); for (const du of [0]) for (const dv of [-0.35, 0.35]) wheel(...at(mu + du, v + dv), hd, 0.55, 0.36); } }
     // collision: solid fuselage, skateable crown
     col.addBox(x, y, Ln - 1.2, r * 2, hd, { zTop: zc + r, zBot: g - 0.5, kind: 'wall' });
+    addObs(obsRect(x, y, hd, Ln, r * 2), zc - r * 0.95, 'fuselage:' + kind); addObs(obsRect(...at(Ln / 2 - sp.nose, 0), hd, 1.2, 1.0), g, 'nosegear:' + kind);
+    if (sp.low) for (const sg of [1, -1]) addObs(obsRect(...at(sp.uLE - sp.cr * 0.66, sg * sp.track), hd, 1.6, 1.4), g, 'maingear:' + kind);
     col.addPlatform(boxPlatform(x, y, Ln * 0.62, r * 0.9, hd, zc + r * 1.04));
     const doorU = Ln / 2 - sp.d1;
-    return { at, fx, fy, lx, ly, g, sp, kind, hd, zc, door: at(doorU, r), doorU, sill: zc - 0.35 * r / 1.88 * 1.0 - (kind === 'dash8' ? 0.4 : 0) };
+    return { x, y, at, fx, fy, lx, ly, g, sp, kind, hd, zc, vr, door: at(doorU, r), doorU, sill: zc - 0.35 * r / 1.88 * 1.0 - (kind === 'dash8' ? 0.4 : 0) };
   };
   const sites = [];
   const SITE_BR = new Map();
@@ -725,22 +750,24 @@ export function buildAirport({ root, S, ground, T, col, A, roads: ROADS }) {
     for (const [A0, B0] of [[P0, Q0], [P1, Q1]]) { const k = 0.03 / (w / 2);
       const off = (P) => [P[0] + (P[0] - (P === A0 ? p : q)[0]) * k, P[1] + (P[1] - (P === A0 ? p : q)[1]) * k];
       const a0 = off(A0), b0 = off(B0); face(brGlass, [[...a0, zp + 1.1], [...b0, zq + 1.1], [...b0, zq + 2.0], [...a0, zp + 2.0]], null, [nx * (A0 === P0 ? 1 : -1), ny * (A0 === P0 ? 1 : -1), 0]); }
+    addObs([P0, P1, Q1, Q0], Math.min(zp, zq), 'bridge-tunnel');
     const L = Math.hypot(q[0] - p[0], q[1] - p[1]); col.addBox((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, L, w, a, { zTop: Math.max(zp, zq) + h, zBot: Math.min(zp, zq), kind: 'wall' }); };
   A.bridges.forEach((br, bi) => {
     const gr = gz(br[0][0], br[0][1]), z0 = gr + 3.4, s = SITE_BR.get(bi);
     K.cyl(br[0][0], br[0][1], gr, 1.6, z0 + 2.9 - gr, concD, { c: true, top: true, seg: 8 });   // rotunda
+    addObs(obsRect(br[0][0], br[0][1], 0, 3.4, 3.4), gr, 'bridge-rotunda');
     if (!s) { for (let i = 0; i < br.length - 1; i++) tunnel(br[i], br[i + 1], z0, z0, 2.9, 2.9); const m = br[br.length - 2], gl = gz(m[0], m[1]);
-      K.box(m[0], m[1], gl, 1.2, 3.2, 0.6, dark, { c: true, top: true }); K.cyl(m[0] - 0.9, m[1], gl + 0.6, 0.22, z0 - gl - 0.6, steel, { c: true, seg: 6 }); K.cyl(m[0] + 0.9, m[1], gl + 0.6, 0.22, z0 - gl - 0.6, steel, { c: true, seg: 6 }); return; }
+      addObs(obsRect(m[0], m[1], 0, 3.0, 3.6), gl, 'bridge-bogie'); K.box(m[0], m[1], gl, 1.2, 3.2, 0.6, dark, { c: true, top: true }); K.cyl(m[0] - 0.9, m[1], gl + 0.6, 0.22, z0 - gl - 0.6, steel, { c: true, seg: 6 }); K.cyl(m[0] + 0.9, m[1], gl + 0.6, 0.22, z0 - gl - 0.6, steel, { c: true, seg: 6 }); return; }
     const sill = s.sill, cabC = [s.door[0] + s.lx * 2.55, s.door[1] + s.ly * 2.55];   // cab 3.1 m deep, its face 1.0 m off the skin + canopy
     const head = br[1], zh = sill + (z0 - sill) * 0.15;
     tunnel(br[0], head, z0, zh, 2.9, 2.8); tunnel(head, cabC, zh, sill, 2.9, 2.8);
     // cab (square to the fuselage) + accordion canopy onto the door
-    K.box(cabC[0], cabC[1], sill - 0.15, 3.2, 3.1, 2.95, brM, { a: s.hd, c: true, top: true });
+    K.box(cabC[0], cabC[1], sill - 0.15, 3.2, 3.1, 2.95, brM, { a: s.hd, c: true, top: true }); addObs(obsRect(cabC[0], cabC[1], s.hd, 3.4, 3.3), sill - 0.15, 'bridge-cab');
     K.box(cabC[0] + s.fx * 0, cabC[1], sill + 1.0, 3.22, 3.12, 0.8, brGlass, { a: s.hd });
     { const cx = s.door[0] + s.lx * 0.55, cy = s.door[1] + s.ly * 0.55; K.box(cx, cy, sill - 0.05, 1.5, 1.0, 2.25, canopyM, { a: s.hd });
       for (let k = 0; k < 3; k++) K.box(cx + s.lx * (-0.35 + k * 0.35), cy + s.ly * (-0.35 + k * 0.35), sill - 0.1, 1.62, 0.08, 2.35, brM, { a: s.hd }); }
     // drive bogie under the head
-    { const gx = (head[0] + cabC[0]) / 2, gy = (head[1] + cabC[1]) / 2, gl = gz(gx, gy), zt = (zh + sill) / 2; K.box(gx, gy, gl + 0.3, 1.2, 3.0, 0.6, dark, { a: s.hd, c: true });
+    { const gx = (head[0] + cabC[0]) / 2, gy = (head[1] + cabC[1]) / 2, gl = gz(gx, gy), zt = (zh + sill) / 2; K.box(gx, gy, gl + 0.3, 1.2, 3.0, 0.6, dark, { a: s.hd, c: true }); addObs(obsRect(gx, gy, s.hd, 1.6, 3.4), gl, 'bridge-bogie');
       for (const sg of [1, -1]) K.beam([gx + s.fx * sg * 0.9, gy + s.fy * sg * 0.9, gl + 0.9], [gx + s.fx * sg * 0.9, gy + s.fy * sg * 0.9, zt], 0.3, steel);
       for (const sg of [1, -1]) wheel(gx + s.lx * sg * 1.3, gy + s.ly * sg * 1.3, s.hd, 0.4, 0.35); }
   });
@@ -781,15 +808,31 @@ export function buildAirport({ root, S, ground, T, col, A, roads: ROADS }) {
     for (const sg of [1, -1]) { const ox = -s * sg * 0.9, oy = c * sg * 0.9; K.beam([bx - c * 1.8 + ox, by - s * 1.8 + oy, g + 0.85], [bx + c * 1.8 + ox, by + s * 1.8 + oy, zb], 0.12, steel); K.beam([bx + c * 1.8 + ox, by + s * 1.8 + oy, g + 0.85], [bx - c * 1.8 + ox, by - s * 1.8 + oy, zb], 0.12, steel); }
     K.box(bx, by, zb, 4.6, 2.4, 2.5, gseW, { a, c: true, top: true }); K.box(bx, by, zb + 1.7, 4.62, 2.42, 0.32, cartB, { a });
     K.box(bx + c * 2.6, by + s * 2.6, zb, 0.7, 1.8, 0.08, steel, { a, top: true }); };
+  // m58: every GSE item tries a list of candidate spots; a spot is used only if its footprint (with its height) clears every aircraft part, jet bridge and already-placed GSE, and is off the lanes
+  const GSE_LOG = [];
+  const tryPlace = (site, item, cands, fp, draw) => { for (let i = 0; i < cands.length; i++) { const c = cands[i], F_ = fp(...c), hit = clashes(F_.poly, F_.zTop), lane = onLane(F_.cx, F_.cy, 3);
+      if (!hit.length && !lane) { draw(...c); addObs(F_.poly, F_.zBase, 'gse:' + item); GSE_LOG.push({ site, item, cand: i, ok: true }); return true; } GSE_LOG.push({ site, item, cand: i, ok: false, hit: hit.slice(0, 3), lane }); } return false; };
+  const fpBox = (x, y, a, du0, du1, wid, zTop) => {   /* 0.5 m clearance all round */ const c = Math.cos(a), s = Math.sin(a), m = (du0 + du1) / 2, cx = x + c * m, cy = y + s * m, g = gz(x, y); return { poly: obsRect(cx, cy, a, du1 - du0 + 1.0, wid + 1.0), zTop: g + zTop, zBase: g, cx, cy }; };
   for (const s of sites) { const { at, hd, sp, kind, zc } = s, r = sp.r, Ln = sp.len, R = (u, v) => at(u, -v);   // right side = -l
-    const ok = (p, pad = 3) => !onLane(p[0], p[1], pad);
-    if (kind !== 'dash8') { const cp = R(Ln / 2 - sp.d1 - 0.2, r + 4.0); if (ok(cp)) cateringTruck(cp[0], cp[1], hd + Math.PI / 2, s.sill); }
-    const aftU = kind === 'dash8' ? -Ln * 0.3 : -Ln * 0.2, holdZ = kind === 'dash8' ? zc + 0.1 : zc - r * 0.55;
-    { const p0 = R(aftU, r + 7.2), p1 = R(aftU, r + 0.35); if (ok(p0) && ok(p1)) beltLoader(p0[0], p0[1], p1[0], p1[1], holdZ); }
-    { const tp = R(aftU - 1.0, r + 10.5); if (ok(tp)) tugTrain(tp[0], tp[1], hd, kind === 'dash8' ? 2 : 3); }
-    if (kind !== 'dash8') { const fp = R(sp.uLE - sp.cr - 2.5, r + 14.5); if (ok(fp)) fuelTruck(fp[0], fp[1], hd + 0.12); }
+    if (kind !== 'dash8') { const cp = R(Ln / 2 - sp.d1 - 0.2, r + 4.0), a = hd + Math.PI / 2;
+      tryPlace(kind, 'catering', [[cp[0], cp[1], a]], (x, y, a) => { const f = fpBox(x, y, a, -3.7, 3.3, 2.5, 0); f.zTop = Math.max(f.zBase + 1.4, s.sill) + 2.5; return f; }, (x, y, a) => cateringTruck(x, y, a, s.sill)); }
+    const holdZ = kind === 'dash8' ? zc + 0.1 : zc - r * 0.55;
+    const aftUs = kind === 'dash8' ? [-0.3, -0.27, -0.33].map(k => k * Ln) : [-0.2, -0.235, -0.17].map(k => k * Ln);
+    let aftU = aftUs[0];
+    tryPlace(kind, 'belt', aftUs.map(u => [...R(u, r + 7.2), ...R(u, r + 0.35), u]), (x0, y0, x1, y1) => { const a = Math.atan2(y1 - y0, x1 - x0), L = Math.hypot(x1 - x0, y1 - y0); const f = fpBox(x0, y0, a, -0.3, L - 1.0, 3.8, 0); f.zTop = holdZ + 0.4; return f; },
+      (x0, y0, x1, y1, u) => { aftU = u; beltLoader(x0, y0, x1, y1, holdZ); });
+    const nC = kind === 'dash8' ? 2 : 3, tugLen = 3.1 + (nC - 1) * 3.6 + 1.5;
+    tryPlace(kind, 'tug', [[aftU - 1.0, r + 10.5], [aftU - 1.0, r + 12.5], [aftU - 4.0, r + 11.0], [aftU + 8.0, r + 11.0], [aftU - 1.0, r + 15.0]].map(([u, v]) => [...R(u, v), hd]),
+      (x, y, a) => fpBox(x, y, a, -tugLen, 1.5, 1.8, 2.2), (x, y, a) => tugTrain(x, y, a, nC));
+    if (kind !== 'dash8') { const tanS = Math.tan(sp.sw), LEu = (v) => sp.uLE - (v - s.vr) * tanS, chord = (v) => sp.cr - (sp.cr - sp.ct) * (v - s.vr) / (sp.half - s.vr);
+      const wingBot = (v) => zc + (-0.62 * r) + (v - s.vr) * Math.tan(sp.dih) - (sp.tr - (sp.tr - sp.tt) * (v - s.vr) / (sp.half - s.vr)) * 0.9;
+      const cands = []; for (const da of [-0.12, 0]) for (const gap of [1.6, 2.6]) for (const dv of [5.0, 6.4, 7.8]) { const v = sp.engV + dv; cands.push([...R(LEu(v) + gap + 5.0, v), hd + da, v, 1]); }   // m58: nose angled away from the fuselage, clear of the catering truck
+      for (const dv of [4.2, 5.6]) { const v = sp.engV + dv; cands.push([...R(LEu(v) - chord(v) - 1.6 - 4.7, v), hd, v, 0]); }
+      tryPlace(kind, 'fuel', cands, (x, y, a) => fpBox(x, y, a, -5.0, 4.7, 2.5, 3.1), (x, y, a, v, ahead) => { fuelTruck(x, y, a);
+        if (ahead) { const c = Math.cos(a), sn = Math.sin(a), rx = x - c * 5.0, ry = y - sn * 5.0, w = R(LEu(v) - 0.6, v); K.beam([rx, ry, gz(rx, ry) + 1.0], [w[0], w[1], wingBot(v) - 0.05], 0.07, intakeM); } }); }   // refuel hose to the wing underside
     if (kind === 'dash8') { const st = at(Ln / 2 - sp.d1, r + 0.2), g = s.g; for (let k = 0; k < 5; k++) { const p = at(Ln / 2 - sp.d1, r + 0.35 + k * 0.32); K.box(p[0], p[1], g + 0.1 + (4 - k) * 0.33, 0.85, 0.32, 0.08, steel, { a: hd, top: true }); } }
   }
+  globalThis.__EXE_GSE = GSE_LOG; globalThis.__EXE_OBS = OBS; globalThis.__EXE_SITES = sites.map(s => ({ kind: s.kind, x: s.x, y: s.y, hd: s.hd, zc: s.zc, g: s.g }));
   // (m55: windsocks moved to the runway furniture block)
   // entrance monument on Airport Drive
   { const x = -1772, y = 5600, g = gz(x, y), a = Math.PI / 2 - 0.12;
