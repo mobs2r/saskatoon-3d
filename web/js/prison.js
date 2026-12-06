@@ -12,6 +12,7 @@
 //  - hooks for the swim pass: window.__PRISON.wreck {x,y,a,len,wid,top,interior} and .onSwim (unused here)
 //  - m70b: inmate geo is sealed (boot-cuff overlap, stitched panel cracks, capped soles) so swim close-ups don't show pale gaps
 //  - m70b2: sole caps are boot-shaped (convex hull at scale 1.00), not 12-gon discs, so they don't read as flippers or a walking pancake
+//  - m70b3: complete cuff collar (no isolated flaps/ankle spikes); close leftover boot holes that showed white ice through FrontSide faces
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -132,26 +133,59 @@ function sealInmateGeo(src) {
   };
   mergeSplitNormals();
 
-  // grow a boot cuff up the calf so the black boot overlaps the orange coverall
+  // 2-D convex hull in XZ, used for the cuff collar and the sole caps
+  const cross = (o, a, b) => (a.x - o.x) * (b.z - o.z) - (a.z - o.z) * (b.x - o.x);
+  const hullXZ = (ids) => {
+    const pts = ids.map((i) => ({ i, x: pos[i * 3], z: pos[i * 3 + 2] }));
+    pts.sort((a, b) => a.x - b.x || a.z - b.z);
+    const uniq = [];
+    for (const p of pts) {
+      const last = uniq[uniq.length - 1];
+      if (!last || Math.hypot(p.x - last.x, p.z - last.z) > 1e-5) uniq.push(p);
+    }
+    if (uniq.length < 3) return uniq;
+    const lower = [];
+    for (const p of uniq) {
+      while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop();
+      lower.push(p);
+    }
+    const upper = [];
+    for (let i = uniq.length - 1; i >= 0; i--) {
+      const p = uniq[i];
+      while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop();
+      upper.push(p);
+    }
+    lower.pop(); upper.pop();
+    return lower.concat(upper);
+  };
+
+  // m70b3: a complete boot collar (full ring), not isolated flaps on open edges.
+  // The m70b per-edge lift left long thin quads that read as ankle spikes from below,
+  // and leftover boot holes showed the white ice through FrontSide faces.
   {
-    const edges = boundEdges(weldCanon());
-    const cuff = [];
-    for (const e of edges) if (kn(e[0]) === 'boots' && kn(e[1]) === 'boots' && (py(e[0]) + py(e[1])) / 2 > 0.08) cuff.push(e);
-    const cx = [0, 0], cz = [0, 0], cc = [0, 0];
-    const acc = (i) => { const s = pos[i * 3] >= 0 ? 0 : 1; cx[s] += pos[i * 3]; cz[s] += pos[i * 3 + 2]; cc[s]++; };
-    for (const [a, b] of cuff) { acc(a); acc(b); }
-    for (const s of [0, 1]) if (cc[s]) { cx[s] /= cc[s]; cz[s] /= cc[s]; }
-    const lifted = new Map();
-    const lift = (i) => {
-      if (lifted.has(i)) return lifted.get(i);
-      const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
-      const s = x >= 0 ? 0 : 1, ox = cx[s], oz = cz[s];
-      const px = ox + (x - ox) * 1.16, pz = oz + (z - oz) * 1.16, py_ = y + 0.12;
-      const nx = x - ox, nz = z - oz, L = Math.hypot(nx, nz) || 1;
-      const j = addVert(i, px, py_, pz, nx / L * 0.85, 0.15, nz / L * 0.85);
-      lifted.set(i, j); return j;
-    };
-    for (const [a, b] of cuff) addQuad(a, b, lift(b), lift(a));
+    // Short cuff only: 12 cm walls read as ankle spikes from below (swim_soles) and as a tab up the calf (land_feet). Gap to the jeans hem is ~2 cm.
+    const SCALE = 1.00, LIFT = 0.025;
+    for (const side of [1, -1]) {
+      let yMax = -1e9;
+      for (let i = 0; i < n; i++) if (kn(i) === 'boots' && pos[i * 3] * side > 0 && py(i) > yMax) yMax = py(i);
+      if (yMax < 0.05) continue;
+      const ids = [];
+      for (let i = 0; i < n; i++) if (kn(i) === 'boots' && pos[i * 3] * side > 0 && py(i) > yMax - 0.03) ids.push(i);
+      if (ids.length < 6) continue;
+      const hull = hullXZ(ids);
+      if (hull.length < 5) continue;
+      let cx = 0, cz = 0;
+      for (const p of hull) { cx += p.x; cz += p.z; }
+      cx /= hull.length; cz /= hull.length;
+      const up = [];
+      for (const p of hull) {
+        const x = pos[p.i * 3], y = pos[p.i * 3 + 1], z = pos[p.i * 3 + 2];
+        const px = cx + (x - cx) * SCALE, pz = cz + (z - cz) * SCALE;
+        const nx = x - cx, nz = z - cz, L = Math.hypot(nx, nz) || 1;
+        up.push(addVert(p.i, px, y + LIFT, pz, nx / L * 0.85, 0.15, nz / L * 0.85));
+      }
+      for (let k = 0; k < hull.length; k++) addQuad(hull[k].i, hull[(k + 1) % hull.length].i, up[(k + 1) % hull.length], up[k]);
+    }
   }
 
   // stitch close open edges (sole rims, jumpsuit panel cracks). hair stays a cap.
@@ -193,6 +227,8 @@ function sealInmateGeo(src) {
   };
   // closer cracks first so we don't zipper the wrong partner; then a slightly wider pass for leftover sole rims
   stitchPass(0.018); stitchPass(0.026); stitchPass(0.034);
+  // m70b3: one wider boots-friendly pass so leftover shaft/toe holes (which show white ice through FrontSide) close
+  stitchPass(0.048);
 
   // leftover sole openings: fan-cap any still-open boot loop that sits on the ground
   {
@@ -212,12 +248,12 @@ function sealInmateGeo(src) {
         prev = cur; cur = fresh[0]; loop.push(cur); seen.add(cur);
         if (cur === start) break;
       }
-      if (loop.length < 5) continue;
+      if (loop.length < 3) continue;
       const closed = (adj.get(loop[loop.length - 1]) || []).includes(loop[0]);
       if (!closed) continue;
       let sy = 0, boots = 0;
       for (const i of loop) { sy += py(i); if (kn(i) === 'boots') boots++; }
-      if (boots < loop.length * 0.8 || sy / loop.length > 0.04) continue;
+      if (boots < loop.length * 0.8 || sy / loop.length > 0.10) continue;   // m70b3: cap mid-boot holes too, not only the sole
       // cap centre: slightly below the rim, boot-coloured, averaged weights
       const i0 = loop[0];
       let cx = 0, cy = 0, cz = 0;
@@ -228,58 +264,45 @@ function sealInmateGeo(src) {
     }
   }
 
-  // m70b2: boot-shaped sole caps (convex hull of the sole verts, scale 1.00,
-  // slightly below the rim). The m70b 12-gon discs at rad×1.10 read as flippers
-  // and as a black pancake under the walking foot; circular verts past the heel
-  // also showed up as ankle spikes.
-  {
-    const cross = (o, a, b) => (a.x - o.x) * (b.z - o.z) - (a.z - o.z) * (b.x - o.x);
-    const hullXZ = (ids) => {
-      const pts = ids.map((i) => ({ i, x: pos[i * 3], z: pos[i * 3 + 2] }));
-      pts.sort((a, b) => a.x - b.x || a.z - b.z);
-      const uniq = [];
-      for (const p of pts) {
-        const last = uniq[uniq.length - 1];
-        if (!last || Math.hypot(p.x - last.x, p.z - last.z) > 1e-5) uniq.push(p);
+  // m70b3: cap leftover open boot polylines (stitch skipped adjacent edges, so
+  // 2–4 vert cracks at the toe and cuff stayed open and showed white ice).
+  for (let pass = 0; pass < 2; pass++) {
+    const edges = boundEdges(weldCanon()).filter(([a, b]) => kn(a) === 'boots' && kn(b) === 'boots' && (py(a) + py(b)) / 2 < 0.12);
+    const adj = new Map();
+    const addE = (a, b) => { if (!adj.has(a)) adj.set(a, []); adj.get(a).push(b); };
+    for (const [a, b] of edges) { addE(a, b); addE(b, a); }
+    const seen = new Set();
+    for (const start of adj.keys()) {
+      if (seen.has(start)) continue;
+      const comp = [start]; seen.add(start);
+      for (let i = 0; i < comp.length; i++) for (const q of (adj.get(comp[i]) || [])) if (!seen.has(q)) { seen.add(q); comp.push(q); }
+      const ends = comp.filter((i) => (adj.get(i) || []).length === 1);
+      if (ends.length < 1 || comp.length < 2) continue;
+      const path = [ends[0]];
+      let prev = -1, cur = ends[0];
+      for (let g = 0; g < 40; g++) {
+        const nxts = (adj.get(cur) || []).filter((q) => q !== prev);
+        if (!nxts.length) break;
+        prev = cur; cur = nxts[0]; path.push(cur);
       }
-      if (uniq.length < 3) return uniq;
-      const lower = [];
-      for (const p of uniq) {
-        while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop();
-        lower.push(p);
-      }
-      const upper = [];
-      for (let i = uniq.length - 1; i >= 0; i--) {
-        const p = uniq[i];
-        while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop();
-        upper.push(p);
-      }
-      lower.pop(); upper.pop();
-      return lower.concat(upper);
-    };
-    for (const side of [1, -1]) {
-      const ids = [];
-      for (let i = 0; i < n; i++) if (kn(i) === 'boots' && py(i) < 0.02 && pos[i * 3] * side > 0) ids.push(i);
-      if (ids.length < 8) continue;
-      const hull = hullXZ(ids);
-      if (hull.length < 5) continue;
-      let cx = 0, cy = 0, cz = 0, yMin = 1e9;
-      for (const i of ids) { cx += pos[i * 3]; cy += pos[i * 3 + 1]; cz += pos[i * 3 + 2]; if (pos[i * 3 + 1] < yMin) yMin = pos[i * 3 + 1]; }
-      const m = ids.length; cx /= m; cy /= m; cz /= m;
-      const SCALE = 1.00;
-      const y = yMin - 0.003;
-      let nearest = ids[0], bd = 1e9;
-      for (const i of ids) { const d = Math.hypot(pos[i * 3] - cx, pos[i * 3 + 2] - cz); if (d < bd) { bd = d; nearest = i; } }
-      const mid = addVert(nearest, cx, y, cz, 0, -1, 0);
-      const ring = [];
-      for (const p of hull) {
-        const x = cx + (p.x - cx) * SCALE;
-        const z = cz + (p.z - cz) * SCALE;
-        ring.push(addVert(p.i, x, y, z, 0, -1, 0));
-      }
-      for (let k = 0; k < ring.length; k++) addTri(mid, ring[k], ring[(k + 1) % ring.length]);
+      if (path.length < 2) continue;
+      let cx = 0, cy = 0, cz = 0;
+      for (const i of path) { cx += pos[i * 3]; cy += pos[i * 3 + 1]; cz += pos[i * 3 + 2]; }
+      const m = path.length; cx /= m; cy /= m; cz /= m;
+      // pull the fan centre slightly inside the foot so it doesn't weld to an existing rim vert
+      const side = pos[path[0] * 3] >= 0 ? 1 : -1;
+      let ax = 0, az = 0, ac = 0;
+      for (let i = 0; i < n; i++) if (kn(i) === 'boots' && py(i) < 0.04 && pos[i * 3] * side > 0) { ax += pos[i * 3]; az += pos[i * 3 + 2]; ac++; }
+      if (ac) { ax /= ac; az /= ac; cx += (ax - cx) * 0.2; cz += (az - cz) * 0.2; }
+      const mid = addVert(path[0], cx, cy - 0.001, cz, 0, 0, 0);
+      for (let k = 0; k < path.length - 1; k++) addTri(mid, path[k], path[k + 1]);
+      addTri(mid, path[m - 1], path[0]);
     }
   }
+
+  // m70b3: no extra convex-hull sole disc. The m70b2 hull fan (and the m70b 12-gon)
+  // added a new open rim or hull-chords; loop caps + polyline caps close real sole holes
+  // without a detached plate, pancake, or flipper.
 
   mergeSplitNormals();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
