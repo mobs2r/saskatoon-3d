@@ -664,7 +664,8 @@ function dressConfedStreet(scene, ground, col, doors) {
 
 // m43: early-2000s parked cars in Confed stalls (abandoned feel). Uses the shared cars.js prototypes when they are ready.
 // Stall centres only — never in Confederation Dr / Laurier / Circle / 22nd, never on the mall or PetLand pad.
-function parkConfedCars(scene, ground, col, spots) {
+// m66: shared suburban-mall lot life + facade depth. Instanced cars, shared M() mats. Used by Market, Lawson, Centre.
+function parkMallCars(scene, ground, col, spots, name, skipFn) {
   const C = window.__CARS, protos = C?.userData?.protos, PAINT = C?.userData?.PAINT, DIM = C?.userData?.DIM;
   if (!protos || !spots.length) return;
   const MODELS = ['civic', 'sunfire', 'caravan', 'crownvic', 'f150', 'silverado'];
@@ -673,20 +674,17 @@ function parkConfedCars(scene, ground, col, spots) {
   const list = [];
   for (const s of spots) {
     const k = hs(s.x * 3.1 + s.y * 0.7);
-    // m44: thin the south-lot rows nearest the eye-height camera so stall paint and stops read
-    const out = s.out ?? 40;
-    const skip = out >= 82 ? 0.72 : out >= 70 ? 0.58 : 0.38;
-    if (k < skip) continue;
+    if (skipFn ? skipFn(s, k) : k < (s.skip ?? 0.32)) continue;
     const m = MODELS[Math.floor(hs(s.y * 2.2) * MODELS.length) % MODELS.length];
     if (!protos[m] || !DIM[m]) continue;
-    const burnt = k > 0.955, rust = !burnt && k > 0.88, wreck = burnt || rust || k > 0.52;
+    const burnt = k > 0.955, rust = !burnt && k > 0.88;
     const jitter = (hs(s.x + s.y) - 0.5) * 0.22, jy = (hs(s.x * 1.7) - 0.5) * 0.18;
-    const yaw = s.a + (hs(s.x * 0.5 + s.y) - 0.5) * 0.22;   // slightly askew, still in the stall
+    const yaw = s.a + (hs(s.x * 0.5 + s.y) - 0.5) * 0.22;
     list.push({ m, x: s.x + Math.cos(s.a + Math.PI / 2) * jitter, y: s.y + Math.sin(s.a + Math.PI / 2) * jy, a: yaw, c: burnt ? 'burnt' : rust ? 'rust' : COLS[Math.floor(hs(s.y) * COLS.length) % COLS.length], wreck: true, burnt });
   }
-  const grp = new THREE.Group(); grp.name = 'confed-cars';
+  const grp = new THREE.Group(); grp.name = name || 'mall-cars';
   const by = {}; for (const c of list) (by[c.m] ||= []).push(c);
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(0, 0, 0, 'YXZ');
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), eul = new THREE.Euler(0, 0, 0, 'YXZ');
   for (const [m, arr] of Object.entries(by)) {
     const P = protos[m], [L, W, H] = DIM[m];
     const core = new THREE.BoxGeometry(L * 0.88, H * 0.42, W * 0.82).translate(0, H * 0.36, 0);
@@ -700,7 +698,7 @@ function parkConfedCars(scene, ground, col, spots) {
       const zf = (ground.at(c.x + ca * wb - sa * tw, c.y + sa * wb + ca * tw) + ground.at(c.x + ca * wb + sa * tw, c.y + sa * wb - ca * tw)) / 2;
       const zr = (ground.at(c.x - ca * wb - sa * tw, c.y - sa * wb + ca * tw) + ground.at(c.x - ca * wb + sa * tw, c.y - sa * wb - ca * tw)) / 2;
       const zl = ground.at(c.x - sa * tw, c.y + ca * tw), zrt = ground.at(c.x + sa * tw, c.y - ca * tw), z = (zf + zr) / 2 - 0.02;
-      e.set(Math.atan2(zl - zrt, 2 * tw), a, Math.atan2(zf - zr, 2 * wb)); q.setFromEuler(e);
+      eul.set(Math.atan2(zl - zrt, 2 * tw), a, Math.atan2(zf - zr, 2 * wb)); q.setFromEuler(eul);
       m4.compose(V(c.x, c.y, z), q, new THREE.Vector3(1, 1, 1));
       ic.setMatrixAt(i, m4);
       if (ip) { ip.setMatrixAt(i, m4); ip.setColorAt(i, new THREE.Color(PAINT[c.c] ?? 0xcccccc)); }
@@ -708,11 +706,181 @@ function parkConfedCars(scene, ground, col, spots) {
       col.addBox(c.x, c.y, L - 0.2, W - 0.1, a, { zTop: z + H - 0.05, kind: 'car' });
       col.addPlatform(boxPlatform(c.x, c.y, L - 0.6, W - 0.3, a, z + H - 0.05));
     });
-    for (const im of [ic, ip, id]) { if (!im) continue; im.frustumCulled = true; im.computeBoundingSphere(); if (im.boundingSphere) im.boundingSphere.radius += 4; im.name = 'confed-car-' + m; grp.add(im); }
+    for (const im of [ic, ip, id]) { if (!im) continue; im.frustumCulled = true; im.computeBoundingSphere(); if (im.boundingSphere) im.boundingSphere.radius += 4; im.name = (name || 'mall') + '-car-' + m; grp.add(im); }
   }
   scene.add(grp);
   grp.userData.n = list.length;
 }
+
+function mallLotAPI(K, ground, col) {
+  const gz = (x, y) => { const z = ground.at(x, y); return Number.isFinite(z) ? z : 0; };
+  const dseg = (x, y, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / L2)); return Math.hypot(x - (a[0] + dx * t), y - (a[1] + dy * t)); };
+  let extraBlock = () => false, roadRad = 11;
+  const setBlock = (fn) => { extraBlock = fn || (() => false); };
+  const setRoadRad = (r) => { roadRad = r; };
+  const nearRoad = (x, y, roads, rad) => { const R = rad ?? roadRad; if (extraBlock(x, y)) return true; if (!roads) return false; for (const pl of roads) for (let i = 0; i < pl.length - 1; i++) if (dseg(x, y, pl[i], pl[i + 1]) < R) return true; return false; };
+  const lineW = M('ml-lineW', () => basic(0xe8e4d8));
+  const lineY = M('ml-lineY', () => basic(0xc9a227));
+  const conc = M('ml-conc', () => tint(0x9a9588));
+  const curbM = M('ml-curb', () => tint(0x8a867c));
+  const steel = M('ml-steel', () => tint(0x4a4e54));
+  const pole = M('ml-pole', () => tint(0x3a3e44));
+  const lamp = M('ml-lamp', () => basic(0xffe2a0));
+  const rust = M('ml-hvac', () => tint(0x6a6258));
+  const dockM = M('ml-dock', () => tint(0x5a5248));
+  const bumper = M('ml-bump', () => tint(0x2a2a28));
+  const bark = M('ml-bark', () => tint(0x3a2e24));
+  const limb = M('ml-limb', () => tint(0x4a3a2c));
+  const steelF = M('ml-frame', () => tint(0x2c3036));
+  const transom = M('ml-transom', () => basic(0xd8cfb4));
+  const dockDoor = M('ml-dockdoor', () => tint(0x3a4048));
+  const glass = M('ml-litglass2', () => new THREE.MeshBasicMaterial({
+    map: canvasTex(128, 192, (g, w, h) => {
+      g.fillStyle = '#f0ddb0'; g.fillRect(0, 0, w, h);
+      const grd = g.createLinearGradient(0, 0, 0, h);
+      grd.addColorStop(0, '#fff6d8'); grd.addColorStop(0.4, '#e8c888'); grd.addColorStop(1, '#c9a060');
+      g.fillStyle = grd; g.fillRect(4, 4, w - 8, h - 12);
+      g.fillStyle = 'rgba(255,255,240,0.35)'; g.fillRect(8, 8, w * 0.32, 36);
+      g.strokeStyle = '#2a2e34'; g.lineWidth = 5;
+      g.strokeRect(2, 2, w - 4, h - 8);
+      g.beginPath(); g.moveTo(w / 2, 2); g.lineTo(w / 2, h - 6); g.moveTo(2, h * 0.52); g.lineTo(w - 2, h * 0.52); g.stroke();
+      g.fillStyle = '#1a1612'; g.fillRect(0, h - 8, w, 8);
+    }), transparent: false
+  }));
+  const canopyDef = M('ml-canopy', () => tint(0x4a3e34));
+
+  function vest(e, f, w, opt = {}) {
+    const deep = opt.deep ?? 3.4, h = opt.h ?? 3.3, canopyM = opt.canopy || canopyDef;
+    const base = gz(...e.at(f, 3));
+    for (const s of [-1, 1]) {
+      const [sx, sy] = e.at(f + s * (w * 0.48) / e.L, deep * 0.5);
+      K.box(sx, sy, base, deep, 0.14, h, steelF, { c: true, a: e.ang });
+    }
+    const [rx, ry] = e.at(f, deep * 0.5);
+    K.box(rx, ry, base + h, deep + 0.2, w + 0.3, 0.16, steelF, { a: e.ang });
+    // glass sits clear of the facade skin (o≈0.22, 0.44 deep); Lawson tower needs ~1.8 so it isn't buried in the mass
+    const [gx, gy] = e.at(f, opt.glassOut ?? 0.7);
+    K.box(gx, gy, base, w * 0.78, 0.1, 2.75, glass, { a: e.ang });
+    K.box(gx, gy, base + 2.75, w * 0.82, 0.1, h - 2.75, transom, { a: e.ang });
+    const [cx, cy] = e.at(f, deep + 1.4);
+    K.box(cx, cy, base + h + 0.15, 3.2, w + 1.6, 0.22, canopyM, { a: e.ang });
+    for (const k of [-w * 0.32, w * 0.32]) {
+      const [lx, ly] = e.at(f + k / e.L, deep + 1.2);
+      K.box(lx, ly, base + h + 0.05, 0.5, 0.5, 0.08, lamp, { a: e.ang });
+    }
+    return base;
+  }
+
+  function cobra(x, y, a, roads) {
+    if (nearRoad(x, y, roads)) return;
+    const z = gz(x, y), nx = Math.cos(a), ny = Math.sin(a);
+    K.cyl(x, y, z, 0.11, 8.3, pole, { c: true });
+    K.box(x + nx * 0.85, y + ny * 0.85, z + 8.25, 1.7, 0.12, 0.12, pole, { a });
+    K.box(x + nx * 1.55, y + ny * 1.55, z + 7.85, 0.7, 0.28, 0.18, pole, { a });
+    K.box(x + nx * 1.7, y + ny * 1.7, z + 7.65, 0.4, 0.32, 0.16, lamp, { a });
+  }
+
+  function stallRow(e, out, n, spots, opt = {}) {
+    const stall = 2.7, depth = 5.2, faceMall = Math.atan2(-e.ny, -e.nx);
+    const face = opt.faceAway ? faceMall + Math.PI : faceMall;
+    const span = (n * stall) / e.L, f0 = opt.f0 ?? (0.5 - span / 2);
+    const roads = opt.roads, aprons = opt.aprons || [];
+    for (let i = 0; i < n; i++) {
+      const f = f0 + (i + 0.5) * stall / e.L;
+      if (f < 0.04 || f > 0.96) continue;
+      if (aprons.some(ap => Math.abs(f - ap) * e.L < (opt.apronW || 10))) continue;
+      const [x, y] = e.at(f, out + depth * 0.5);
+      if (nearRoad(x, y, roads)) continue;
+      const z = gz(x, y);
+      K.box(x, y, z + 0.04, 5.0, 0.10, 0.05, lineW, { a: face });
+      K.box(...e.at(f - (stall * 0.5 - 0.04) / e.L, out + depth * 0.5), z + 0.04, 5.0, 0.10, 0.05, lineW, { a: face });
+      K.box(...e.at(f, out + 0.18), z + 0.05, 0.16, 1.55, 0.07, lineY, { a: face });
+      spots.push({ x, y, a: face, out, skip: opt.skip });
+    }
+  }
+
+  function island(e, f, out, len, roads) {
+    const [x, y] = e.at(f, out);
+    if (nearRoad(x, y, roads)) return;
+    const z = gz(x, y);
+    K.box(x, y, z, 1.6, len, 0.18, curbM, { a: e.ang, c: true });
+    K.box(x, y, z + 0.18, 1.2, len - 0.3, 0.08, conc, { a: e.ang });
+    tree(x, y, roads);
+  }
+
+  function corral(e, f, out, roads) {
+    const [x, y] = e.at(f, out);
+    if (nearRoad(x, y, roads)) return;
+    const z = gz(x, y), a = e.ang;
+    K.box(x, y, z, 2.2, 3.6, 0.08, conc, { a, c: true });
+    for (const s of [-1.0, 1.0]) {
+      K.box(...e.at(f + s * 1.1 / e.L, out), z, 2.2, 0.08, 1.05, steel, { a, c: true });
+    }
+    K.box(...e.at(f, out - 1.05), z, 0.08, 3.6, 1.05, steel, { a, c: true });
+  }
+
+  function xwalk(e, f, out0, out1) {
+    const steps = 6, span = out1 - out0;
+    for (let i = 0; i < steps; i++) {
+      const o = out0 + (i + 0.5) * span / steps;
+      const [x, y] = e.at(f, o);
+      K.box(x, y, gz(x, y) + 0.03, span / steps * 0.55, 2.4, 0.02, lineW, { a: e.ang });
+    }
+  }
+
+  function tree(x, y, roads) {
+    if (nearRoad(x, y, roads)) return;
+    const z = gz(x, y);
+    K.cyl(x, y, z, 0.18, 3.5, bark, { c: true });
+    K.box(x + 0.45, y + 0.05, z + 2.85, 1.7, 0.08, 0.08, limb, { a: 0.35 });
+    K.box(x - 0.25, y + 0.35, z + 3.15, 1.3, 0.07, 0.07, limb, { a: -0.8 });
+    K.box(x + 0.05, y - 0.2, z + 3.55, 1.0, 0.06, 0.06, limb, { a: 1.15 });
+    K.box(x - 0.15, y - 0.3, z + 2.5, 0.9, 0.06, 0.06, limb, { a: -1.4 });
+  }
+
+  function hvac(e, f, o, h0) {
+    const [x, y] = e.at(f, o), z = gz(...e.at(f, 3)) + h0 + 0.2;
+    K.box(x, y, z, 2.6, 1.9, 1.15, rust, { a: e.ang });
+    K.box(x, y, z + 1.15, 1.5, 1.1, 0.32, rust, { a: e.ang });
+  }
+
+  function plant(e, f, o, h0, lx, ly, h) {
+    const [x, y] = e.at(f, o), z = gz(...e.at(f, 3)) + h0;
+    K.box(x, y, z, lx, ly, h, rust, { a: e.ang, c: true });
+    K.box(x, y, z + h, lx + 0.4, ly + 0.4, 0.2, steel, { a: e.ang });
+  }
+
+  function dockBay(e, f, w) {
+    const base = gz(...e.at(f, 3));
+    K.box(...e.at(f, 2.1), base, w, 3.4, 1.15, dockM, { a: e.ang, c: true });
+    K.box(...e.at(f, 3.85), base + 0.98, w, 0.22, 0.32, bumper, { a: e.ang });
+    K.box(...e.at(f, 2.5), base + 4.15, 4.0, w + 0.5, 0.2, rust, { a: e.ang });
+    K.box(...e.at(f, 0.22), base + 1.15, w * 0.72, 0.1, 3.0, dockDoor, { a: e.ang });
+  }
+
+  function shelter(x, y, a, roads) {
+    if (nearRoad(x, y, roads)) return;
+    const z = gz(x, y);
+    K.box(x, y, z, 2.2, 3.8, 0.08, conc, { a, c: true });
+    for (const s of [-1.6, 1.6]) {
+      const px = x + Math.cos(a) * s, py = y + Math.sin(a) * s;
+      K.cyl(px, py, z, 0.07, 2.4, steel, { c: true });
+    }
+    K.box(x, y, z + 2.45, 2.6, 4.2, 0.1, steel, { a });
+    K.box(x - Math.sin(a) * 0.9, y + Math.cos(a) * 0.9, z + 0.9, 0.06, 3.6, 1.6, M('ml-shelglass', () => new THREE.MeshBasicMaterial({ color: 0x6a7a88, transparent: true, opacity: 0.35 })), { a });
+  }
+
+  return { vest, cobra, stallRow, island, corral, xwalk, tree, hvac, plant, dockBay, shelter, nearRoad, setBlock, setRoadRad, gz, glass, lamp, steel, canopyDef };
+}
+
+
+function parkConfedCars(scene, ground, col, spots) {
+  parkMallCars(scene, ground, col, spots, 'confed-cars', (s, k) => {
+    const out = s.out ?? 40;
+    return k < (out >= 82 ? 0.72 : out >= 70 ? 0.58 : 0.38);
+  });
+}
+
 
 // =====================================================================================================================
 // m63 (user t448u: airport + malls + Riversdale/Midtown/downtown "fully recognizable" for the trailer): Midtown Plaza street side.
@@ -854,6 +1022,7 @@ function dressMidtownStreet(scene, ground, col) {
 // -> outward = left of a->b. Doors: W trigger (2595.5,-1579.6), S trigger (2763.6,-1679.1) — canopies only, no colliders there.
 function dressMarketStreet(scene, ground, col) {
   const K = new Kit({ col, ground, name: 'market-ext' });
+  const Lot = mallLotAPI(K, ground, col);
   const gz = (x, y) => { const z = ground.at(x, y); return Number.isFinite(z) ? z : 0; };
   const E = (a, b) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), ang = Math.atan2(b[1] - a[1], b[0] - a[0]), tx = (b[0] - a[0]) / L, ty = (b[1] - a[1]) / L, nx = -ty, ny = tx;
     return { a, b, L, ang, nx, ny, at: (f, o = 0) => [a[0] + (b[0] - a[0]) * f + nx * o, a[1] + (b[1] - a[1]) * f + ny * o] }; };
@@ -878,33 +1047,67 @@ function dressMarketStreet(scene, ground, col) {
   // Safeweigh (Safeway parody) anchor block on the south half of the Preston face: taller red-brown parapet + sign
   { const [x, y] = W1.at(0.2, 0.8); K.box(x, y, bw + 4.4, W1.L * 0.34, 1.0, 3.4, tint(0x9a3a2e), { a: W1.ang });   // f 0.03..0.37, clear of the door bay (f 0.455)
     const [sx, sy] = W1.at(0.2, 1.4); K.plane(sx, sy, bw + 6.1, 15, 2.9, sign('SAFEWEIGH', 92, '#f2efe6', '#4a0a08', 'mm-safe', 672, 128), W1.ang + Math.PI); }
-  // main Preston doors (trigger f≈0.455 on W1): glass vestibule face flush to the wall, cantilever canopy, MARKET MALL letters above
-  { const fD = 0.455, [dx, dy] = W1.at(fD, 0.48); K.box(dx, dy, bw, 7.2, 0.1, 2.7, dark, { a: W1.ang });
-    const [cx, cy] = W1.at(fD, 2.4); K.box(cx, cy, bw + 3.1, 10.5, 4.2, 0.35, tint(0x3a3a40), { a: W1.ang });
-    for (const k of [-4.6, -1.6, 1.6, 4.6]) { const [lx, ly] = W1.at(fD + k / W1.L, 2.3); K.box(lx, ly, bw + 3.0, 0.5, 0.5, 0.08, lampM, { a: W1.ang }); }
-    const [sx, sy] = W1.at(fD, 1.5); K.plane(sx, sy, bw + 7.6, 16, 2.7, sign('MARKET MALL', 96, '#e8d8a8', '#3a2a10', 'mm-name', 768, 128), W1.ang + Math.PI); }
+  // main Preston doors (trigger f≈0.455 on W1): recessed lit vestibule + canopy, MARKET MALL on a dark board
+  { const fD = 0.455; Lot.vest(W1, fD, 10, { canopy: tint(0x3a3a40) });
+    const [bx, by] = W1.at(fD, 1.1); K.box(bx, by, bw + 5.6, 18, 0.28, 3.2, tint(0x3a2c20), { a: W1.ang });
+    const [sx, sy] = W1.at(fD, 1.55); K.plane(sx, sy, bw + 7.2, 17, 2.7, sign('MARKET MALL', 100, '#f4ecd0', '#1a1008', 'mm-name-m66', 1024, 160), W1.ang + Math.PI); }
   // south / Louise St (edge 26) + south door canopy (trigger at f≈1 of the edge, the 2763.6 end) and the 2006 transit terminal shelters
   const S1 = E([2809.8, -1678.5], [2763.6, -1677.3]); const bs = skin(S1);
-  { const [cx, cy] = S1.at(0.93, 2.4); K.box(cx, cy, bs + 3.1, 8, 4.2, 0.35, tint(0x3a3a40), { a: S1.ang });
-    const [dx, dy] = S1.at(0.95, 0.48); K.box(dx, dy, bs, 5.5, 0.1, 2.7, dark, { a: S1.ang });
-    const [sx, sy] = S1.at(0.45, 1.05); K.plane(sx, sy, bs + 5.4, 17, 2.1, sign('MARKET MALL TERMINAL', 64, '#e8d8a8', '#3a2a10', 'mm-term', 1024, 128), S1.ang + Math.PI);
+  { Lot.vest(S1, 0.95, 8, { canopy: tint(0x3a3a40) });
+    const [sx, sy] = S1.at(0.36, 1.15); K.plane(sx, sy, bs + 5.5, 16, 2.3, sign('MARKET MALL TERMINAL', 72, '#f4ecd0', '#1a1008', 'mm-term-m66d', 1408, 160), S1.ang + Math.PI);
     for (const f of [0.2, 0.45, 0.7]) { const [hx, hy] = S1.at(f, 7.0), b = gz(hx, hy);   // bus shelters on the mall apron (well clear of Louise St carriageway, ~16 m out)
       K.box(hx, hy, b + 2.5, 5.6, 2.0, 0.15, tint(0x3c4a5a), { a: S1.ang }); const [kx, ky] = S1.at(f, 6.1); K.box(kx, ky, b, 5.4, 0.08, 2.4, M('mm-shglass', () => new THREE.MeshBasicMaterial({ color: 0x9ab8c8, transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide })), { a: S1.ang });
       for (const s of [-2.6, 2.6]) { const [px, py] = S1.at(f + s / S1.L, 7.9); K.box(px, py, b, 0.12, 0.12, 2.5, post, { c: true }); } } }
   // east / McEown (edge 19): Zellers (closed 2013, real name) red band + wordmark, and its own entrance canopy
   const E1 = E([2837.5, -1558.4], [2834.7, -1690.9]); const be = skin(E1, 7.0);
   { const [x, y] = E1.at(0.5, 0.95); K.box(x, y, be + 4.6, E1.L * 0.55, 0.3, 1.1, tint(0xc8202a), { a: E1.ang });
-    const [wx, wy] = E1.at(0.5, 1.05); K.box(wx, wy, be + 4.5, 14.5, 0.2, 3.1, tint(0xf2f0ea), { a: E1.ang });   // white panel behind the red wordmark
-    const [sx, sy] = E1.at(0.5, 1.2); K.plane(sx, sy, be + 6.0, 13, 2.6, sign('Zellers', 104, '#d8202c', '#3a0006', 'mm-zellers'), E1.ang + Math.PI);
-    const [cx, cy] = E1.at(0.5, 2.4); K.box(cx, cy, be + 3.1, 9, 4.2, 0.35, tint(0x3a3a40), { a: E1.ang }); const [dx, dy] = E1.at(0.5, 0.48); K.box(dx, dy, be, 6, 0.1, 2.7, dark, { a: E1.ang }); }
+    const [wx, wy] = E1.at(0.62, 1.05); K.box(wx, wy, be + 4.5, 16, 0.2, 3.1, tint(0xf2f0ea), { a: E1.ang });   // white panel + wordmark south of the world tree
+    const [sx, sy] = E1.at(0.62, 1.3); K.plane(sx, sy, be + 6.1, 15, 2.7, sign('Zellers', 112, '#d8202c', '#3a0006', 'mm-zellers-m66c', 896, 160), E1.ang + Math.PI);
+    Lot.vest(E1, 0.5, 9, { canopy: tint(0x3a3a40) }); }
   // north / Adelaide (edge 2): plain brick + fascia (food court side, 1987)
-  skin(E([2628.9, -1471.1], [2738.5, -1473.6]));
+  const N1 = E([2628.9, -1471.1], [2738.5, -1473.6]); skin(N1);
   // Preston Ave pylon in the west lot (≈13 m east of the Preston curb, no parked cars there): twin posts, Zellers cap panel, MARKET MALL board
   { const px = 2545, py = -1556, b = gz(px, py), ang = W1.ang;
     for (const s of [-1.6, 1.6]) K.box(px, py + s, b, 0.5, 0.5, 9.2, tint(0x5a3e30), { c: true });
     K.box(px, py, b + 5.2, 4.2, 0.6, 2.4, tint(0xe8e2d2), { a: ang, c: true }); K.box(px, py, b + 7.8, 4.2, 0.6, 1.6, tint(0xc8202a), { a: ang });   // lx runs along a (north)
-    for (const fl of [0, Math.PI]) { K.plane(px - 0.34 * Math.cos(fl), py, b + 6.4, 4.0, 1.3, sign('MARKET MALL', 80, '#5a3e30', '#ffffff', 'mm-py1', 640, 208), ang + Math.PI + fl);
-      K.plane(px - 0.34 * Math.cos(fl), py, b + 8.6, 4.0, 1.2, sign('Zellers', 96, '#ffffff', '#5a0008', 'mm-py2'), ang + Math.PI + fl); } }
+    for (const fl of [0, Math.PI]) { K.plane(px - 0.38 * Math.cos(fl), py, b + 6.4, 4.4, 1.45, sign('MARKET MALL', 88, '#3a2418', '#ffffff', 'mm-py1-m66', 768, 208), ang + Math.PI + fl);
+      K.plane(px - 0.38 * Math.cos(fl), py, b + 8.6, 4.4, 1.3, sign('Zellers', 104, '#ffffff', '#5a0008', 'mm-py2-m66', 640, 160), ang + Math.PI + fl); } }
+  // m66: west + north lots, cobra lamps, HVAC, rear docks
+  { const ROADS = [
+      [[2524.0, -1697.9], [2529.7, -1422.8]],
+      [[2516.1, -1422.5], [2508.8, -1697.6]],
+      [[2524.0, -1697.9], [2621.5, -1699.7], [2703.8, -1701.1], [2851.8, -1703.8]],
+      [[2851.8, -1703.8], [2856.6, -1478.6], [2860.4, -1456.2]],
+      [[2529.7, -1422.8], [2637.3, -1424.9], [2846.1, -1477.0]]
+    ];
+    const spots = [], apronsW = [0.455];
+    Lot.stallRow(W1, 12, 22, spots, { roads: ROADS, aprons: apronsW, faceAway: true, skip: 0.30 });
+    Lot.stallRow(W1, 24, 22, spots, { roads: ROADS, aprons: apronsW, skip: 0.30 });
+    Lot.island(W1, 0.18, 32, 10, ROADS);
+    Lot.island(W1, 0.82, 32, 10, ROADS);
+    Lot.stallRow(W1, 36, 20, spots, { roads: ROADS, aprons: apronsW, faceAway: true, skip: 0.34 });
+    Lot.corral(W1, 0.28, 19, ROADS);
+    Lot.corral(W1, 0.72, 19, ROADS);
+    Lot.xwalk(W1, 0.455, 3.5, 12);
+    Lot.stallRow(W2, 12, 7, spots, { roads: ROADS, faceAway: true, skip: 0.30 });
+    Lot.stallRow(W2, 24, 7, spots, { roads: ROADS, skip: 0.30 });
+    Lot.stallRow(W3, 12, 8, spots, { roads: ROADS, faceAway: true, skip: 0.30 });
+    Lot.stallRow(N1, 12, 28, spots, { roads: ROADS, faceAway: true, skip: 0.35 });
+    Lot.stallRow(N1, 24, 24, spots, { roads: ROADS, skip: 0.35 });
+    Lot.island(N1, 0.30, 18, 8, ROADS);
+    Lot.island(N1, 0.70, 18, 8, ROADS);
+    Lot.dockBay(N1, 0.22, 8);
+    Lot.dockBay(N1, 0.48, 8);
+    const armW = Math.atan2(W1.ny, W1.nx);
+    for (const f of [0.08, 0.22, 0.35, 0.62, 0.75, 0.88]) { if (Math.abs(f - 0.455) * W1.L < 10) continue; const [lx, ly] = W1.at(f, 18); Lot.cobra(lx, ly, armW + Math.PI, ROADS); }
+    const armN = Math.atan2(N1.ny, N1.nx);
+    for (const f of [0.15, 0.50, 0.85]) { const [lx, ly] = N1.at(f, 18); Lot.cobra(lx, ly, armN + Math.PI, ROADS); }
+    for (const f of [0.12, 0.30, 0.70, 0.88]) Lot.hvac(W1, f, -7, 6.4);
+    for (const f of [0.20, 0.40, 0.70]) Lot.hvac(E1, f, -7, 7.0);
+    for (const f of [0.35, 0.65]) Lot.hvac(N1, f, -7, 6.4);
+    Lot.plant(W1, 0.55, -14, 6.4, 8, 6, 3.2);
+    parkMallCars(scene, ground, col, spots.filter(s => Math.hypot(s.x - 2545, s.y + 1556) > 10), 'market-cars');
+  }
   K.build(scene);
 }
 
@@ -915,6 +1118,7 @@ function dressMarketStreet(scene, ground, col) {
 // No interior yet -> no door triggers here; doors are dressing on the wall plane only.
 function dressLawsonStreet(scene, ground, col) {
   const K = new Kit({ col, ground, name: 'lawson-ext' });
+  const Lot = mallLotAPI(K, ground, col);
   const gz = (x, y) => { const z = ground.at(x, y); return Number.isFinite(z) ? z : 0; };
   const E = (a, b) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), ang = Math.atan2(b[1] - a[1], b[0] - a[0]), tx = (b[0] - a[0]) / L, ty = (b[1] - a[1]) / L, nx = -ty, ny = tx;
     return { a, b, L, ang, nx, ny, at: (f, o = 0) => [a[0] + (b[0] - a[0]) * f + nx * o, a[1] + (b[1] - a[1]) * f + ny * o] }; };
@@ -930,29 +1134,68 @@ function dressLawsonStreet(scene, ground, col) {
     const [cx, cy] = e.at(0.5, 0.6); K.box(cx, cy, base + h0, e.L + 1.1, 1.1, 0.2, cap, { a: e.ang });
     const nP = Math.max(1, Math.round(e.L / 9)); for (let i = 0; i <= nP; i++) { const [px, py] = e.at(i / nP, 0.5); K.box(px, py, base - 0.2, 0.8, 0.35, 4.6, tint(0xb0a084), { a: e.ang }); }
     return base; };
-  const entrance = (e, f, w = 8) => { const base = gz(...e.at(f, 3)); const [dx, dy] = e.at(f, 0.48); K.box(dx, dy, base, w * 0.7, 0.1, 2.7, dark, { a: e.ang });
-    const [cx, cy] = e.at(f, 2.2); K.box(cx, cy, base + 3.1, w, 3.8, 0.35, canopyM, { a: e.ang });
-    for (const k of [-w * 0.35, w * 0.35]) { const [lx, ly] = e.at(f + k / e.L, 2.1); K.box(lx, ly, base + 3.0, 0.5, 0.5, 0.08, lampM, { a: e.ang }); } return base; };
+  const entrance = (e, f, w = 8) => Lot.vest(e, f, w, { canopy: canopyM });
   // south front to the Primrose Dr lots
   const S = [[[1752.9, 5863.4], [1709.5, 5875.1]], [[1703.0, 5911.2], [1640.5, 5927.9]], [[1557.3, 5884.8], [1515.6, 5896.0]], [[1497.2, 5947.5], [1460.8, 5957.4]], [[1414.9, 5976.0], [1386.1, 5983.9]], [[1368.0, 5989.2], [1339.5, 5996.8]]].map(([a, b]) => E(a, b));
   S.forEach(e => skin(e));
-  { const e = S[1], base = entrance(e, 0.5, 11);   // raised 1990-style entrance tower = the focal point from the Primrose lot
+  { const e = S[1], base = Lot.vest(e, 0.5, 11, { canopy: canopyM, deep: 3.8, glassOut: 1.85 });   // glass in front of the tower mass
     const [tx, ty] = e.at(0.5, 0.9); K.box(tx, ty, base - 0.2, 18, 1.4, 9.8, block, { a: e.ang, rep: 3 }); const [kx, ky] = e.at(0.5, 1.0); K.box(kx, ky, base + 9.6, 18.8, 1.8, 0.35, cap, { a: e.ang });
-    const [gx, gy] = e.at(0.5, 1.62); K.box(gx, gy, base, 8, 0.08, 2.8, tint(0x2a3038), { a: e.ang }); K.box(...e.at(0.5, 1.64), base + 2.9, 8.4, 0.06, 2.2, M('lh-transom', () => new THREE.MeshBasicMaterial({ color: 0xd8cfb4 })), { a: e.ang });
-    const [ux, uy] = e.at(0.5, 1.7); K.plane(ux, uy, base + 8.7, 10, 1.0, sign('THE MALL AT', 72, '#f4e8c8', '#2a1a0a', 'lh-name1', 640, 96), e.ang + Math.PI);
-    const [sx, sy] = e.at(0.5, 1.7); K.plane(sx, sy, base + 7.0, 17, 2.4, sign('LAWSON HEIGHTS', 104, '#f4e8c8', '#2a1a0a', 'lh-name2', 1024, 160), e.ang + Math.PI); }
+    const [ux, uy] = e.at(0.5, 1.8); K.plane(ux, uy, base + 8.7, 10, 1.0, sign('THE MALL AT', 76, '#f4e8c8', '#2a1a0a', 'lh-name1-m66', 768, 96), e.ang + Math.PI);
+    const [sx, sy] = e.at(0.5, 1.8); K.plane(sx, sy, base + 7.0, 17.5, 2.5, sign('LAWSON HEIGHTS', 108, '#f4e8c8', '#2a1a0a', 'lh-name2-m66', 1280, 160), e.ang + Math.PI); }
   entrance(S[2], 0.5, 8); entrance(S[4], 0.5, 7);
   // west end / Warman Rd: Zellers (real name, closed 2012) — white panel + red wordmark, own entrance
-  { const e = E([1311.2, 6010.7], [1325.0, 6060.3]), base = skin(e, 7.2); entrance(e, 0.5, 9);
+  const WZ = E([1311.2, 6010.7], [1325.0, 6060.3]);
+  { const e = WZ, base = skin(e, 7.2); entrance(e, 0.5, 9);
     const [wx, wy] = e.at(0.5, 1.05); K.box(wx, wy, base + 4.5, 15, 0.2, 3.1, tint(0xf2f0ea), { a: e.ang });
-    const [sx, sy] = e.at(0.5, 1.25); K.plane(sx, sy, base + 6.0, 13, 2.6, sign('Zellers', 104, '#d8202c', '#3a0006', 'lh-zellers', 512, 128), e.ang + Math.PI); }
+    const [sx, sy] = e.at(0.5, 1.25); K.plane(sx, sy, base + 6.0, 14, 2.6, sign('Zellers', 108, '#d8202c', '#3a0006', 'lh-zellers-m66', 768, 160), e.ang + Math.PI); }
   // north-east: SAFEWEIGH (Safeway's 1980 north-end store) on the east return, LONDON DRUGZ on the 2002 east wing
-  { const e = E([1773.5, 5933.6], [1766.4, 5906.4]), base = skin(e, 7.0); entrance(e, 0.5, 7);
-    const [sx, sy] = e.at(0.5, 1.3); K.plane(sx, sy, base + 6.1, 14, 2.6, sign('SAFEWEIGH', 92, '#f2efe6', '#4a0a08', 'lh-safe', 672, 128), e.ang + Math.PI);
+  const ES = E([1773.5, 5933.6], [1766.4, 5906.4]), EL = E([1764.2, 5907.0], [1752.9, 5863.4]);
+  { const e = ES, base = skin(e, 7.0); entrance(e, 0.5, 7);
+    const [sx, sy] = e.at(0.5, 1.3); K.plane(sx, sy, base + 6.1, 15, 2.6, sign('SAFEWEIGH', 96, '#f2efe6', '#4a0a08', 'lh-safe-m66', 768, 160), e.ang + Math.PI);
     const [px, py] = e.at(0.5, 0.95); K.box(px, py, base + 4.6, e.L * 0.9, 0.3, 2.6, tint(0x9a3a2e), { a: e.ang }); }
-  { const e = E([1764.2, 5907.0], [1752.9, 5863.4]), base = skin(e, 7.0); entrance(e, 0.4, 8);
+  { const e = EL, base = skin(e, 7.0); entrance(e, 0.4, 8);
     const [px, py] = e.at(0.5, 0.95); K.box(px, py, base + 4.6, e.L * 0.85, 0.3, 2.6, tint(0x1f3f8a), { a: e.ang });
-    const [sx, sy] = e.at(0.5, 1.3); K.plane(sx, sy, base + 6.0, 16, 2.4, sign('LONDON DRUGZ', 84, '#ffffff', '#0a1a4a', 'lh-ldz', 768, 128), e.ang + Math.PI); }
+    const [sx, sy] = e.at(0.5, 1.3); K.plane(sx, sy, base + 6.0, 16.5, 2.5, sign('LONDON DRUGZ', 88, '#ffffff', '#0a1a4a', 'lh-ldz-m66', 1024, 160), e.ang + Math.PI); }
+  // m66: Primrose / Warman lots, cobra lamps, HVAC, north docks
+  { const ROADS = [
+      [[1284.5, 5803.4], [1343.4, 5796.5], [1371.5, 5792.9], [1533.3, 5771.4], [1574.4, 5767.2], [1669.8, 5777.5], [1723.0, 5799.7], [1746.6, 5813.7], [1782.6, 5841.4], [1808.8, 5871.7], [1827.3, 5899.8], [1841.5, 5924.1]],
+      [[1238.2, 5882.3], [1280.6, 6104.9], [1293.8, 6143.6]],
+      [[1208.6, 5812.1], [1264.7, 6106.7], [1277.0, 6145.1]]
+    ];
+    Lot.setRoadRad(17);
+    const spots = [];
+    const fronts = [[S[0], 0.5, 14], [S[1], 0.5, 18], [S[2], 0.5, 14], [S[4], 0.5, 12], [S[5], 0.5, 10]];
+    const skipOf = (e) => e === S[1] ? 0.20 : 0.30;
+    for (const [e, apron, n] of fronts) {
+      Lot.stallRow(e, 12, n, spots, { roads: ROADS, aprons: [apron], faceAway: true, skip: skipOf(e) });
+      Lot.stallRow(e, 24, n, spots, { roads: ROADS, aprons: [apron], skip: skipOf(e) + 0.02 });
+      Lot.stallRow(e, 36, Math.max(6, n - 4), spots, { roads: ROADS, aprons: [apron], faceAway: true, skip: skipOf(e) + 0.06 });
+      Lot.island(e, 0.2, 18, 8, ROADS);
+      Lot.island(e, 0.8, 18, 8, ROADS);
+      Lot.corral(e, 0.3, 19, ROADS);
+      Lot.xwalk(e, apron, 3.5, 12);
+      const arm = Math.atan2(e.ny, e.nx);
+      for (const f of [0.12, 0.5, 0.88]) { if (Math.abs(f - apron) * e.L < 10) continue; const [lx, ly] = e.at(f, 18); Lot.cobra(lx, ly, arm + Math.PI, ROADS); }
+    }
+    Lot.stallRow(WZ, 12, 14, spots, { roads: ROADS, aprons: [0.5], faceAway: true, skip: 0.30 });
+    Lot.stallRow(WZ, 24, 14, spots, { roads: ROADS, aprons: [0.5], skip: 0.32 });
+    Lot.xwalk(WZ, 0.5, 3.5, 12);
+    Lot.corral(WZ, 0.25, 19, ROADS);
+    Lot.stallRow(EL, 12, 12, spots, { roads: ROADS, aprons: [0.4], faceAway: true, skip: 0.30 });
+    Lot.stallRow(EL, 24, 12, spots, { roads: ROADS, aprons: [0.4], skip: 0.32 });
+    Lot.xwalk(EL, 0.4, 3.5, 12);
+    const NR = E([1433.9, 6044.3], [1689.8, 5975.8]);
+    Lot.dockBay(NR, 0.20, 9);
+    Lot.dockBay(NR, 0.45, 9);
+    Lot.dockBay(NR, 0.70, 9);
+    for (const f of [0.15, 0.35, 0.6, 0.85]) Lot.hvac(S[1], f, -8, 6.6);
+    for (const f of [0.25, 0.6]) Lot.hvac(WZ, f, -7, 7.2);
+    for (const f of [0.3, 0.7]) Lot.hvac(EL, f, -7, 7.0);
+    Lot.plant(S[1], 0.5, -16, 6.6, 10, 7, 3.4);
+    const [sx, sy] = S[1].at(0.15, 42);
+    Lot.shelter(sx, sy, S[1].ang, ROADS);
+    parkMallCars(scene, ground, col, spots, 'lawson-cars');
+  }
   K.build(scene);
 }
 
@@ -962,6 +1205,7 @@ function dressLawsonStreet(scene, ground, col) {
 // canopies only near them, never colliders. Centre West's east face is 2-11 m from the Acadia Dr carriageway -> skin only there.
 function dressCentreStreet(scene, ground, col) {
   const K = new Kit({ col, ground, name: 'centre-ext' });
+  const Lot = mallLotAPI(K, ground, col);
   const gz = (x, y) => { const z = ground.at(x, y); return Number.isFinite(z) ? z : 0; };
   const E = (a, b) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), ang = Math.atan2(b[1] - a[1], b[0] - a[0]), tx = (b[0] - a[0]) / L, ty = (b[1] - a[1]) / L, nx = -ty, ny = tx;
     return { a, b, L, ang, nx, ny, at: (f, o = 0) => [a[0] + (b[0] - a[0]) * f + nx * o, a[1] + (b[1] - a[1]) * f + ny * o] }; };
@@ -975,25 +1219,74 @@ function dressCentreStreet(scene, ground, col) {
     K.box(mx, my, base - 0.3, e.L + 0.4, 0.44, 4.9, panel, { a: e.ang, c: true, rep: 3.2 });
     if (fascia) { const [fx, fy] = e.at(0.5, 0.55); K.box(fx, fy, base + 4.4, e.L + 1.0, 1.0, h0 - 4.4, choc, { a: e.ang, rep: 4 }); const [cx, cy] = e.at(0.5, 0.6); K.box(cx, cy, base + h0, e.L + 1.1, 1.1, 0.2, cap, { a: e.ang }); }
     return base; };
-  const entrance = (e, f, w = 8) => { const base = gz(...e.at(f, 3)); const [dx, dy] = e.at(f, 0.48); K.box(dx, dy, base, w * 0.7, 0.1, 2.7, dark, { a: e.ang });
+  // canopy-only (no vestibule colliders) — used at the two live door triggers
+  const canopyOnly = (e, f, w = 8) => { const base = gz(...e.at(f, 3)); const [dx, dy] = e.at(f, 0.48); K.box(dx, dy, base, w * 0.7, 0.1, 2.7, dark, { a: e.ang });
     const [cx, cy] = e.at(f, 2.2); K.box(cx, cy, base + 3.1, w, 3.8, 0.35, canopyM, { a: e.ang });
     for (const k of [-w * 0.35, w * 0.35]) { const [lx, ly] = e.at(f + k / e.L, 2.1); K.box(lx, ly, base + 3.0, 0.5, 0.5, 0.08, lampM, { a: e.ang }); } return base; };
+  const entrance = (e, f, w = 8) => Lot.vest(e, f, w, { canopy: canopyM });
   // ---- Centre West
   const W43 = E([4090.9, -215.6], [4129.4, -216.4]), W10 = E([3968.9, -310.6], [4007.0, -311.6]), W42 = E([4090.2, -255.3], [4090.9, -215.6]);
-  { const base = skin(W43, 7.0); entrance(W43, 0.08, 6);   // main 8th St door trigger sits 2.2 m off the west corner of this face
-    const [sx, sy] = W43.at(0.5, 1.3); K.plane(sx, sy, base + 7.8, 14, 2.4, sign('THE CENTRE', 92, '#f2e6c8', '#2a1608', 'ce-name', 704, 128), W43.ang + Math.PI); }
+  { const base = skin(W43, 7.0);
+    canopyOnly(W43, 0.08, 6);   // door trigger 4090.9,-213.4 — canopy only, no vestibule colliders
+    Lot.vest(W43, 0.52, 11, { deep: 4.0, h: 3.6, canopy: canopyM });   // readable north entrance under the letters
+    const [bx, by] = W43.at(0.52, 1.15); K.box(bx, by, base + 5.7, 18, 0.3, 3.4, tint(0xe8dcc0), { a: W43.ang });
+    const [sx, sy] = W43.at(0.52, 1.5); K.plane(sx, sy, base + 7.3, 16.5, 2.8, sign('THE CENTRE', 110, '#1a1208', '#f4ecd8', 'ce-name-m66', 1024, 160), W43.ang + Math.PI);
+    Lot.xwalk(W43, 0.52, 4, 14); Lot.xwalk(W43, 0.08, 4, 12); }
   skin(W42);
   { const base = skin(W10, 7.0); const [px, py] = W10.at(0.5, 0.95); K.box(px, py, base + 4.6, W10.L * 0.9, 0.3, 2.6, tint(0x9a3a2e), { a: W10.ang });
-    const [sx, sy] = W10.at(0.5, 1.3); K.plane(sx, sy, base + 6.1, 14, 2.6, sign('SAFEWEIGH', 92, '#f2efe6', '#4a0a08', 'ce-safe', 672, 128), W10.ang + Math.PI); entrance(W10, 0.5, 7); }
+    const [sx, sy] = W10.at(0.5, 1.3); K.plane(sx, sy, base + 6.1, 15, 2.6, sign('SAFEWEIGH', 96, '#f2efe6', '#4a0a08', 'ce-safe-m66', 768, 160), W10.ang + Math.PI); entrance(W10, 0.5, 7); }
   for (const [a, b] of [[[4155.7, -261.1], [4155.2, -290.2]], [[4159.2, -290.2], [4158.5, -316.9]], [[4164.0, -317.0], [4163.4, -339.8]], [[4163.2, -345.1], [4162.9, -366.4]], [[4158.0, -366.2], [4157.5, -387.6]]]) skin(E(a, b), 6.4, false);   // Acadia side: flat skin only
   // ---- Centre East
   const E4 = E([4283.6, -281.1], [4339.0, -282.2]), E8 = E([4343.0, -285.3], [4489.4, -288.1]), E9 = E([4489.4, -288.1], [4487.6, -369.3]), E0 = E([4193.0, -272.2], [4266.4, -272.9]);
-  { const base = skin(E4, 7.0); entrance(E4, 0.93, 6); const [sx, sy] = E4.at(0.45, 1.3); K.plane(sx, sy, base + 7.8, 14, 2.4, sign('THE CENTRE', 92, '#f2e6c8', '#2a1608', 'ce-name', 704, 128), E4.ang + Math.PI); }
-  { const base = skin(E8); const [sx, sy] = E8.at(0.3, 1.2); K.box(...E8.at(0.3, 1.0), base + 4.5, 15, 0.2, 2.8, tint(0x1a1a1a), { a: E8.ang });
-    K.plane(sx, sy, base + 5.9, 13, 2.2, sign('SPORT CHEX', 84, '#e8e8e8', '#000000', 'ce-sport', 640, 128), E8.ang + Math.PI); }
+  { const base = skin(E4, 7.0); canopyOnly(E4, 0.93, 6);   // east door trigger 4339,-280.4
+    const [bx, by] = E4.at(0.45, 1.1); K.box(bx, by, base + 5.7, 16, 0.28, 3.2, tint(0xe8dcc0), { a: E4.ang });
+    const [sx, sy] = E4.at(0.45, 1.45); K.plane(sx, sy, base + 7.3, 15, 2.6, sign('THE CENTRE', 110, '#1a1208', '#f4ecd8', 'ce-name-m66', 1024, 160), E4.ang + Math.PI); }
+  { const base = skin(E8); const [sx, sy] = E8.at(0.3, 1.2); K.box(...E8.at(0.3, 1.0), base + 4.5, 16, 0.22, 2.9, tint(0x1a1a1a), { a: E8.ang });
+    K.plane(sx, sy, base + 5.9, 14, 2.3, sign('SPORT CHEX', 90, '#f0f0f0', '#000000', 'ce-sport-m66', 768, 160), E8.ang + Math.PI); }
   { const base = skin(E9, 7.2); entrance(E9, 0.5, 9); const [wx, wy] = E9.at(0.5, 1.05); K.box(wx, wy, base + 4.5, 15, 0.2, 3.1, tint(0xf2f0ea), { a: E9.ang });
-    const [sx, sy] = E9.at(0.5, 1.25); K.plane(sx, sy, base + 6.0, 13, 2.6, sign('Zellers', 104, '#d8202c', '#3a0006', 'ce-zellers', 512, 128), E9.ang + Math.PI); }
+    const [sx, sy] = E9.at(0.5, 1.25); K.plane(sx, sy, base + 6.0, 14, 2.6, sign('Zellers', 108, '#d8202c', '#3a0006', 'ce-zellers-m66', 768, 160), E9.ang + Math.PI); }
   skin(E0);
+  // m66: 8th St / Moss lots (skip pads and carriageways), cobra lamps, HVAC, south docks
+  { const ROADS = [
+      [[3906.3, -135.2], [3974.3, -136.3], [4006.5, -136.3], [4103.4, -134.5], [4182.2, -134.9], [4493.4, -141.1], [4526.7, -141.7], [4563.1, -142.4]],
+      [[4526.7, -141.7], [4525.0, -185.9], [4517.9, -510.8]],
+      [[4182.2, -134.9], [4180.7, -206.1], [4175.5, -395.4]]
+    ];
+    const PADS = [[4215, 4226, -172, -156], [4380, 4396, -192, -165], [4140, 4162, -187, -156], [4216, 4226, -177, -172], [4111, 4129, -186, -168], [4244, 4279, -192, -164], [4471, 4487, -192, -173], [4205, 4221, -188, -180], [4039, 4106, -198, -169], [3956, 3987, -201, -169], [4294, 4323, -201, -184], [4193, 4264, -273, -222]];
+    const inPad = (x, y, p = 5) => PADS.some(([a, b, c, d]) => x >= a - p && x <= b + p && y >= c - p && y <= d + p);
+    Lot.setRoadRad(16);
+    Lot.setBlock(inPad);
+    const spots = [];
+    // W43 lot is shallow (pads ~18-30 m out) — one or two short rows on the east half
+    Lot.stallRow(W43, 10, 8, spots, { roads: ROADS, aprons: [0.08, 0.52], apronW: 14, f0: 0.28, faceAway: true, skip: 0.28 });
+    Lot.island(W43, 0.7, 16, 6, ROADS);
+    // mid / east north lots
+    for (const [e, n, apron, rows] of [[E0, 16, 0.5, [12, 24]], [E4, 14, 0.93, [12, 24]], [E8, 36, 0.15, [12, 24, 38, 52]]]) {
+      rows.forEach((out, i) => Lot.stallRow(e, out, n, spots, { roads: ROADS, aprons: [apron], faceAway: i % 2 === 0, skip: 0.28 + i * 0.04 }));
+      Lot.island(e, 0.2, 18, 8, ROADS);
+      Lot.island(e, 0.8, 18, 8, ROADS);
+      Lot.corral(e, 0.35, 19, ROADS);
+      Lot.xwalk(e, apron, 3.5, 12);
+      const arm = Math.atan2(e.ny, e.nx);
+      for (const f of [0.12, 0.38, 0.62, 0.88]) { if (Math.abs(f - apron) * e.L < 10) continue; const [lx, ly] = e.at(f, 18); Lot.cobra(lx, ly, arm + Math.PI, ROADS); }
+    }
+    Lot.stallRow(E9, 12, 20, spots, { roads: ROADS, aprons: [0.5], faceAway: true, skip: 0.30 });
+    Lot.stallRow(E9, 24, 18, spots, { roads: ROADS, aprons: [0.5], skip: 0.32 });
+    Lot.island(E9, 0.25, 18, 8, ROADS);
+    Lot.island(E9, 0.75, 18, 8, ROADS);
+    Lot.corral(E9, 0.3, 19, ROADS);
+    Lot.xwalk(E9, 0.5, 3.5, 12);
+    { const arm = Math.atan2(E9.ny, E9.nx); for (const f of [0.15, 0.5, 0.85]) { const [lx, ly] = E9.at(f, 18); Lot.cobra(lx, ly, arm + Math.PI, ROADS); } }
+    const SW = E([4151.8, -393.2], [4003.2, -389.5]), SE = E([4426.4, -367.8], [4352.4, -366.2]);
+    Lot.dockBay(SW, 0.30, 9); Lot.dockBay(SW, 0.60, 9);
+    Lot.dockBay(SE, 0.35, 9); Lot.dockBay(SE, 0.70, 9);
+    for (const f of [0.2, 0.5, 0.8]) Lot.hvac(W43, f, -7, 7.0);
+    for (const f of [0.15, 0.4, 0.7]) Lot.hvac(E8, f, -8, 6.4);
+    for (const f of [0.3, 0.7]) Lot.hvac(E9, f, -7, 7.2);
+    Lot.plant(E8, 0.5, -16, 6.4, 10, 7, 3.2);
+    const [hx, hy] = E8.at(0.55, 118); Lot.shelter(hx, hy, E8.ang, ROADS);
+    parkMallCars(scene, ground, col, spots, 'centre-cars');
+  }
   K.build(scene);
 }
 
