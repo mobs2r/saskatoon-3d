@@ -4,7 +4,7 @@
 // power left (f = left / start): f >= FMIN hurts / kills, below that is a stagger. Extras (2nd, 3rd... creature) are resolved here:
 // zombies through the usual kill path, NPCs through life.attackNpc (rep + blood colours + faction anger unchanged, so friendlies
 // can be hit). FX: entry + exit hole decals (pale splintered rim) + dust and debris chips on both sides of a wall, a short tracer,
-// and one Questrial popup that is cleared and replaced between shots. Shotguns fire 7 cheap pellets with the same path.
+// and one Questrial popup cleared on every shot. Shotguns fire 7 pellets (centre on the aim ray, tight cone; one batched collider query).
 // Cheap: one shared ray (the missions Raycaster), grid cells sampled every 4 m, <= MAXEV events per pellet, pooled decals / puffs / chips.
 import * as THREE from 'three';
 import { initBlood, spray } from './blood.js';
@@ -21,10 +21,10 @@ export const PEN = {
 const PEN_CAL = { pistol: 1.4, revolver: 2.6, '50ae': 3.6, 22: 1.2, rifle: 5.2, 303: 5.4, frost: 8, shotgun: 0.8, smg: 1.4, ar: 4.6, 762: 5, arrow: 1.8 };
 // surface cost + dust colour + hole colour. cost >= 50 = stops everything (thick concrete / brick / terrain)
 export const MAT = {
-  drywall: { c: 0.8, dust: 0xe0dccf, ring: 0xf4efe4 }, wood: { c: 0.7, dust: 0xb08a58, ring: 0xf0e6d4 }, fence: { c: 0.55, dust: 0xb8a078, ring: 0xf2ead8 },
-  house: { c: 2.0, dust: 0xd6c9a8, ring: 0xf3eee0 }, car: { c: 1.7, dust: 0xaab0b8, ring: 0xf7f4ee }, metal: { c: 2.0, dust: 0xa8aeb4, ring: 0xf4f1ea },
-  hedge: { c: 0.25, dust: 0x6a8a48, ring: 0xe8f0d8 }, tree: { c: 0.9, dust: 0x9a7a52, ring: 0xf0e6d4 },
-  brick: { c: 99, dust: 0xb87258, ring: 0xf2e4d4 }, concrete: { c: 99, dust: 0xb4aca0, ring: 0xf0ebe4 }, dirt: { c: 99, dust: 0x7a6a50, ring: 0xe8e0d0 },
+  drywall: { c: 0.8, dust: 0xe0dccf, ring: 0xe6dfd2 }, wood: { c: 0.7, dust: 0xb08a58, ring: 0xddd0bc }, fence: { c: 0.55, dust: 0xb8a078, ring: 0xd8ccb4 },
+  house: { c: 2.0, dust: 0xd6c9a8, ring: 0xe4d8c4 }, car: { c: 1.7, dust: 0xaab0b8, ring: 0xd8d4cc }, metal: { c: 2.0, dust: 0xa8aeb4, ring: 0xd4d0c8 },
+  hedge: { c: 0.25, dust: 0x6a8a48, ring: 0xc8d4b0 }, tree: { c: 0.9, dust: 0x9a7a52, ring: 0xd4c4a8 },
+  brick: { c: 99, dust: 0xb87258, ring: 0xd8c4b0 }, concrete: { c: 99, dust: 0xb4aca0, ring: 0xd4cec4 }, dirt: { c: 99, dust: 0x7a6a50, ring: 0xc8bca8 },
 };
 const BODY = 0.65, BOSS_BODY = 1.6, FMIN = 0.25, MAXEV = 10, STEP = 4, PELLETS = 7;
 const HOSTILE_FAC = new Set(['clowns', 'marquee']);   // evil factions (masks / Omerta, clowns); everyone else is a survivor
@@ -52,16 +52,18 @@ export function initCollateral(M) {
   // ---------- FX pools ----------
   const css = document.createElement('style');
   css.textContent = `.cpop{position:fixed;left:50%;bottom:16%;top:auto;transform:translateX(-50%);font:bold 28px Questrial,sans-serif;letter-spacing:.14em;text-shadow:2px 2px 0 #000,0 0 8px rgba(0,0,0,.8);z-index:24;pointer-events:none;white-space:nowrap;animation:cpop 2.4s forwards}
-@keyframes cpop{0%{opacity:0;transform:translateX(-50%) scale(1.12)}10%{opacity:1;transform:translateX(-50%) scale(1)}72%{opacity:1}100%{opacity:0}}body.clean .cpop{display:none!important}`;
+@keyframes cpop{0%{opacity:0;transform:translateX(-50%) scale(1.12)}10%{opacity:1;transform:translateX(-50%) scale(1)}72%{opacity:1}100%{opacity:0}}body.clean .cpop{display:none!important}
+.mpop{top:12%!important;z-index:23}/* LAMESHOT / mission pops stay in the upper third, off the lower-centre COLLATERAL */`;
   document.head.appendChild(css);
-  // hole: dark centre, pale splintered rim that stays readable on dark car panels (not multiplied down to the surface colour)
+  // hole: dark jagged torn metal/wood, thin light edge — readable on dark car panels without a white snowflake
   const holeTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
-    g.fillStyle = 'rgba(245,240,230,0.95)';
-    for (let i = 0; i < 18; i++) { const a = i / 18 * 6.283 + Math.sin(i * 5.1) * 0.2, r0 = 9, r1 = 22 + (i % 4) * 5 + Math.sin(i * 2.7) * 3; g.beginPath(); g.moveTo(32 + Math.cos(a) * r0, 32 + Math.sin(a) * r0); g.lineTo(32 + Math.cos(a - 0.11) * r1, 32 + Math.sin(a - 0.11) * r1); g.lineTo(32 + Math.cos(a + 0.11) * r1, 32 + Math.sin(a + 0.11) * r1); g.closePath(); g.fill(); }
-    g.fillStyle = 'rgba(255,252,245,0.9)';
-    for (let i = 0; i < 10; i++) { const a = i / 10 * 6.283 + 0.4, x = 32 + Math.cos(a) * (16 + (i % 3) * 4), y = 32 + Math.sin(a) * (16 + (i % 3) * 4); g.fillRect(x - 1.2, y - 2.4, 2.4, 5); g.fillRect(x - 2.4, y - 1.2, 5, 2.4); }
-    const rg = g.createRadialGradient(32, 32, 5, 32, 32, 15); rg.addColorStop(0, 'rgba(20,16,12,0)'); rg.addColorStop(0.35, 'rgba(230,224,210,0.95)'); rg.addColorStop(1, 'rgba(230,224,210,0)'); g.fillStyle = rg; g.fillRect(0, 0, 64, 64);
-    g.fillStyle = '#0a0908'; g.beginPath(); g.arc(32, 32, 6.2, 0, 6.283); g.fill();
+    const ring = (scale, fill) => { g.fillStyle = fill; g.beginPath();
+      for (let i = 0; i < 16; i++) { const a = i / 16 * 6.283 + Math.sin(i * 3.7) * 0.12, r = (10 + (i % 3) * 2.2 + Math.sin(i * 2.1) * 1.4) * scale;
+        const x = 32 + Math.cos(a) * r, y = 32 + Math.sin(a) * r; i ? g.lineTo(x, y) : g.moveTo(x, y); }
+      g.closePath(); g.fill(); };
+    ring(1.28, 'rgba(210,200,186,0.92)');   // thin light torn edge
+    ring(1.12, 'rgba(52,42,34,0.96)');      // dark jagged lip
+    ring(1.00, 'rgba(10,8,7,0.98)');        // hole
     const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter; return t; })();
   const puffTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 16; const g = c.getContext('2d'); const rg = g.createRadialGradient(8, 8, 0, 8, 8, 8); rg.addColorStop(0, 'rgba(255,255,255,.95)'); rg.addColorStop(0.55, 'rgba(255,255,255,.55)'); rg.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = rg; g.fillRect(0, 0, 16, 16);
     const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; return t; })();
@@ -77,7 +79,7 @@ export function initCollateral(M) {
   function tracer(sx, sy, sz, ex, ey, ez, life = 0.16, thick = 0.028) { const m = tracers[ti = (ti + 1) % NTR], a = new THREE.Vector3(sx, sz, -sy), b = new THREE.Vector3(ex, ez, -ey), L = a.distanceTo(b); if (L < 1) return;
     m.position.copy(a).lerp(b, 0.5); m.lookAt(b); m.scale.set(thick, thick, L); m.userData.age = 0; m.userData.life = life; m.material.opacity = 0.85; m.visible = true; }
   (window.__TICKS ||= []).push((dt) => { for (const m of tracers) { if (!m.visible) continue; m.userData.age += dt; const k = m.userData.age / (m.userData.life || 0.16); if (k >= 1) { m.visible = false; continue; } m.material.opacity = 0.85 * (1 - k); } });
-  function decal(x, y, z, nx, ny, size, color, a = 0.95) {   // pale splintered rim (color is already a light cream)
+  function decal(x, y, z, nx, ny, size, color, a = 0.95) {   // texture is a dark torn hole with a thin light edge
     const m = decals[di = (di + 1) % NDEC]; m.material.color.setHex(color); m.material.opacity = a; m.position.set(x + nx * 0.025, z, -(y + ny * 0.025));
     m.lookAt(m.position.x + nx, z, m.position.z - ny); m.rotateZ(Math.random() * 6.283); m.scale.setScalar(size); m.visible = true; }
   function puff(x, y, z, color, size = 0.7, n = 3, vx = 0, vy = 0) {
@@ -94,10 +96,9 @@ export function initCollateral(M) {
     for (const m of chips) { const u = m.userData; if (!m.visible) continue; u.age += dt; const k = u.age / u.life; if (k >= 1) { m.visible = false; m.material.opacity = 0; continue; }
       u.v[1] -= 9 * dt; m.position.x += u.v[0] * dt; m.position.y += u.v[1] * dt; m.position.z += u.v[2] * dt; m.rotation.x += u.spin[0] * dt; m.rotation.y += u.spin[1] * dt; m.rotation.z += u.spin[2] * dt; m.material.opacity = k > 0.6 ? 1 - (k - 0.6) / 0.4 : 1; } });
   let popEl = null, popT = 0;
+  function clearPop() { if (popT) { clearTimeout(popT); popT = 0; } if (popEl) { popEl.remove(); popEl = null; } document.querySelectorAll('.cpop').forEach(e => e.remove()); }
   function popup(text, color) {   // one at a time: drop any leftover WALLBANG / COLLATERAL before showing the new one
-    if (popT) { clearTimeout(popT); popT = 0; }
-    if (popEl) { popEl.remove(); popEl = null; }
-    document.querySelectorAll('.cpop').forEach(e => e.remove());
+    clearPop();
     const e = document.createElement('div'); e.className = 'cpop'; e.style.color = color; e.textContent = text; document.body.appendChild(e); popEl = e;
     popT = setTimeout(() => { if (popEl === e) { e.remove(); popEl = null; } popT = 0; }, 2500); }
 
@@ -126,22 +127,49 @@ export function initCollateral(M) {
     acc = null;
   }
 
+  const coneOf = (name) => /sawn/i.test(name) ? 0.026 : /coach/i.test(name) ? 0.018 : 0.011;
+  function gatherItems(ox, oy, ux, uy, u0, u1, pad) {
+    const got = new Set(), items = [], px = -uy, py = ux;
+    for (const off of [0, pad, -pad]) for (let u = u0; u <= u1 + STEP; u += STEP)
+      for (const it of col.query(ox + ux * Math.min(u, u1) + px * off, oy + uy * Math.min(u, u1) + py * off))
+        if (!got.has(it)) { got.add(it); items.push(it); }
+    return items;
+  }
+  function cheapBodies(ox, oy, oz, dx, dy, dz, range, targets, npcs) {
+    const hits = [], hl = Math.hypot(dx, dy, dz) || 1, ux = dx / hl, uy = dy / hl, uz = dz / hl;
+    const add = (c, kind) => {
+      const u = c.userData, x = u.x ?? c.position.x, y = u.y ?? -c.position.z, z = (c.position.y || 0) + 1.15;
+      const t = (x - ox) * ux + (y - oy) * uy + (z - oz) * uz; if (t < 0.25 || t > range) return;
+      if (Math.hypot(x - (ox + ux * t), y - (oy + uy * t), z - (oz + uz * t)) < 0.48)
+        hits.push({ distance: t, object: { userData: kind === 'z' ? { zombie: c } : { npc: c } } });
+    };
+    for (const c of targets) add(c, 'z'); for (const c of npcs) add(c, 'n'); return hits;
+  }
   API.shot = function (M2, hits, Wi, cnd) {
     try {
-      const t00 = performance.now(), pellets = isShotgun(Wi) ? PELLETS : 1;
-      if (pellets === 1) return trace(M2, hits, Wi, cnd, { quiet: false });
+      clearPop();   // every shot, even a miss, drops a leftover WALLBANG
+      const t00 = performance.now();
+      if (!isShotgun(Wi)) { const r = trace(M2, hits, Wi, cnd, { quiet: false }); API.stats.shots++; const ms = performance.now() - t00; API.stats.ms += ms; API.stats.maxMs = Math.max(API.stats.maxMs, ms); return r; }
       acc = { n: 0, kills: 0, wall: false, innocents: 0, pts: 0 };
-      const first = trace(M2, hits, Wi, cnd, { quiet: true, pellet: true }); API.lastPellets = pellets;
-      const L = M2.life, targets = [...M2.zombies, ...(L ? L.zombies : []), ...(window.__GATORS || [])].filter(z => !z.userData.dead);
-      const npcs = L ? L.npcs.filter(n => !n.userData.dead) : [], SH = window.__SHOOT, sw = window.__CRIP?.sway || [0, 0], wide = /sawn/i.test(M2.player.weapon() || '') ? 2.1 : 1.55;
-      for (let i = 1; i < pellets; i++) {
-        const sp = SH ? SH.spreadNdc() : [Math.random() * 0.04 - 0.02, Math.random() * 0.04 - 0.02];
-        M2.ray.setFromCamera(new THREE.Vector2(sw[0] + sp[0] * wide, sw[1] + sp[1] * wide), M2.camera); M2.ray.far = 40;
-        const h = M2.tagHits(M2.ray.intersectObjects([...targets, ...npcs], true), targets, npcs);
-        trace(M2, h, Wi, cnd, { quiet: true, extrasOnly: true, pellet: true });
+      const L = M2.life, P = M2.player, sw = window.__CRIP?.sway || [0, 0], name = P.weapon() || '', cone = coneOf(name);
+      const targets = [...M2.zombies, ...(L ? L.zombies : []), ...(window.__GATORS || [])].filter(z => !z.userData.dead);
+      const npcs = L ? L.npcs.filter(n => !n.userData.dead) : [];
+      // centre pellet follows the aim ray (cripple sway only — no bloom, no extra cone)
+      M2.ray.setFromCamera(new THREE.Vector2(sw[0], sw[1]), M2.camera); M2.ray.far = 40;
+      const centreHits = M2.tagHits(M2.ray.intersectObjects([...targets, ...npcs], true), targets, npcs);
+      const rayo = M2.ray.ray, o = rayo.origin, d = rayo.direction, hl = Math.hypot(d.x, -d.z) || 1;
+      const ox = o.x, oy = -o.z, ux = d.x / hl, uy = (-d.z) / hl, range = M2.ray.far;
+      const t0 = Math.max(0, (P.p.x - ox) * d.x + (P.p.y - oy) * (-d.z) + (P.z + 1 - o.y) * d.y);
+      const items = col ? gatherItems(ox, oy, ux, uy, t0 * hl, range * hl, Math.max(1.6, cone * 80)) : null;
+      const first = trace(M2, centreHits, Wi, cnd, { quiet: true, pellet: true, items }); API.lastPellets = PELLETS;
+      for (let i = 1; i < PELLETS; i++) {
+        const a = (i - 1) / (PELLETS - 1) * 6.283, r = cone * (0.55 + Math.random() * 0.45);
+        M2.ray.setFromCamera(new THREE.Vector2(sw[0] + Math.cos(a) * r, sw[1] + Math.sin(a) * r), M2.camera); M2.ray.far = 40;
+        const ro = M2.ray.ray, h = cheapBodies(ro.origin.x, -ro.origin.z, ro.origin.y, ro.direction.x, -ro.direction.z, ro.direction.y, 40, targets, npcs);
+        trace(M2, h, Wi, cnd, { quiet: true, extrasOnly: true, pellet: true, items, dmgMul: 0.55 });
       }
-      queueMicrotask(() => { try { accShow(M2, M2.player); } catch (e) { console.warn('collateral.acc', e); } });
-      const ms = performance.now() - t00; API.stats.shots++; API.stats.ms += ms; API.stats.maxMs = Math.max(API.stats.maxMs, ms);
+      queueMicrotask(() => { try { accShow(M2, P); } catch (e) { console.warn('collateral.acc', e); } });
+      const ms = performance.now() - t00; API.stats.shots++; API.stats.ms += ms; API.stats.maxMs = Math.max(API.stats.maxMs, ms); API.lastMs = +ms.toFixed(2);
       return first;
     } catch (e) { console.warn('collateral', e); acc = null; return null; }
   };
@@ -156,8 +184,9 @@ export function initCollateral(M) {
     if (hl > 1e-3 && col) {
       const ux = dx / hl, uy = dy / hl, u0 = t0 * hl, u1 = range * hl;
       const gz0 = ground.at(ox + ux * u0, oy + uy * u0);
-      for (let u = u0; u <= u1 + STEP; u += STEP) for (const it of col.query(ox + ux * Math.min(u, u1), oy + uy * Math.min(u, u1))) {
-        if (seen.has(it)) continue; seen.add(it);
+      const list = opt.items || (() => { const a = []; for (let u = u0; u <= u1 + STEP; u += STEP) for (const it of col.query(ox + ux * Math.min(u, u1), oy + uy * Math.min(u, u1))) if (!seen.has(it)) { seen.add(it); a.push(it); } return a; })();
+      for (const it of list) {
+        if (opt.items) { if (seen.has(it)) continue; seen.add(it); }
         let uc, nx = 0, ny = 0, thick = 0;
         if (it.t === 0) {
           const ex = it.bx - it.ax, ey = it.by - it.ay, den = ux * ey - uy * ex; if (Math.abs(den) < 1e-9) continue;
@@ -191,8 +220,7 @@ export function initCollateral(M) {
     const ux = hl > 1e-3 ? dx / hl : 0, uy = hl > 1e-3 ? dy / hl : 0;
     const lastEn = enemies.length ? enemies[enemies.length - 1].t + 2 : 0, tEnd = Math.min(stop ? stop.t : Math.max(lastEn, Math.min(range, 45)), range, 60);
     const tr = (opt.pellet || (P0 >= 1.0 && !/Bow/.test(name))) ? [ox + dx * tEnd, oy + dy * tEnd, oz + dz * tEnd] : null;
-    queueMicrotask(() => { try { if (wrapped) window.__weaponInfo = wrapped; finish(M2, { enemies, struck, prim, surfs, stop, Wi, cnd, P0, dx: ux, dy: uy, t0, tr, quiet: !!opt.quiet, extrasOnly: !!opt.extrasOnly, pellet: !!opt.pellet }); } catch (e) { console.warn('collateral.finish', e); } });
-    if (!opt.pellet) { const ms = performance.now() - t00; API.stats.ms += ms; API.stats.maxMs = Math.max(API.stats.maxMs, ms); }
+    queueMicrotask(() => { try { if (wrapped) window.__weaponInfo = wrapped; finish(M2, { enemies, struck, prim, surfs, stop, Wi, cnd, P0, dx: ux, dy: uy, t0, tr, quiet: !!opt.quiet, extrasOnly: !!opt.extrasOnly, pellet: !!opt.pellet, dmgMul: opt.dmgMul ?? 1 }); } catch (e) { console.warn('collateral.finish', e); } });
     return { hits: out, info };
   }
 
@@ -211,7 +239,7 @@ export function initCollateral(M) {
       const cx = u.x ?? c.position.x, cy = u.y ?? -c.position.z;
       if (e.f < FMIN) { if (u.rig && !u.dead) reactHit(c, P.p.x, P.p.y, 0.35, false); continue; }
       if (e === prim) { note(c, e); if (u.dead) kills++; }
-      else if (isZ) { if (extraZombie(M2, c, e, Wi, cnd, A)) kills++; note(c, e); }
+      else if (isZ) { e.dmgMul = R.dmgMul ?? 1; if (extraZombie(M2, c, e, Wi, cnd, A)) kills++; note(c, e); }
       else { const orig = window.__weaponInfo; try { if (e.f < 0.98) window.__weaponInfo = (p) => { const w = orig(p); return { ...w, dmg: Math.max(0.5, (w.dmg || 2) * e.f), big: e.f > 0.6 ? w.big : false }; }; L?.attackNpc(c, false, e.h); } finally { window.__weaponInfo = orig; } note(c, e); }
       if (i < enemies.length - 1 || !(stop && stop.end)) { const kind = isZ ? 'zombie' : (u.faction === 'clowns' || u.clown) ? 'clown' : 'human'; spray(cx + dx * 0.35, cy + dy * 0.35, M2.ground.at(cx, cy) + 1.25, kind, dx, dy, 14); }
     }
@@ -233,7 +261,7 @@ export function initCollateral(M) {
   function extraZombie(M2, z, e, Wi, cnd, A) {
     const u = z.userData, P = M2.player, L = M2.life, amb = !!u.ambient; if (u.dead || u.static) return false;
     if (u.gator) { u.dead = true; u.onKill?.(); return true; }
-    if (u.bossHp > 1) { u.bossHp -= Math.max(1, Math.round((Wi.dmg || 2) / 2 * condDmg(cnd) * e.f)); u.stagger = 0.35; if (u.rig && u.bossHp > 0) reactHit(z, P.p.x, P.p.y, 0.4); if (u.bossHp > 0) { M2.pop(`${u.bossName || 'BOSS'} — ${Math.max(0, u.bossHp)} HP`, '#ff8040'); return false; } }
+    if (u.bossHp > 1) { u.bossHp -= Math.max(1, Math.round((Wi.dmg || 2) / 2 * condDmg(cnd) * e.f * (e.dmgMul ?? 1))); u.stagger = 0.35; if (u.rig && u.bossHp > 0) reactHit(z, P.p.x, P.p.y, 0.4); if (u.bossHp > 0) { M2.pop(`${u.bossName || 'BOSS'} — ${Math.max(0, u.bossHp)} HP`, '#ff8040'); return false; } }
     if (A && !amb) M2.kill(z, '', 0); else L.killZombie(z, 'player');
     return true;
   }
