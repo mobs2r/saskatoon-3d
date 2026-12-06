@@ -1,8 +1,11 @@
-// m73a SAFEHOUSES (HOOD-style claimable homes, our canon): own a place → bed (sleep = save, full HP, wake at 11:00 — the day always
-// starts bright — clears military heat, becomes your respawn), a footlocker STASH (persistent, the Tarkov transfer UI), decor.
-//  · Unit 504, The Penthouse (212 10th St E) — yours from the start (already "home"); decor = the existing KayKit editor.
-//  · 1202 Victoria Ave (Buena Vista character home, listings.js) — claim for 1,500 caps; Lane Watch turf, so Lane Watch must
-//    be Friendly (rep ≥ 25). FOR SALE sign on the lawn (Bridge City Realty Ltd. is fictional).
+// m73a/m73b SAFEHOUSES (HOOD-style claimable homes, our canon): own a place -> bed (T — sleep: heal, mend injuries, SAVE, clears military
+// heat, becomes your respawn), a footlocker STASH (persistent, the Tarkov transfer UI), decor.
+//  · Unit 504, The Penthouse (212 10th St E) — yours from the start; its bed keeps the original T-sleep (main.js sleepInUnit). m73b
+//    merges into that one key: the 'exhibit-sleep' event it fires now also saves + sets home here (no second E-sleep prompt).
+//  · 1202 Victoria Ave (Buena Vista character home, listings.js) — claim for 1,500 caps; Lane Watch turf, so Lane Watch must be
+//    Friendly (rep >= 25). FOR SALE sign on the lawn (Bridge City Realty Ltd. is fictional). T — sleep at any of the 3 upstairs beds,
+//    same rules as Unit 504 (6 h, night sleeps wake 08:00), same 'exhibit-sleep' event.
+// Footlockers are placed by CL.findSpot on real floor, clear of furniture colliders, snug to a wall, with their own collider.
 // Stash contents live in SV.looted['stash:<id>'] (containers.js storage), pre-seeded empty so the loot roller never fills them.
 import * as THREE from 'three';
 import { V } from './world.js';
@@ -26,14 +29,16 @@ export function buildSafehouses(CL) {
   const HOUSES = [
     { id: 'ph504', name: 'Unit 504 — The Penthouse', start: true, price: 0,
       inside: () => !!PH?.state?.inside,
-      // bedroom = SW of the unit behind the partition (phunit.js BED: x < -502, y < 296)
-      bed: { area: (x, y, z) => PH?.state?.inside && x > -506 && x < -502.1 && y > 292.7 && y < 295.9 },
-      stash: PH ? { x: -496.0, y: 299.7, z: PH.uz, yaw: 0 } : null,
+      bed: null,   // original T-sleep (main.js) + 'exhibit-sleep'
+      // bedroom = SW of the unit behind the partition (phunit.js BED: x -506..-502, y 292.6..296; bed at -504.4, y0 + 1.2)
+      stash: PH ? { x: -503.2, y: 295.3, z: PH.uz, rect: [-505.95, -502.1, 292.65, 295.95] } : null,
       go: () => { PH.enter(P); } },
     vic && { id: 'vic1202', name: '1202 Victoria Ave', price: 1500, gate: { lanewatch: 25 },
       inside: () => INT?.inside === vic,
-      bed: { area: (x, y, z) => INT?.inside === vic && z > vic.O.h + 2.0 },   // any room on the 2nd level (3 bedrooms)
-      stash: { x: vic.O.x + 12.4, y: vic.O.y + 1.0, z: vic.O.h, yaw: 0 },
+      // listings.js: upper floor UZ = 2.7, three bedrooms with beds at u = 2.0 / 6.2 / 10.35, v = 7.0
+      bed: { area: (x, y, z) => INT?.inside === vic && z > vic.O.h + 2.0 && [2.0, 6.2, 10.35].some(u => Math.hypot(x - (vic.O.x + u), y - (vic.O.y + 7.0)) < 1.9) },
+      // master bedroom (u 0..4), foot of the bed, clear of the dresser at u 0.35 / v 4.3
+      stash: { x: vic.O.x + 2.0, y: vic.O.y + 5.35, z: vic.O.h + 2.7, rect: [vic.O.x + 0.1, vic.O.x + 3.9, vic.O.y + 3.3, vic.O.y + 7.9] },
       claimAt: { x: vic.door.x - 1.8, y: vic.door.y + 1.6 }, signAt: [vic.door.x - 3.4, vic.door.y + 2.6],
       go: () => INT.swapIn(vic, vic.spawn) },
   ].filter(Boolean);
@@ -41,23 +46,29 @@ export function buildSafehouses(CL) {
   const owned = (h) => !!C.safe[h.id]?.owned;
   const repOk = (h) => Object.entries(h.gate || {}).every(([f, v]) => (SV.rep?.[f] || 0) >= v);
 
-  function sleep(h) {
-    CL.blackout(() => {
-      C.home = h.id; C.slept = Date.now(); C.heat = 0;
-      if (life) life.hp = Math.max(life.hp, 100);
-      DAY?.set?.(11); SV.clock = 11; CL.save();
-      CL.pop(`Slept at ${h.name} — 11:00, game saved`, '#ffe2a0');
-    }, 1200);
+  function markSlept(h) { C.home = h.id; C.slept = Date.now(); C.heat = 0; CL.save(); CL.pop(`Game saved — ${h.name} is home`, '#ffe2a0'); }
+  // Unit 504: the original T-sleep fires 'exhibit-sleep'; Victoria fires the same event from its own sleep below
+  addEventListener('exhibit-sleep', () => { const h = HOUSES.find(h => h.inside()); if (h && owned(h)) setTimeout(() => markSlept(h), 1200); });
+  function sleep(h) {   // same feel + rules as main.js sleepInUnit (fade, 'zzz', +6 h, night sleeps wake 08:00, heal + mend injuries)
+    if (CL._sleeping) return; CL._sleeping = true;
+    let f = document.getElementById('sleepfade'); if (!f) { f = document.createElement('div'); f.id = 'sleepfade'; f.style.cssText = 'position:fixed;inset:0;background:#000;opacity:0;transition:opacity 1.2s;pointer-events:none;z-index:50;display:flex;align-items:center;justify-content:center;color:#d8d0c0;font:600 28px Questrial,sans-serif;letter-spacing:4px'; document.body.appendChild(f); }
+    f.textContent = 'zzz'; requestAnimationFrame(() => (f.style.opacity = '1'));
+    setTimeout(() => { const from = DAY?.h ?? 11, to = from < 6 ? 8 : from >= 20 ? 8 + 24 : from + 6; DAY?.set?.(to % 24); if (life) { life.hp = 100; life.dead = false; } P.cripple = {}; P.winded = false;
+      dispatchEvent(new CustomEvent('exhibit-sleep', { detail: { from, to: DAY?.h } }));
+      f.textContent = 'Rested · ' + (DAY?.clock?.() || ''); setTimeout(() => { f.style.opacity = '0'; CL._sleeping = false; P.pop?.('Slept it off: full health, injuries mended', 3); }, 1100); }, 1300);
   }
   const stashC = {};
   for (const h of HOUSES) {
-    CL.addAct({ label: () => `E — Sleep (save · ${h.name})`, area: h.bed.area, when: () => owned(h), do: () => sleep(h) });
+    if (h.bed) CL.addAct({ key: 'KeyT', label: 'T — sleep (heal + save)', area: h.bed.area, when: () => owned(h), do: () => sleep(h) });
     if (h.stash) {
       const id = 'stash:' + h.id; SV.looted[id] ??= [];
-      const m = lockerMesh(); m.position.copy(V(h.stash.x, h.stash.y, h.stash.z + 0.23)); m.rotation.y = h.stash.yaw; m.visible = false; scene.add(m); h.mesh = m;
+      const fsp = CL.findSpot({ x: h.stash.x, y: h.stash.y, z: h.stash.z, rect: h.stash.rect, maxR: 2.4 }), sp = fsp || { x: h.stash.x, y: h.stash.y, yaw: 0 };
+      Object.assign(h.stash, sp); h.stashFound = !!fsp;
+      const m = lockerMesh(); m.position.copy(V(sp.x, sp.y, h.stash.z + 0.23)); m.rotation.y = sp.yaw; m.visible = false; scene.add(m); h.mesh = m;
+      CL.col?.addBox(sp.x, sp.y, 0.95, 0.5, sp.yaw, { zTop: h.stash.z + 0.46, zBot: h.stash.z - 0.2, kind: 'bench' });
       stashC[h.id] = { id, kind: 'stash', name: 'Stash Footlocker', x: h.stash.x, y: h.stash.y, z: h.stash.z };
-      CL.addAct({ x: h.stash.x, y: h.stash.y, z: h.stash.z, r: 1.5, label: 'E — open Stash (safe storage)', when: () => owned(h) && h.inside(),
-        do: () => { const c = stashC[h.id]; c.seen = 999; window.__INV?.loot(c, SV.looted[id], () => { CL.save(); }); } });
+      CL.addAct({ x: h.stash.x, y: h.stash.y, z: h.stash.z, r: 1.9, label: () => CL.tune ? 'E — open Stash · B — board bench' : 'E — open Stash (safe storage)', when: () => owned(h) && h.inside(),
+        keys: { KeyB: () => CL.tune?.openBench() }, do: () => { const c = stashC[h.id]; c.seen = 999; window.__INV?.loot(c, SV.looted[id], () => { CL.save(); }); } });
     }
     if (h.claimAt) {
       h.sign = CL.sign('FOR SALE', ['Bridge City Realty Ltd.', `${fmt(h.price)} caps · E to claim`, 'Lane Watch members only'], h.signAt[0], h.signAt[1], 0);
@@ -70,6 +81,6 @@ export function buildSafehouses(CL) {
   }
   // death → wake up in the last bed you slept in (only once you have slept somewhere; the prisoner intro / first spawn are untouched)
   if (life?.respawn) { const r0 = life.respawn; life.respawn = (...a) => { const out = r0(...a); const h = HOUSES.find(h => h.id === C.home); if (h && owned(h) && C.slept) { try { h.go(); CL.pop(`You came to in ${h.name}`, '#ffe2a0'); } catch (er) { console.warn('safe respawn', er); } } return out; }; }
-  return { HOUSES, owned, sleep, stash: stashC,
+  return { HOUSES, owned, sleep, markSlept, stash: stashC,
     update() { for (const h of HOUSES) if (h.mesh) h.mesh.visible = owned(h) && h.inside(); } };
 }

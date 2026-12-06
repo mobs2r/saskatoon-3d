@@ -56,14 +56,17 @@ export function buildVladBays({ scene, col, ground, GAS, VEH, life, player }) {
   const inBay = (x, y) => BAYS.find(b => x > b.x0 + 0.4 && x < b.x1 - 0.4 && y > b.y0 + 0.4 && y < b.y1 + 0.3);
   let panel = null, open = false, hintT = 0;
   const S = () => life?.SV || { cash: 0 };
-  const tuneOf = (v) => (v.tune ||= { eng: 0, arm: 0, tire: 0 });
+  const tuneOf = (v) => { const t = (v.tune ||= { eng: 0, arm: 0, tire: 0 }); t.brk ??= 0; t.sus ??= 0; return t; };   // m73e: + brakes, suspension
   const paint = (v, hex) => { const m = v.g?.children[0]; if (!m?.material?.uniforms?.tint) return; m.material.uniforms.tint.value.set(hex); v.paintHex = hex; };
   const items = (v) => { const t = tuneOf(v); return [
     { k: '1', n: 'Respray', p: 150, can: true, go: () => { const names = Object.keys(COLS); const nm = names[(names.indexOf(v.paintName) + 1) % names.length]; v.paintName = nm; paint(v, COLS[nm]); v.wanted = 0; return `Resprayed ${nm}`; } },
     { k: '2', n: `Engine tune ${'★'.repeat(t.eng)}${'☆'.repeat(3 - t.eng)}`, p: 400 * (t.eng + 1), can: t.eng < 3, go: () => { t.eng++; return `Engine stage ${t.eng}`; } },
     { k: '3', n: `Armour plating ${'★'.repeat(t.arm)}${'☆'.repeat(3 - t.arm)}`, p: 350 * (t.arm + 1), can: t.arm < 3, go: () => { t.arm++; return `Armour stage ${t.arm}: dents less, plows better`; } },
     { k: '4', n: `Winter tires ${'★'.repeat(t.tire)}${'☆'.repeat(2 - t.tire)}`, p: 250 * (t.tire + 1), can: t.tire < 2, go: () => { t.tire++; return t.tire === 1 ? 'Studded winter tires' : 'Studs + chains'; } },
-    { k: '5', n: `Body + engine repair (${Math.round(v.hp)}%)`, p: Math.ceil((100 - v.hp) * 3), can: v.hp < 100, go: () => { v.hp = 100; v.dead = false; return 'Good as new'; } }]; };
+    { k: '5', n: `Body + engine repair (${Math.round(v.hp)}%)`, p: Math.ceil((100 - v.hp) * 3), can: v.hp < 100, go: () => { v.hp = 100; v.dead = false; return 'Good as new'; } },
+    { k: '6', n: `Brake kit ${'★'.repeat(t.brk)}${'☆'.repeat(2 - t.brk)}`, p: 300 * (t.brk + 1), can: t.brk < 2, go: () => { t.brk++; return t.brk === 1 ? 'Slotted rotors + new pads' : 'Big-brake kit'; } },
+    { k: '7', n: `Lowered suspension ${'★'.repeat(t.sus)}${'☆'.repeat(2 - t.sus)}`, p: 350 * (t.sus + 1), can: t.sus < 2, go: () => { t.sus++; return t.sus === 1 ? 'Lowering springs' : 'Coilovers, slammed'; } }]
+    .map(i => (window.__CRIME?.S?.biz?.b_vlad?.owned ? { ...i, p: Math.round(i.p * 0.75) } : i)); };   // m73e: owner discount (m73b)
   const render = (v, msg) => { if (!panel) { panel = document.createElement('div'); panel.style.cssText = 'position:fixed;left:50%;top:18%;transform:translateX(-50%);min-width:360px;background:rgba(18,12,10,0.92);border:2px solid #a01c1c;color:#f2e6c8;font:16px Questrial,sans-serif;padding:14px 18px;z-index:40;line-height:1.7'; document.body.appendChild(panel); }
     const list = items(v).map(it => `<div style="opacity:${it.can ? 1 : 0.4}"><b>${it.k}</b> · ${it.n} <span style="float:right">${it.can ? it.p + ' caps' : '—'}</span></div>`).join('');
     panel.innerHTML = `<div style="font-size:20px;color:#ff6a4a;letter-spacing:2px">VLAD'S AUTO</div><div style="font-size:12px;opacity:.7">"I fix, I paint, I don't ask questions." — Vlad Norton</div>${list}<div style="margin-top:6px;font-size:13px">Cash ${S().cash} caps · Esc / T to leave</div>${msg ? `<div style="color:#9f9">${msg}</div>` : ''}`; panel.style.display = 'block'; };
