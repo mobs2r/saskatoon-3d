@@ -500,9 +500,10 @@ async function main() {
       if (rig.fp < 0.5 && aimK < 0.05 && moving && clock.elapsedTime - cam.lastLook > 1.6 && player.sub !== 'hang') { let d = player.yaw - cam.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); cam.yaw += d * Math.min(1, dt * 1.3); cam.pitch += (0.2 - cam.pitch) * Math.min(1, dt); }
       const base = PH?.state.inside ? 3.4 : 3.9; cam.want = base + (2.1 - base) * aimK; if (PH?.state.inside && clock.elapsedTime - cam.lastLook > 1.6 && aimK < 0.05) cam.pitch += (0.32 - cam.pitch) * Math.min(1, dt);
     }
+    if (window.__SWIM?.on && !skate) cam.want = window.__SWIM.under ? 1.85 : 2.05;   // m62b: closer swim cam (the default 3.9 m TPS arm made the swimmer look tiny)
     const sk = rig.sk, kick = SHT && !skate ? SHT.cam() : { kickP: 0, kickY: 0, side: 1 };
     const zoom = cam.want * cam.dist / 4.2;
-    const h = 1.55 * (1 - sk) + 1.0 * sk + 0.05 * aimK;
+    const h = (window.__SWIM?.on && !skate) ? (window.__SWIM.under ? 0.2 : 0.42) : (1.55 * (1 - sk) + 1.0 * sk + 0.05 * aimK);
     { const vt = Math.max(0, Math.min(1, ((player.v || 0) - 4) / 8)); const fv = skate ? 70 + 14 * vt + 3 * rig.air : 70 - 20 * aimK; rig.fov += (fv - rig.fov) * Math.min(1, dt * (aimK > 0.02 ? 14 : 4)); if (SHOT || dt === 0) rig.fov = fv; if (Math.abs(camera.fov - rig.fov) > 0.01) { camera.fov = rig.fov; camera.updateProjectionMatrix(); } }
     // lagged pivot: horizontal follows tight, vertical lags more on the board (grinds/ramps/landings don't shake the frame)
     const want = V(player.p.x, player.p.y, player.z + h);

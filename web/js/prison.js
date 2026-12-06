@@ -41,12 +41,13 @@ export const PAL = {
   guard: () => ({ jacket: [0.085, 0.09, 0.085], jeans: [0.11, 0.11, 0.1], collar: [0.16, 0.16, 0.15], detail: [0.05, 0.05, 0.05], boots: [0.04, 0.04, 0.04], hair: [0.1, 0.08, 0.06], skin: [0.62, 0.48, 0.4] }),
 };
 function clusterOf(col) { const n = col.count, C = new Uint8Array(n); for (let i = 0; i < n; i++) { let best = 0, bd = 9; const r = col.getX(i), g = col.getY(i), b = col.getZ(i); KEYS.forEach((k, j) => { const c = CL[k], d = (r - c[0]) ** 2 + (g - c[1]) ** 2 + (b - c[2]) ** 2; if (d < bd) { bd = d; best = j; } }); C[i] = best; } return C; }
-let BASEGEO = null, BASECL = null;
+let BASEGEO = null, BASECL = null, _suitM = null;
+function suitMat() { return _suitM ||= psxMaterial({ vertexColors: true, skinSafe: true }); }   // m62b: flat coverall, no mottled cloth tex
 export function paintGeo(pal) {
   const g = BASEGEO.clone(), col = g.attributes.color, pos = g.attributes.position, sz = col.itemSize, arr = new Float32Array(col.count * sz);
   for (let i = 0; i < col.count; i++) { const k = KEYS[BASECL[i]]; let c = pal[k] || [BASEGEO.attributes.color.getX(i), BASEGEO.attributes.color.getY(i), BASEGEO.attributes.color.getZ(i)];
-    if (pal.wear && (k === 'jacket' || k === 'jeans')) { const y = pos.getY(i), h = hash3(pos.getX(i) * 7, y * 7, pos.getZ(i) * 7);
-      const m = (0.9 + h * 0.18) * (y < 0.55 ? 0.72 + y * 0.45 : 1);   // worn + wet/dirty from the knees down
+    if (pal.wear && (k === 'jacket' || k === 'jeans')) { const y = pos.getY(i), h = hash3(pos.getX(i) * 1.1, y * 0.7, pos.getZ(i) * 1.1);
+      const m = (0.96 + h * 0.06) * (y < 0.55 ? 0.82 + y * 0.28 : 1);   // m62b: broad dirt, no high-freq fur-like mottle
       c = [c[0] * m, c[1] * m, c[2] * m]; }
     arr[i * sz] = c[0]; arr[i * sz + 1] = c[1]; arr[i * sz + 2] = c[2]; if (sz === 4) arr[i * 4 + 3] = 1; }
   g.setAttribute('color', new THREE.BufferAttribute(arr, sz)); return g;
@@ -55,11 +56,11 @@ export function paintGeo(pal) {
 const _stc = new Map();
 function stencilTex(num, big = true) { const k = num + big; if (_stc.has(k)) return _stc.get(k);
   const t = ctex(256, 128, (g, w, h) => { g.clearRect(0, 0, w, h); g.textAlign = 'center'; g.textBaseline = 'middle';
-    const draw = (txt, y, px) => { g.font = `bold ${px}px "Courier New", monospace`; g.fillStyle = 'rgba(20,16,12,0.35)'; for (let i = 0; i < 3; i++) g.fillText(txt, w / 2 + (rnd() - 0.5) * 3, y + (rnd() - 0.5) * 3); g.fillStyle = '#16120e'; g.fillText(txt, w / 2, y); };
-    if (big) { draw('S.C.C.', 26, 30); draw(num, 82, 58); } else { draw(num, 64, 64); }
-    g.globalCompositeOperation = 'destination-out'; g.fillStyle = '#000';   // stencil bridges + wear
-    for (let x = 18; x < w; x += 22) g.fillRect(x, big ? 62 : 40, 2, big ? 44 : 48);
-    for (let i = 0; i < 240; i++) g.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 3, 1 + rnd() * 2); });
+    const draw = (txt, y, px) => { g.font = `bold ${px}px "Courier New", monospace`; g.fillStyle = 'rgba(0,0,0,0.55)'; g.fillText(txt, w / 2 + 1, y + 1); g.fillStyle = '#0a0a0a'; g.fillText(txt, w / 2, y); };
+    if (big) { draw('S.C.C.', 28, 36); draw(num, 86, 70); } else { draw(num, 64, 78); }   // m62b: bigger, near-black, readable on orange
+    g.globalCompositeOperation = 'destination-out'; g.fillStyle = '#000';
+    for (let x = 28; x < w; x += 36) g.fillRect(x, big ? 64 : 42, 1, big ? 40 : 46);   // thin stencil bridges only
+    for (let i = 0; i < 40; i++) g.fillRect(rnd() * w, rnd() * h, 1, 1); });
   _stc.set(k, t); return t; }
 
 // ---------- bone attachments in rest pose (model space: +z front, +y up; npc.js convention) ----------
@@ -74,8 +75,8 @@ const decalM = new Map();
 function decal(num, big) { const k = num + big; if (!decalM.has(k)) decalM.set(k, psxMaterial({ map: stencilTex(num, big), alphaTest: 0.35, side: THREE.DoubleSide })); return decalM.get(k); }
 // number across the shoulders (back) + a small chest tag. restPose: the root must be in bind pose when this runs.
 function numberInmate(root, num) { const { bones } = rig(root), sp = bones.spine_03; if (!sp) return;
-  attachRest(root, sp, new THREE.Mesh(new THREE.PlaneGeometry(0.31, 0.155), decal(num, true)), [0, 1.395, -0.158], [0, Math.PI, 0]);
-  attachRest(root, sp, new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.08), decal(num, false)), [0.07, 1.36, 0.136]); }
+  attachRest(root, sp, new THREE.Mesh(new THREE.PlaneGeometry(0.50, 0.24), decal(num, true)), [0, 1.40, -0.162], [0, Math.PI, 0]);   // m62b: bigger back stencil
+  attachRest(root, sp, new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.12), decal(num, false)), [0.08, 1.36, 0.138]); }
 // original riot-cop guard: helmet + gas mask with amber lenses + duster + shoulder plates + armband + stunstick
 const GM = {}; const gm = () => GM.k ||= { dark: psxMaterial({ tint: 0x1c1f1c }), coat: psxMaterial({ tint: 0x26281f }), plate: psxMaterial({ tint: 0x33362f }), rubber: psxMaterial({ tint: 0x121412 }),
   lens: basic(0xffb030), tip: basic(0x9fd8ff), band: psxMaterial({ map: ctex(128, 32, (g, w, h) => { g.fillStyle = '#c8a020'; g.fillRect(0, 0, w, h); g.fillStyle = '#141414'; g.font = 'bold 20px Questrial, sans-serif'; g.textAlign = 'center'; g.fillText('CORRECTIONS', w / 2, 23); }) }) };
@@ -103,7 +104,7 @@ function outfitGuard(root) { const { bones } = rig(root), M = gm(), H = bones.He
 const _geoCache = new Map();
 function actor(player, palKey, pal, opts = {}) {
   const root = SkeletonUtils.clone(BASEMODEL); const { sm } = rig(root); root.traverse(o => { if (/skateboard/i.test(o.name)) o.visible = false; });   // no carried board on inmates/guards
-  let g = pal ? _geoCache.get(palKey) : BASEGEO; if (!g) { g = paintGeo(pal); _geoCache.set(palKey, g); } sm.geometry = g; sm.material = player.__pmat || sm.material; sm.frustumCulled = false;
+  let g = pal ? _geoCache.get(palKey) : BASEGEO; if (!g) { g = paintGeo(pal); _geoCache.set(palKey, g); } sm.geometry = g; sm.material = pal ? suitMat() : (player.__pmat || sm.material); sm.frustumCulled = false;   // m62b
   sm.skeleton.pose(); root.updateMatrixWorld(true);
   const grp = new THREE.Group(); root.rotation.y = Math.PI / 2; grp.add(root);
   const mixer = new THREE.AnimationMixer(root), clip = (n) => player.actions[n]?.getClip();
@@ -127,9 +128,10 @@ function busTextures(wreck, lit) {
       g.strokeStyle = '#555'; g.lineWidth = 4; g.strokeRect(x, wy0, 96, wy1 - wy0);
       if (wreck && rnd() < 0.5) { g.fillStyle = '#05070a'; g.beginPath(); g.moveTo(x + 10 + rnd() * 30, wy0 + 4); for (let k = 0; k < 6; k++) g.lineTo(x + rnd() * 96, wy0 + rnd() * (wy1 - wy0)); g.fill(); } }
     if (right) { const dx = w - 118; g.fillStyle = '#20262a'; g.fillRect(dx, sy(2.75), 70, sy(0.62) - sy(2.75)); g.strokeStyle = '#6a6e70'; g.lineWidth = 3; g.strokeRect(dx, sy(2.75), 70, sy(0.62) - sy(2.75)); g.beginPath(); g.moveTo(dx + 35, sy(2.75)); g.lineTo(dx + 35, sy(0.62)); g.stroke(); }
-    g.fillStyle = '#141414'; g.textAlign = 'center'; g.font = 'bold 50px Questrial, Arial, sans-serif'; g.fillText('CORRECTIONS', w * 0.5, sy(1.32));
-    g.font = 'bold 18px Questrial, Arial, sans-serif'; g.fillText('SASKATCHEWAN CORRECTIONS & PUBLIC SAFETY', w * 0.5, sy(0.86) + 4);
-    g.font = 'bold 22px Questrial, Arial, sans-serif'; g.fillText('CT-07', right ? 60 : w - 60, sy(1.32));
+    const paintWord = () => { g.fillStyle = '#141414'; g.textAlign = 'center'; g.font = 'bold 50px Questrial, Arial, sans-serif'; g.fillText('CORRECTIONS', w * 0.5, sy(1.32));
+      g.font = 'bold 18px Questrial, Arial, sans-serif'; g.fillText('SASKATCHEWAN CORRECTIONS & PUBLIC SAFETY', w * 0.5, sy(0.86) + 4);
+      g.font = 'bold 22px Questrial, Arial, sans-serif'; g.fillText('CT-07', right ? 60 : w - 60, sy(1.32)); };
+    if (!right) { g.save(); g.translate(w, 0); g.scale(-1, 1); paintWord(); g.restore(); } else paintWord();   // m62b: left face UVs are mirrored
     if (wreck) { for (let i = 0; i < 90; i++) { g.fillStyle = `rgba(${60 + rnd() * 40},${50 + rnd() * 30},${30 + rnd() * 20},${0.08 + rnd() * 0.2})`; const x = rnd() * w; g.fillRect(x, sy(1.4 + rnd() * 1.6), 2 + rnd() * 6, 20 + rnd() * 80); }   // rust/silt streaks
       g.fillStyle = 'rgba(40,46,40,0.55)'; g.fillRect(0, sy(0.9), w, sy(0.48) - sy(0.9)); for (let i = 0; i < 25; i++) { g.fillStyle = 'rgba(20,20,20,0.5)'; g.beginPath(); g.ellipse(rnd() * w, rnd() * h, 6 + rnd() * 30, 3 + rnd() * 9, rnd(), 0, 7); g.fill(); } } });
   const front = ctex(256, 256, (g, w, h) => { g.fillStyle = wreck ? '#c9c6bc' : '#e8e6de'; g.fillRect(0, 0, w, h); g.fillStyle = wreck ? '#06080a' : (lit ? '#1a2026' : '#141a20'); g.fillRect(14, 30, w - 28, 110);
@@ -205,13 +207,14 @@ export function installPrisoner({ scene, S, ground, col, player, life, DAY, PSX,
   const { sm: psm } = rig(player.model);
   BASEMODEL = SkeletonUtils.clone(player.model); { const r = rig(BASEMODEL); r.sm.skeleton.pose(); BASEGEO = r.sm.geometry.clone(); BASECL = clusterOf(BASEGEO.attributes.color); }
   player.__pmat = psm.material;
-  if (PRISON.on) { psm.geometry = paintGeo(PAL.inmate()); psm.skeleton.pose(); player.model.updateMatrixWorld(true); numberInmate(player.model, PRISON.number); }
+  if (PRISON.on) { psm.geometry = paintGeo(PAL.inmate()); psm.material = suitMat(); psm.skeleton.pose(); player.model.updateMatrixWorld(true); numberInmate(player.model, PRISON.number); }
   else { return API; }
   const B = bridge(S); if (!B) return API;
   // ----- persistent wreck -----
   const WP = wreckPose(B), bus = makeBus({ wreck: true }); bus.rotation.order = 'YZX';
   const placeBus = (x, y, z, yaw, pitch, roll) => { bus.position.copy(V(x, y, z)); bus.rotation.set(roll, yaw, pitch); };
   placeBus(WP.x, WP.y, WP.z, WP.yaw, WP.pitch, WP.roll); scene.add(bus);
+  if (PSX.uniforms.uOpenA) { const [ox, oy] = PRISON.spawn; PSX.uniforms.uOpenA.value.set(WP.x, WP.y, 40, 1); PSX.uniforms.uOpenB.value.set(ox - 36, oy + 8, 30, 1); }   // m62b: dark open water at the wreck and toward the wash-up bank
   // walkable top side (the bus's left side, facing the sky) + its flanks as solid steel, and a slab of the fallen deck as a step from the pad
   { const top = WP.z + BUS.W / 2 + 0.02, len = BUS.L, wid = BUS.H1 - BUS.H0;   // lying on its side: footprint = length × body height
     const ca = Math.cos(WP.yaw), sa = Math.sin(WP.yaw), off = (BUS.H0 + BUS.H1) / 2 * Math.sin(WP.roll);   // q3: local +z (where the body centre swings to) is the heading's right side   // body centre shifts to the right (roof side) as it lies down
@@ -219,7 +222,7 @@ export function installPrisoner({ scene, S, ground, col, player, life, DAY, PSX,
     API.wreck = { x: cx, y: cy, a: WP.yaw, len, wid, top, z: WP.z, interior: { x: cx, y: cy, a: WP.yaw, len: len - 0.6, wid: wid - 0.5, zMin: top - BUS.W + 0.2, zMax: top - 0.15 } };
     col.addBox(cx, cy, len, wid, WP.yaw, { zTop: top, kind: 'car' }); col.addPlatform(boxPlatform(cx, cy, len - 0.2, wid - 0.15, WP.yaw, top));
     // the step: a broken deck slab between the pad's east edge and the bus (pad top 0.38 → slab 0.95 → bus side ~1.3)
-    const m = B.at(B.cm), na = m.a, nx = -Math.sin(na), ny = Math.cos(na), su = -1.0, sv = -7.4, sx = m.x + Math.cos(na) * su + nx * sv, sy = m.y + Math.sin(na) * su + ny * sv;
+    const m = B.at(B.cm), na = m.a, nx = -Math.sin(na), ny = Math.cos(na), su = -1.0, sv = -11.2, sx = m.x + Math.cos(na) * su + nx * sv, sy = m.y + Math.sin(na) * su + ny * sv;   // m62b: further east, off the swordsman's purple clown-head pool on the pad
     const slab = new THREE.Mesh(new THREE.BoxGeometry(3.0, 1.6, 2.2), psxMaterial({ tint: 0x8a867c })); slab.position.copy(V(sx, sy, 0.95 - 0.8)); slab.rotation.order = 'YXZ'; slab.rotation.set(0.05, na + 0.2, 0.04); scene.add(slab);
     for (let i = 0; i < 2; i++) { const rb = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 3.2 + i), psxMaterial({ tint: 0x3a3430 })); rb.position.copy(V(sx + 0.6 * i, sy + 0.4, 0.95 + 0.06 + i * 0.05)); rb.rotation.set(0.1, na + 0.9 + i * 0.4, 0.05); scene.add(rb); }   // rebar
     col.addBox(sx, sy, 2.2, 3.0, na + 0.2, { zTop: 0.95, kind: 'car' }); col.addPlatform(boxPlatform(sx, sy, 2.1, 2.9, na + 0.2, 0.95));
@@ -228,6 +231,13 @@ export function installPrisoner({ scene, S, ground, col, player, life, DAY, PSX,
   const extras = [];
   try { const gd = actor(player, 'guard', PAL.guard(), { guard: true }); gd.play('LayToIdle', { at: 0.01, once: true }); gd.mixer.update(0); gd.act.paused = true;
       const p = API.slab; gd.grp.position.copy(V(p.x + 0.3, p.y - 0.2, p.z)); gd.grp.rotation.y = B.at(B.cm).a + 2.4; scene.add(gd.grp); extras.push(gd);
+      // m62b: red (human) blood under the guard — do not recolor the swordsman's purple pool
+      { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.beginPath(); x.arc(32, 32, 22, 0, 6.283); x.fill();
+        for (let i = 0; i < 12; i++) { const a = i / 12 * 6.283, r = 20 + Math.random() * 10; x.beginPath(); x.arc(32 + Math.cos(a) * r, 32 + Math.sin(a) * r, 2 + Math.random() * 4, 0, 6.283); x.fill(); }
+        const tx = new THREE.CanvasTexture(c); tx.magFilter = THREE.NearestFilter;
+        const blot = (col, s, ox, oy, rot) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(s, s).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: col, map: tx, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 }));
+          m.position.copy(V(p.x + ox, p.y + oy, p.z + 0.02)); m.rotation.y = rot; m.renderOrder = 3; scene.add(m); };
+        blot(0x7a0808, 1.55, 0.15, -0.15, 0.4); blot(0x5a0505, 0.95, 0.55, 0.2, 1.1); }
       const im = actor(player, 'inmate1', PAL.inmate({ hair: [0.12, 0.1, 0.08], skin: [0.62, 0.45, 0.33] }), { number: INMATES[0] }); im.play('LayToIdle', { at: 0.01, once: true }); im.act.paused = true;
       const w = API.wreck, ca = Math.cos(w.a), sa = Math.sin(w.a); im.grp.position.copy(V(w.x + ca * 3.2, w.y + sa * 3.2, w.top)); im.grp.rotation.y = w.a + 1.2; scene.add(im.grp); extras.push(im); } catch (e) { console.warn('prison extras', e); }
 
@@ -257,20 +267,20 @@ body.m61cine #hud,body.m61cine #gta,body.m61cine #garea,body.m61cine #radar,body
     const hurt0 = life?.hurt; if (life) life.hurt = () => {};
     // actors for the bus interior set (off-map) and the wash-up
     const SET = buildInterior(player, SND); scene.add(SET.grp);
-    const wake = actor(player, 'player', null, {}); { const { sm } = rig(wake.root); sm.geometry = psm.geometry; numberInmate(wake.root, PRISON.number); }
+    const wake = actor(player, 'player', null, {}); { const { sm } = rig(wake.root); sm.geometry = psm.geometry; sm.material = psm.material; numberInmate(wake.root, PRISON.number); }   // m62b: same flat suit
     wake.grp.position.copy(V(sx, sy, ground.at(sx, sy) + 0.02)); wake.grp.rotation.y = syaw; wake.grp.visible = false; scene.add(wake.grp);
     // the live bus + the intact spans
     const SP = intactSpans(B); scene.add(SP.south); scene.add(SP.north);
     const live = makeBus({ lit: true }); live.rotation.order = 'YZX'; scene.add(live); bus.visible = false;
     const busL = [{ pos: () => live.localToWorld(new THREE.Vector3(6.2, 0.9, 0)), col: new THREE.Color(1.0, 0.92, 0.75), r: 26, k: () => (live.visible ? 1.4 : 0) }, { pos: () => live.localToWorld(new THREE.Vector3(0, 2.0, 0)), col: new THREE.Color(1, 0.8, 0.5), r: 7, k: () => (live.visible && IN.t < 11.6 ? 0.8 : 0) }];
-    const fireL = { pos: V(0, 0, 0), col: new THREE.Color(1.0, 0.55, 0.2), r: 60, k: () => IN.fire, pri: 0.3 }; const camL = [{ pos: () => camera.position.clone(), col: new THREE.Color(0.55, 0.62, 0.8), r: 48, pri: 0.5, k: () => (IN && IN.t < 21 && (IN.t < 6 || IN.t >= 11.6) ? (IN.t >= 16.9 ? 0.45 : 0.9) : 0) }, { pos: () => camera.position.clone().add(new THREE.Vector3(0, 0.6, 0)), col: new THREE.Color(1.0, 0.88, 0.7), r: 9, pri: 0.6, k: () => (IN && IN.t >= 6 && IN.t < 11.6 ? 1.8 : 0) }];
+    const fireL = { pos: V(0, 0, 0), col: new THREE.Color(1.0, 0.6, 0.22), r: 80, k: () => IN.fire, pri: 0.25 }; const camL = [{ pos: () => camera.position.clone(), col: new THREE.Color(0.7, 0.72, 0.85), r: 70, pri: 0.45, k: () => (IN && IN.t < 21 && (IN.t < 6 || IN.t >= 11.6) ? (IN.t >= 16.9 ? 0.55 : 1.35) : 0) }, { pos: () => camera.position.clone().add(new THREE.Vector3(0, 0.6, 0)), col: new THREE.Color(1.0, 0.88, 0.7), r: 9, pri: 0.6, k: () => (IN && IN.t >= 6 && IN.t < 11.6 ? 1.8 : 0) }];   // m62b: brighter S3 fill
     busL.push(...camL); for (const L of [...busL, fireL]) DAY.addLight(L);
     const FX = new THREE.Group(); scene.add(FX); const sprites = [], debris = [];
     const piv = B.at(B.cm), pad = B.pad || { x: piv.x, y: piv.y, z: B.PADZ, a: piv.a };
     const busAt = (d, h = 0, lat = 0, angle = 0) => { const p = B.at(d), nx = -Math.sin(p.a), ny = Math.cos(p.a); return { x: p.x + nx * lat, y: p.y + ny * lat, z: p.z + h, a: p.a }; };
     IN = { t: 0, fire: 0, shot: '', banged: false, splashed: false };
     // the actual bus motion. bang at T=11.9 (seen from outside)
-    const D_BANG = 61, T_BANG = 11.9, T_SETTLE = 13.2, T_SLIDE1 = 16.4, T_LAND = 17.35;
+    const D_BANG = B.cm - 7, T_BANG = 11.9, T_SETTLE = 13.2, T_SLIDE1 = 16.4, T_LAND = 17.35;   // m62b: bus is at the pier when the charge goes
     const hinge = (T) => T < T_BANG + 0.25 ? 0 : Math.min(1, ((T - T_BANG - 0.25) / (T_SETTLE - T_BANG - 0.25)) ** 2) * B.theta;
     function busPose(T) {
       let d; if (T < T_BANG) d = 14 + T * 3.95; else if (T < T_SETTLE) d = D_BANG + (T - T_BANG) * 2.2 - (T - T_BANG) ** 2 * 0.3; else if (T < T_SLIDE1) { const u = T - T_SETTLE, U = T_SLIDE1 - T_SETTLE; const d0 = D_BANG + 1.3 * 2.2 - 1.69 * 0.3; d = d0 + (B.cm - 1.5 - d0) * (u / U) ** 1.6; } else d = B.cm - 1.5;
@@ -283,9 +293,10 @@ body.m61cine #hud,body.m61cine #gta,body.m61cine #garea,body.m61cine #radar,body
       if (T > T_LAND) { const w = T - T_LAND; const bob = Math.exp(-w * 1.6) * Math.sin(w * 5) * 0.35; return { x: e.x, y: e.y, z: e.z + bob - Math.exp(-w * 2) * 0.6, yaw: e.yaw, pitch: e.pitch + bob * 0.05, roll: e.roll }; }
       return { x, y, z, yaw, pitch, roll }; }
     function boom() { IN.banged = true; SND.boom(); $('.fl').style.opacity = 0.95; setTimeout(() => { $('.fl').style.transition = 'opacity 1.2s'; $('.fl').style.opacity = 0; }, 60);
-      const fz = B.zc + 1.5; fireL.pos.copy(V(pad.x, pad.y, fz)); const T = fxTex();
-      for (let i = 0; i < 26; i++) { const fire = i < 14, s = new THREE.Sprite(new THREE.SpriteMaterial({ map: fire ? T.fire : T.smoke, blending: fire ? THREE.AdditiveBlending : THREE.NormalBlending, transparent: true, depthWrite: false, fog: false, opacity: 0 }));
-        const a = rnd() * 6.28, r = rnd() * 5; s.position.copy(V(pad.x + Math.cos(a) * r, pad.y + Math.sin(a) * r, fz + rnd() * 3)); s.userData = { fire, t: -rnd() * (fire ? 0.25 : 0.8), life: fire ? 1.6 + rnd() * 1.2 : 6 + rnd() * 4, s0: fire ? 4 + rnd() * 4 : 5 + rnd() * 4, vz: fire ? 2 + rnd() * 3 : 1.2 + rnd() * 1.2, vx: (rnd() - 0.5) * 3, vy: (rnd() - 0.5) * 3 }; FX.add(s); sprites.push(s); }
+      const bp = busPose(T_BANG), fz = Math.max(B.zc, bp.z) + 1.8; fireL.pos.copy(V(pad.x, pad.y, fz)); const T = fxTex();
+      const seeds = [[pad.x, pad.y, fz], [bp.x, bp.y, bp.z + 1.6]];   // m62b: blast at the pier AND on the bus, so it reads as one event
+      for (const [sx, sy, sz] of seeds) for (let i = 0; i < 16; i++) { const fire = i < 9, s = new THREE.Sprite(new THREE.SpriteMaterial({ map: fire ? T.fire : T.smoke, blending: fire ? THREE.AdditiveBlending : THREE.NormalBlending, transparent: true, depthWrite: false, fog: false, opacity: 0 }));
+        const a = rnd() * 6.28, r = rnd() * 3.2; s.position.copy(V(sx + Math.cos(a) * r, sy + Math.sin(a) * r, sz + rnd() * 2.2)); s.userData = { fire, t: -rnd() * (fire ? 0.2 : 0.6), life: fire ? 1.8 + rnd() * 1.2 : 6 + rnd() * 4, s0: fire ? 3.5 + rnd() * 3.5 : 4.5 + rnd() * 4, vz: fire ? 2 + rnd() * 3 : 1.2 + rnd() * 1.2, vx: (rnd() - 0.5) * 2.4, vy: (rnd() - 0.5) * 2.4 }; FX.add(s); sprites.push(s); }
       const dm = psxMaterial({ tint: 0x3a3a36 }); for (let i = 0; i < 22; i++) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.3 + rnd() * 1.2, 0.15 + rnd() * 0.3, 0.3 + rnd() * 0.8), dm); m.position.copy(V(pad.x, pad.y, fz)); m.userData = { v: new THREE.Vector3((rnd() - 0.5) * 22, 6 + rnd() * 14, (rnd() - 0.5) * 22), r: new THREE.Vector3(rnd() * 6, rnd() * 6, rnd() * 6) }; FX.add(m); debris.push(m); } }
     function splash(x, y) { SND.splash(); const T = fxTex(); for (let i = 0; i < 18; i++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: T.foam, transparent: true, depthWrite: false, opacity: 0.9 })); s.position.copy(V(x + (rnd() - 0.5) * 8, y + (rnd() - 0.5) * 8, 0.3)); s.userData = { fire: false, foam: true, t: 0, life: 1.6 + rnd(), s0: 2 + rnd() * 3, vz: 3 + rnd() * 6, vx: (rnd() - 0.5) * 4, vy: (rnd() - 0.5) * 4 }; FX.add(s); sprites.push(s); } }
     // camera plan (map coords, absolute heights)
@@ -298,8 +309,8 @@ body.m61cine #hud,body.m61cine #gta,body.m61cine #garea,body.m61cine #radar,body
         const k = T / 6, cd = B.at(B.c0 + 22 - k * 6); c.pos = [cd.x + ex * 1.6, cd.y + ey * 1.6, cd.z + 2.6 + k * 0.6]; const bp = busPose(T); c.look = [bp.x, bp.y, bp.z + 1.6]; c.fov = 50; c.fog = [8, 260]; return 'S1'; }
       if (T < 11.6) { // S2: inside the bus (off-map set)
         return SET.cam(T - 6.0, c) || 'S2'; }
-      if (T < 16.9) { // S3: from high off the downstream side: bang, the span folds, the bus slides
-        const k = (T - 11.6) / 5.3; c.pos = [mB.x + ex * 62 + ca * (8 + k * 14), mB.y + ey * 62 + sa * (8 + k * 14), 30 - k * 6]; const bp = busPose(T); c.look = [lp(bp.x, mM.x, 0.35), lp(bp.y, mM.y, 0.35), lp(bp.z, 4, 0.4)]; c.fov = 54; c.fog = [20, 520]; c.shake = IN.banged ? Math.max(0, 1.2 - (T - T_BANG) * 0.6) : 0; return 'S3'; }
+      if (T < 16.9) { // S3: 3/4 off the east side, close enough that the bus and the pier blast share the frame (m62b)
+        const k = (T - 11.6) / 5.3; const bp = busPose(T); c.pos = [bp.x + ex * (26 + k * 6) + ca * 4, bp.y + ey * (26 + k * 6) + sa * 4, (bp.z || 0) + 11 - k * 2]; c.look = [lp(bp.x, mM.x, 0.45), lp(bp.y, mM.y, 0.45), lp(bp.z, mM.z + 2, 0.4)]; c.fov = 50; c.fog = [10, 240]; c.shake = IN.banged ? Math.max(0, 1.2 - (T - T_BANG) * 0.6) : 0; return 'S3'; }
       if (T < 21.5) { // S4: low over the water east of the wreck
         const k = (T - 16.9) / 4.6; c.pos = [WP.x + ex * 13 - ca * (6 - k * 3), WP.y + ey * 13 - sa * (6 - k * 3), 6.5 + k * 0.8]; c.look = [WP.x, WP.y, 0.4]; c.fov = 52; c.fog = [10, 300]; c.shake = T < T_LAND + 0.6 ? 0.5 : 0; return 'S4'; }
       if (T < 24.2) { c.pos = null; return 'BLACK'; }

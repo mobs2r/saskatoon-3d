@@ -77,8 +77,15 @@ export function buildSwim({ scene, S, ground, T, player, renderer, camera, cam, 
     } catch (e) { console.warn('swim readback', e); IG.ok = false; }
   }
   // shore-fast ice: true where the river shader draws ice (no floes, no frazil pans: those are slush you swim through)
+  function openCap(x, y) {   // m62b: prison wreck → wash-up open-water capsule (must match the river shader)
+    const A = PSX.uniforms.uOpenA?.value; if (!A || A.w < 0.5) return false;
+    const B = PSX.uniforms.uOpenB.value, bax = B.x - A.x, bay = B.y - A.y, l2 = bax * bax + bay * bay || 1e-4;
+    const h = Math.max(0, Math.min(1, ((x - A.x) * bax + (y - A.y) * bay) / l2));
+    const rad = A.z + (B.z - A.z) * h; return Math.hypot(x - A.x - bax * h, y - A.y - bay * h) < rad;
+  }
   function iceAt(x, y) {
     if (seaVal(x, y) > 0.55) return false;
+    if (openCap(x, y)) return false;
     const half = IG.N * IG.S / 2, i = Math.floor((x - IG.cx + half) / IG.S), j = Math.floor((y - IG.cy + half) / IG.S);
     if (IG.ok && i >= 0 && j >= 0 && i < IG.N && j < IG.N) return IG.d[(j * IG.N + i) * 4] < 128;
     return leadDist(x, y) < 31;   // fallback: mean shelf width
@@ -115,11 +122,13 @@ export function buildSwim({ scene, S, ground, T, player, renderer, camera, cam, 
     out.sort((a, b) => Math.hypot(a.hx - px, a.hy - py) - Math.hypot(b.hx - px, b.hy - py)); floes = out.slice(0, FMAX * 3);
   }
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _e = new THREE.Euler(), _p = new THREE.Vector3();
-  function floeUpdate(t, dt) {
+  function floeUpdate(t, dt, px = 0, py = 0) {
     const n = [0, 0, 0];
     for (const f of floes) {
-      const a = f.a0 + t * f.w, x = f.hx + Math.cos(a) * f.rad, y = f.hy + Math.sin(a) * f.rad * 0.6;
-      f.vx = dt > 0 ? (x - f.x) / dt : 0; f.vy = dt > 0 ? (y - f.y) / dt : 0; if (Math.abs(f.vx) > 3 || Math.abs(f.vy) > 3) f.vx = f.vy = 0; f.x = x; f.y = y; f.yaw = f.ph + t * f.w * 0.5;
+      const cx = 0.22 + Math.sin(t * 0.15 + f.ph) * 0.04, cy = 0.05 + Math.cos(t * 0.11 + f.ph) * 0.03;   // m62b: slow eastward current, not an in-place orbit
+      const x = f.x + cx * dt, y = f.y + cy * dt;
+      f.vx = dt > 0 ? (x - f.x) / dt : 0; f.vy = dt > 0 ? (y - f.y) / dt : 0; if (Math.abs(f.vx) > 3 || Math.abs(f.vy) > 3) f.vx = f.vy = 0; f.x = x; f.y = y; f.yaw = f.ph + t * f.w * 0.15;
+      if (Math.hypot(f.x - px, f.y - py) > 48) { const wx = 36, wy = 16; if (f.x - f.hx > wx) f.x -= wx * 2; if (f.x - f.hx < -wx) f.x += wx * 2; if (f.y - f.hy > wy) f.y -= wy * 2; if (f.y - f.hy < -wy) f.y += wy * 2; }
       f.bob = Math.sin(t * 0.9 + f.ph) * 0.03; f.top = WL + 0.26 * Math.min(1.25, 0.75 + f.r * 0.12) + f.bob;
       const im = floeIM[f.sh]; if (n[f.sh] >= FMAX) continue;
       _e.set(Math.sin(t * 0.7 + f.ph) * 0.012, f.yaw, Math.cos(t * 0.6 + f.ph) * 0.012); _q.setFromEuler(_e); _s.set(f.r, Math.min(1.25, 0.75 + f.r * 0.12), f.r);
@@ -144,8 +153,8 @@ export function buildSwim({ scene, S, ground, T, player, renderer, camera, cam, 
   const bedMat = psxMaterial({ map: T.dirt || T.rock, vertexColors: true });
   bedMat.uniforms.uCaus = { value: 0.6 };
   bedMat.fragmentShader = 'uniform float uCaus;\n' + bedMat.fragmentShader.replace('vec3 Ls = sunLight(vLight); col *= Ls;', `vec3 Ls = sunLight(vLight); col *= Ls;
-    { vec2 q = vWorld.xz * 0.42; float c1 = vnoise(q + vec2(uTime * 0.31, uTime * 0.2)), c2 = vnoise(q * 1.63 - vec2(uTime * 0.23, -uTime * 0.29));
-      float cc = pow(1.0 - abs(c1 - c2), 9.0); col += vec3(0.42, 0.56, 0.5) * cc * uCaus * clamp(1.0 + vWorld.y * 0.12, 0.25, 1.0); }`);
+    { vec2 q = vWorld.xz * 0.28; float c1 = vnoise(q + vec2(uTime * 0.21, uTime * 0.14)), c2 = vnoise(q * 0.87 - vec2(uTime * 0.13, -uTime * 0.17)), c3 = vnoise(q * 1.9 + vec2(-uTime * 0.09, uTime * 0.11));
+      float cc = smoothstep(0.15, 0.85, 0.55 + 0.45 * (c1 * 0.5 + c2 * 0.3 + c3 * 0.2)); col += vec3(0.28, 0.38, 0.34) * cc * 0.45 * uCaus * clamp(1.0 + vWorld.y * 0.12, 0.25, 1.0); }   // m62b: soft caustics, not a net`);
   bedMat.vertexShader = bedMat.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  transformed.y += sin(uTime * 1.1 + position.x * 0.35 + position.z * 0.27) * 0.06;');   // PSX underwater wobble
   const bedGrp = new THREE.Group(); bedGrp.name = 'swim-bed'; bedGrp.visible = false; scene.add(bedGrp);
   const chunks = new Map(); let chunkKey = '';
@@ -155,7 +164,7 @@ export function buildSwim({ scene, S, ground, T, player, renderer, camera, cam, 
   const box = (sx, sy, sz, x, y, z) => new THREE.BoxGeometry(sx, sy, sz).translate(x, y, z);
   const merge = (gs) => { const pos = [], nor = [], uv = []; for (const g of gs) { const a = g.index ? g.toNonIndexed() : g; pos.push(...a.attributes.position.array); nor.push(...a.attributes.normal.array); uv.push(...(a.attributes.uv?.array || new Float32Array(a.attributes.position.count * 2))); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); return g; };
   const KINDS = {
-    ice: { geo: colorize(rough(new THREE.IcosahedronGeometry(1, 0), 3, 0.55), (y, i) => { const k = 0.82 + 0.18 * h2(i / 3 | 0, 1); return [0.78 * k, 0.9 * k, 0.96 * k]; }), mat: psxMaterial({ map: T.ice, vertexColors: true, tint: 0xe8f4fa }), cap: 260, solid: 0.8 },
+    ice: { geo: colorize(rough(new THREE.IcosahedronGeometry(1, 0), 3, 0.55), (y, i) => { const k = 0.9 + 0.14 * h2(i / 3 | 0, 1); return [0.88 * k, 0.96 * k, 1.0 * k]; }), mat: psxMaterial({ map: T.ice, vertexColors: true, tint: 0xf4fcff }), cap: 260, solid: 0.8 },   // m62b: brighter bed ice
     rock: { geo: colorize(rough(new THREE.DodecahedronGeometry(1, 0), 8, 0.5), (y, i) => { const k = 0.7 + 0.3 * h2(i / 3 | 0, 2); return [0.52 * k, 0.48 * k, 0.42 * k]; }), mat: psxMaterial({ map: T.rock, vertexColors: true }), cap: 220, solid: 0.75 },
     drum: { geo: new THREE.CylinderGeometry(0.29, 0.29, 0.88, 8).translate(0, 0.44, 0), mat: psxMaterial({ map: T.steel, tint: 0x6a3a22 }), cap: 40, solid: 0 },
     tire: { geo: new THREE.TorusGeometry(0.33, 0.12, 5, 9).rotateX(Math.PI / 2).translate(0, 0.12, 0), mat: psxMaterial({ tint: 0x1c1c1c }), cap: 60, solid: 0 },
@@ -179,11 +188,11 @@ export function buildSwim({ scene, S, ground, T, player, renderer, camera, cam, 
       const gi = ci * 8 + i, gj = cj * 8 + j, r = h2(gi, gj, 51), x = (gi + 0.15 + 0.7 * h2(gi, gj, 52)) * 8, y = (gj + 0.15 + 0.7 * h2(gi, gj, 53)) * 8; if (!inWater(x, y)) continue;
       const z = bedZ(x, y), dep = WL - z; if (dep < 1.0) continue; const vic = nearBridge(x, y, true), yaw = h2(gi, gj, 54) * 6.283;
       let kind = null, sc = 1;
-      if (r < 0.2) { kind = 'ice'; sc = 0.45 + 1.7 * h2(gi, gj, 55) ** 2; }
-      else if (r < 0.34) { kind = 'rock'; sc = 0.35 + 1.1 * h2(gi, gj, 56) ** 2; }
+      if (r < 0.32) { kind = 'ice'; sc = 0.7 + 2.0 * h2(gi, gj, 55) ** 2; }   // m62b: more, larger bed ice
+      else if (r < 0.44) { kind = 'rock'; sc = 0.35 + 1.1 * h2(gi, gj, 56) ** 2; }
       else if (!vic && r < 0.355) kind = 'drum'; else if (!vic && r < 0.372) kind = 'tire'; else if (!vic && r < 0.381) kind = 'cart'; else if (!vic && r < 0.3835 && dep > 2.6) kind = 'sedan';
       if (!kind) continue;
-      if (kind === 'ice' && dep < 2.2) sc = Math.min(sc, dep * 0.45);
+      if (kind === 'ice' && dep < 1.2) sc = Math.min(sc, Math.max(0.55, dep * 0.7));   // m62b: less shrink in the shallows
       const tilt = kind === 'drum' && h2(gi, gj, 57) < 0.6 ? Math.PI / 2 : (h2(gi, gj, 58) - 0.5) * 0.5, sink = kind === 'ice' || kind === 'rock' ? 0.35 * sc : kind === 'sedan' ? 0.25 : 0.05;
       ch.props.push({ kind, x, y, z: z - sink, yaw, tilt, sc });
       if (KINDS[kind].solid && sc * KINDS[kind].solid > 0.7) ch.solid.push({ x, y, z0: z - sink - sc, z1: z - sink + sc * (kind === 'sedan' ? 1.4 : 0.8), r: kind === 'sedan' ? 2.0 : sc * KINDS[kind].solid });
@@ -302,7 +311,7 @@ export function buildSwim({ scene, S, ground, T, player, renderer, camera, cam, 
     const t = performance.now() / 1000, px = P.driving && window.__VEH?.active ? window.__VEH.active.x : P.p.x, py = P.driving && window.__VEH?.active ? window.__VEH.active.y : P.p.y;
     if (!Number.isFinite(px) || P.z > 20000) return;
     nearT -= dt; if (nearT <= 0) { nearT = 0.5; near = st.on || ground.at(px, py) < 3 || leadDist(px, py) < 40 && ground.at(px, py) < 12; if (!near) { for (const [dx, dy] of [[30, 0], [-30, 0], [0, 30], [0, -30]]) if (ground.at(px + dx, py + dy) < WL - 0.12) { near = true; break; } } }
-    st.ft += Math.min(dt, 0.1); floeSet(px, py); floeUpdate(st.ft, dt);
+    st.ft += Math.min(dt, 0.1); floeSet(px, py); floeUpdate(st.ft, dt, px, py);   // m62b
     if (near && (!IG.tried || Math.hypot(px - IG.cx, py - IG.cy) > 56)) iceRefresh(px, py);
     if (st.on || UW.under) chunkSet(px, py, 2);
     // the open sea: > ~125 m off any shore the cold builds and takes you (visible edge, no wall)

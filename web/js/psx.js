@@ -22,6 +22,7 @@ export const PSX = {
     uShadowTint: { value: new THREE.Color(0.86, 0.93, 1.12) }, uDepthPass: { value: 0 }, uCloud: { value: 0.45 },
     // m62 look (look.js drives these each frame): static env cube + tint, night window glow, aurora tint, master switch
     uEnv: { value: null }, uEnvTint: { value: new THREE.Color(0.86, 0.91, 0.99) }, uEnvGlow: { value: new THREE.Color(0, 0, 0) }, uEnvAur: { value: new THREE.Color(0, 0, 0) }, uEnvK: { value: 1 },
+    uOpenA: { value: new THREE.Vector4(0, 0, 0, 0) }, uOpenB: { value: new THREE.Vector4(0, 0, 0, 0) },   // m62b: optional open-water capsules (xy, radius, on)
   },
 };
 
@@ -453,7 +454,7 @@ export function riverMaterial(T, meta) {
     vertexShader: VERT_HEAD + VERT_MAIN.replace('vec2 tuv = uv * uUvScale;', 'vec2 tuv = vec2(position.x, -position.z) / 8.0;'),
     fragmentShader: /* glsl */`
       ${ENV_GLSL}
-      uniform sampler2D mask, tIce, tWater, tSnow; uniform vec4 uRegion; uniform vec3 uFogCol; uniform float uTime; uniform sampler2D uSeaM; uniform vec4 uSeaR; uniform float uSeaOn; uniform sampler2D uLead; uniform vec4 uLeadR; uniform float uLeadOn;
+      uniform sampler2D mask, tIce, tWater, tSnow; uniform vec4 uRegion; uniform vec3 uFogCol; uniform float uTime; uniform sampler2D uSeaM; uniform vec4 uSeaR; uniform float uSeaOn; uniform sampler2D uLead; uniform vec4 uLeadR; uniform float uLeadOn; uniform vec4 uOpenA; uniform vec4 uOpenB;
       varying vec3 vUvw; varying vec3 vLight; varying float vFog; varying vec3 vWorld; varying float vUpN;
       float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
@@ -473,6 +474,9 @@ export function riverMaterial(T, meta) {
             vec2 dr = wxy * 0.05 + vec2(uTime * 0.010, uTime * 0.016);
             float pan = smoothstep(0.70, 0.74, vnoise(dr) * 0.75 + vnoise(dr * 4.3) * 0.25) * smoothstep(shelf + 6.0, shelf + 14.0, dist);
             panI = pan; open = max(open, ch * (1.0 - pan)); } }
+        // m62b: open-water capsules (prison wreck → wash-up channel) — must agree with swim.openCap
+        if (uOpenA.w > 0.5) { vec2 pa = uOpenA.xy, pb = uOpenB.xy; vec2 ba = pb - pa; float ht = clamp(dot(wxy - pa, ba) / max(dot(ba, ba), 1e-4), 0.0, 1.0);
+          float dcap = length(wxy - pa - ba * ht); float rad = mix(uOpenA.z, uOpenB.z, ht); open = max(open, smoothstep(rad + 4.0, rad - 2.0, dcap)); }
         // grey river ice: texture + faint snow dusting, hairline cracks (no bright ridge bands)
         vec3 ice = mix(texture2D(tIce, uv).rgb * vec3(0.86, 0.9, 0.93), texture2D(tSnow, uv * 0.5).rgb * 0.92, 0.35 * smoothstep(0.45, 0.85, vnoise(wxy * 0.03)));
         float rr = abs(vnoise(wxy * 0.09) - 0.5);
