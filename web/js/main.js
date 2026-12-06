@@ -100,6 +100,7 @@ import { loadEast, installEastGround, prepEastCoast, buildEastSide, FINE as EAST
 import { FEATURES as FLAGS } from './features.js';
 import { buildBus } from './bus.js';
 import { installPrisoner, PRISON } from './prison.js';   // m61 prisoner intro
+import { installCrimeLife } from './crimelife.js';   // m73 HOOD-style crime & life layer (safehouses first)
 
 const Q = new URLSearchParams(location.search);
 const SHOT = Q.get('shot'), STEP = Q.has('step'), FIXED = Q.has('fixed') || STEP, FPS = +(Q.get('fps') || 30);
@@ -661,6 +662,7 @@ async function main() {
   let TRAF = null; try { TRAF = new Traffic({ scene, S, ground, col, player, cars: CARS, life: LIFE, veh: VEH }); window.__TRAF = TRAF; } catch (e) { console.warn('traffic', e); }
   const CAP = makeCapture({ input, ground }); window.__REC = CAP.REC; window.__REPLAY = CAP.REPLAY; window.__CINE = CAP.CINE;
   let PRIS = null; try { PRIS = installPrisoner({ scene, S, ground, col, player, life: LIFE, DAY, PSX, camera, cam, MS }); } catch (e) { console.warn('prisoner', e); }   // m61
+  try { const CRIME = installCrimeLife({ scene, ground, player, MS, INT, PH, DAY, life: LIFE }); if (CRIME) (window.__TICKS ||= []).push(dt => CRIME.update(dt)); } catch (e) { console.warn('crimelife', e); }   // m73
   const SETS = buildCutSets(scene); window.__SETS = SETS;   // cutscene-only interiors (5th-floor hall, rec room); usage __SETS.play('hall'|'rec', __CINE) lint-ok
   // ---- start-up safety net: never leave the player/camera under the terrain or at NaN, and never let one exception kill the loop ----
   const fin = v => Number.isFinite(v);
