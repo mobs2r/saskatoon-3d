@@ -10,6 +10,7 @@ import { V } from './world.js';
 import { sever, limbOfHit, initGore } from './gore.js';
 import { Dialogue } from './dialogue.js';
 import { meleeOf } from './items.js';
+import { collateralShot } from './collateral.js';   // m72 collaterals (wallbangs + pass-through shots)
 const KEY = 'saskatoon07.campaign.v1';
 export const FACTIONS = {
   lanewatch: { name: 'Lane Watch', turf: 'Kestrel base · the Penthouse · Buena Vista south of 8th, west of Victoria', color: '#e8c040', blurb: 'Neighbourhood militia. Works with Task Force Kestrel, takes the army\'s rifles and rations, and doesn\'t ask questions. Kills the dead and the clowns, keeps its streets clean.' },
@@ -194,6 +195,7 @@ export class Missions {
     if (!melee0 && !useRound(P, (t, c) => this.pop(t, c))) return;
     if (melee0 && P.weapon()) wearHeld(P, ITEMS[P.weapon()]?.melee ? 1 : 0.3, (t, c) => this.pop(t, c));   // t367u melee wear (gun-butting wears a gun a little)   // ammo: clip/reserve per gun type (gtahud.js)
     this.flash(); dispatchEvent(new CustomEvent('exhibit-shot', { detail: { melee: melee0 } }));
+    if (!melee0) { const CZ = collateralShot(this, hits, Wi, cnd); if (CZ) hits = CZ.hits; }   // m72: bullets lose power per wall / body; walls now stop them, rifles go through
     if (!hits.length) return;
     const o = hits[0].object;
     { const hu = o.userData.zombie || o.userData.npc; if (hu) queueMicrotask(() => { const kill = !!hu.userData?.dead; SH?.hit(kill); dispatchEvent(new CustomEvent('exhibit-hit', { detail: { kill, melee: melee0 } })); }); }   // t359u hit marker + tick
