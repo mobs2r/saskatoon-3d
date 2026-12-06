@@ -1,0 +1,9 @@
+{
+  "name": "exhibit-coop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "EXHiBiT co-op relay (2-4 players, host-authoritative), zero dependencies",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" }
+}
