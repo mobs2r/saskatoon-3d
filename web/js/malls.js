@@ -338,6 +338,18 @@ function dressRiversdale20th(scene, ground, col) {
       }
     } else bay(x, y, w, oyaw, tyaw, name, sub, bg, fg, awn, e, special);
   }
+  // m69: 2000s cobra lamps on both kerbs of 20th St W (Ave A–H). Arms point at the street; never in the carriageway (y 1264.5–1275).
+  { const gz = (x, y) => { const z = ground.at(x, y); return Number.isFinite(z) ? z : 0; };
+    const pole = tint(0x2a2e32), head = tint(0x3a3e44);
+    for (let x = -1390; x <= -920; x += 28) {
+      for (const [y, dir] of [[1261.2, 1], [1276.8, -1]]) {
+        const z = gz(x, y);
+        K.cyl(x, y, z, 0.08, 6.4, pole, { c: true });
+        K.box(x, y + dir * 0.75, z + 6.25, 0.12, 1.6, 0.1, pole, {});
+        K.box(x, y + dir * 1.3, z + 6.1, 0.36, 0.5, 0.12, head, {});
+      }
+    }
+  }
   K.build(scene);
 }
 
@@ -538,13 +550,17 @@ function dressConfedStreet(scene, ground, col, doors) {
     }
   }
 
-  // pylon in the SW lot (not in Confederation Dr) — m67: larger wordmarks for the Confederation Dr approach
-  const px = -4316, py = 1988, pz = gz(px, py);
-  const pylonM = M('confed-pylon-m67', () => new THREE.MeshBasicMaterial({ map: signTex(1024, 320, '#1a3a6a', [{ t: 'CONFEDERATION', size: 118, color: '#ffffff', glow: '#0a2040', blur: 2, y: 110 }, { t: 'MALL', size: 88, color: '#ffffff', glow: '#0a2040', blur: 2, y: 230 }], { grime: false }), side: THREE.DoubleSide }));
-  K.box(px, py, pz, 0.8, 0.8, 13.6, steel, { c: true });
-  K.box(px, py, pz + 13.6, 0.9, 8.0, 4.0, tint(0x1a3a6a), { c: true });
-  K.plane(px + 0.5, py, pz + 15.6, 7.6, 3.4, pylonM, 0);
-  K.plane(px - 0.5, py, pz + 15.6, 7.6, 3.4, pylonM, Math.PI);
+  // pylons in the lot, not in Confederation Dr — m69: taller lot pylon + a second approach pylon readable from the drive
+  const pylonM = M('confed-pylon-m69', () => new THREE.MeshBasicMaterial({ map: signTex(1280, 400, '#1a3a6a', [{ t: 'CONFEDERATION', size: 92, color: '#ffffff', glow: '#0a2040', blur: 2, y: 140 }, { t: 'MALL', size: 78, color: '#ffffff', glow: '#0a2040', blur: 2, y: 290 }], { grime: false }), side: THREE.DoubleSide }));
+  const raisePylon = (px, py, postH, boardW, boardH, yaw = 0) => {
+    const pz = gz(px, py), nx = Math.sin(yaw), ny = -Math.cos(yaw);
+    K.box(px, py, pz, 0.9, 0.9, postH, steel, { c: true });
+    K.box(px, py, pz + postH, 1.0, boardW + 0.4, boardH + 0.5, tint(0x1a3a6a), { c: true, a: yaw });
+    K.plane(px + 0.55 * nx, py + 0.55 * ny, pz + postH + boardH * 0.5, boardW, boardH, pylonM, yaw);
+    K.plane(px - 0.55 * nx, py - 0.55 * ny, pz + postH + boardH * 0.5, boardW, boardH, pylonM, yaw + Math.PI);
+  };
+  raisePylon(-4316, 1988, 16.4, 9.6, 4.4, 0);   // SW lot
+  raisePylon(-4330, 2105, 18.5, 10.4, 4.8, Math.atan2(-4388 - (-4330), -(2188 - 2105)));  // faces the Confederation Dr approach cam
 
   // ---------- m43 lot: facade-aligned stalls, paint, islands, cart corrals, banners, crosswalks ----------
   const pave = (x, y, lx, ly, a = 0) => { const z = gz(x, y); K.box(x, y, z - 0.04, lx, ly, 0.08, asphalt, { a }); };
@@ -1094,10 +1110,10 @@ function dressMarketStreet(scene, ground, col) {
   const N1 = E([2628.9, -1471.1], [2738.5, -1473.6]); skin(N1);
   // Preston Ave pylon in the west lot (≈13 m east of the Preston curb, no parked cars there): twin posts, Zellers cap panel, MARKET MALL board
   { const px = 2545, py = -1556, b = gz(px, py), ang = W1.ang;
-    for (const s of [-1.8, 1.8]) K.box(px, py + s, b, 0.55, 0.55, 10.2, tint(0x5a3e30), { c: true });
-    K.box(px, py, b + 5.2, 5.4, 0.7, 2.8, tint(0xe8e2d2), { a: ang, c: true }); K.box(px, py, b + 8.3, 5.4, 0.7, 2.0, tint(0xc8202a), { a: ang });   // lx runs along a (north)
-    for (const fl of [0, Math.PI]) { K.plane(px - 0.42 * Math.cos(fl), py, b + 6.55, 5.6, 1.9, sign('MARKET MALL', 108, '#3a2418', '#ffffff', 'mm-py1-m67', 1024, 240), ang + Math.PI + fl);
-      K.plane(px - 0.42 * Math.cos(fl), py, b + 9.25, 5.6, 1.7, sign('Zellers', 124, '#ffffff', '#5a0008', 'mm-py2-m67', 896, 200), ang + Math.PI + fl); } }
+    for (const s of [-2.15, 2.15]) K.box(px, py + s, b, 0.6, 0.6, 12.2, tint(0x5a3e30), { c: true });
+    K.box(px, py, b + 5.4, 7.2, 0.8, 3.4, tint(0xe8e2d2), { a: ang, c: true }); K.box(px, py, b + 9.0, 7.2, 0.8, 2.5, tint(0xc8202a), { a: ang });   // lx runs along a (north)
+    for (const fl of [0, Math.PI]) { K.plane(px - 0.46 * Math.cos(fl), py, b + 7.05, 7.4, 2.5, sign('MARKET MALL', 140, '#3a2418', '#ffffff', 'mm-py1-m69', 1280, 280), ang + Math.PI + fl);
+      K.plane(px - 0.46 * Math.cos(fl), py, b + 10.2, 7.4, 2.15, sign('Zellers', 156, '#ffffff', '#5a0008', 'mm-py2-m69', 1024, 240), ang + Math.PI + fl); } }
   // m66: west + north lots, cobra lamps, HVAC, rear docks
   { const ROADS = [
       [[2524.0, -1697.9], [2529.7, -1422.8]],
@@ -1323,7 +1339,7 @@ function dressDowntownLandmarks(scene, ground, col) {
   const E = (a, b) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ang = Math.atan2(b[1] - a[1], b[0] - a[0]), nx = -(b[1] - a[1]) / L, ny = (b[0] - a[0]) / L;
     return { a, b, L, ang, nx, ny, at: (f, o = 0) => [a[0] + (b[0] - a[0]) * f + nx * o, a[1] + (b[1] - a[1]) * f + ny * o] }; };
   const brick = M('dt-tcu-brick', () => psxMaterial({ map: canvasTex(64, 64, (g, w, h) => { g.fillStyle = '#c4b09a'; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(70,50,40,0.28)'; g.fillRect(0, 0, 2, h); g.fillRect(0, h * 0.5, w, 1); }) }));
-  const stone = M('dt-bess-stone', () => psxMaterial({ map: canvasTex(64, 64, (g, w, h) => { g.fillStyle = '#d8c8a8'; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(90,70,50,0.2)'; for (let r = 0; r < 8; r++) g.fillRect(0, r * 8, w, 1); }) }));
+  const stone = M('dt-bess-stone-m69', () => psxMaterial({ map: canvasTex(64, 64, (g, w, h) => { g.fillStyle = '#c8c2b0'; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(70,65,55,0.22)'; for (let r = 0; r < 8; r++) g.fillRect(0, r * 8, w, 1); }) }));
   const glass = M('dt-glass', () => new THREE.MeshBasicMaterial({ color: 0x8aa0b4, transparent: true, opacity: 0.55, depthWrite: false }));
   const darkG = M('dt-dkglass', () => tint(0x2a3a4a));
   const copper = tint(0x3d5a48), cream = tint(0xe8dcc0), cap = tint(0x3a2e24), steel = tint(0x3a3e44);
@@ -1366,29 +1382,61 @@ function dressDowntownLandmarks(scene, ground, col) {
     K.plane(...N.at(0.5, 0.8), bN + 10.7, 14.5, 2.6, sign('TCU PLACE', 110, '#1a1208', '#f4ecd8', 'dt-tcu', 1024, 160), N.ang + Math.PI);
   }
 
-  // ---- Scotia Centre (2nd Ave / 22nd St; 1979 office). Still operating; dressed as the civic office block, 2007 state.
-  { const W = E([-362.18, 1460.15], [-346.39, 1510.53]), S = E([-362.18, 1460.15], [-330.61, 1450.04]), N = E([-346.39, 1510.53], [-299.59, 1495.3]);
+  // ---- Scotia Centre (2nd Ave / 22nd St; 1979 office). Still operating; dressed as a curtain-wall office, 2007 state.
+  { const W = E([-362.18, 1460.15], [-346.39, 1510.53]);
     const base = gz(...W.at(0.5, 3));
-    // existing mid-rise already has punched windows; a flush name board only (belt bands hid the façade)
-    K.box(...W.at(0.45, 0.55), base + 20.5, 22, 0.3, 3.4, cream, { a: W.ang });
-    K.plane(...W.at(0.45, 0.75), base + 22.1, 20, 2.6, sign('SCOTIA CENTRE', 100, '#1a1208', '#f4ecd8', 'dt-scotia', 1024, 160), W.ang + Math.PI);
+    const H = 33.5;
+    const cw = M('dt-scotia-cw', () => psxMaterial({ map: canvasTex(128, 256, (g, w, h) => {
+      g.fillStyle = '#2a3a48'; g.fillRect(0, 0, w, h);
+      g.fillStyle = '#8aa0b0';
+      for (let r = 0; r < 8; r++) for (let c = 0; c < 4; c++) g.fillRect(6 + c * 30, 8 + r * 30, 22, 16);
+      g.fillStyle = '#1a242c';
+      for (let x = 0; x < w; x += 30) g.fillRect(x, 0, 4, h);
+      for (let y = 0; y < h; y += 30) g.fillRect(0, y, w, 5);
+    }) }));
+    // mass inset from the west (street) face so 2nd Ave stays clear
+    const [mx, my] = W.at(0.48, -18);
+    K.box(mx, my, base - 0.2, 54, 34, H, cw, { c: true, a: W.ang, rep: 5 });
+    K.box(mx, my, base + H, 56, 36, 0.45, cap, { a: W.ang });
+    // flush west curtain + name board
+    K.box(...W.at(0.48, 0.45), base, W.L * 0.96, 0.4, H, cw, { a: W.ang, rep: 4 });
+    K.box(...W.at(0.42, 0.7), base + 24.2, 24, 0.3, 3.6, cream, { a: W.ang });
+    K.plane(...W.at(0.42, 0.92), base + 25.9, 22, 2.8, sign('SCOTIA CENTRE', 112, '#1a1208', '#f4ecd8', 'dt-scotia-m69', 1024, 160), W.ang + Math.PI);
   }
 
   // ---- The Bessborough (1935 CN hotel; 2007: Delta Bessborough). Landmark lettering uses the historic name.
   { const cx = 100.5, cy = 1235.0, base = gz(cx, cy);
-    const turrets = [[78.9, 1235.5], [86.4, 1256.0], [128.5, 1265.3], [110.86, 1203.69]];   // last is on the south mass, not a floating low-wing corner
+    const ring = [[90.55, 1186.52], [78.87, 1212.75], [77.11, 1212.52], [75.78, 1213.24], [74.69, 1216.34], [75.45, 1217.51], [72.05, 1218.87], [78.9, 1235.51], [72.57, 1238.02], [80.55, 1258.18], [86.44, 1255.95], [92.53, 1270.88], [97.11, 1269.16], [98.54, 1272.79], [103.16, 1270.97], [128.49, 1281.68], [135.53, 1265.3], [128.81, 1262.57], [126.99, 1259.8], [130.72, 1258.32], [119.26, 1228.37], [124.31, 1226.53], [121.86, 1220.59], [117.19, 1222.26], [110.86, 1203.69], [105.4, 1205.66], [103.68, 1201.95], [106.84, 1193.6], [90.55, 1186.52]];
+    const winDark = M('dt-bess-win3', () => psxMaterial({ color: 0x1a2832, flatShading: true }));
+    const belt = M('dt-bess-belt', () => psxMaterial({ color: 0xb8b09a, flatShading: true }));
+    // Tyndall-stone skins; punched window boxes (q2 texture strip washed out to a blank slab)
+    const EN0 = E([106.84, 1193.6], [90.55, 1186.52]);
+    for (let i = 0; i < ring.length - 1; i++) {
+      const e = E(ring[i], ring[i + 1]); if (e.L < 5) continue;
+      const z = gz(...e.at(0.5, 3));
+      K.box(...e.at(0.5, 0.4), z - 0.2, e.L + 0.3, 0.55, 39.2, stone, { a: e.ang, c: true, rep: 3.4 });
+      K.box(...e.at(0.5, 0.62), z + 17.6, e.L + 0.2, 0.7, 0.55, belt, { a: e.ang });
+      K.box(...e.at(0.5, 0.62), z + 37.8, e.L + 0.25, 0.8, 0.7, copper, { a: e.ang });
+      const pitch = 3.5, nWin = Math.max(1, Math.floor((e.L - 2.2) / pitch));
+      const t0 = 0.5 - ((nWin - 1) * pitch) / (2 * e.L);
+      const isEntrance = Math.abs(e.ang - EN0.ang) < 0.05 && Math.abs(e.L - EN0.L) < 0.5;
+      for (let k = 0; k < nWin; k++) {
+        const t = t0 + k * (pitch / e.L);
+        for (let fl = 0; fl < 8; fl++) {
+          const zh = z + 6.0 + fl * 3.55;
+          if (isEntrance && zh > z + 16.5 && zh < z + 23.5 && t > 0.22 && t < 0.78) continue;
+          K.box(...e.at(t, 0.72), zh, 1.55, 0.2, 2.05, winDark, { a: e.ang });
+        }
+      }
+    }
+    // turrets pulled inward onto the roof so they don't hover off a hip corner
+    const inward = (tx, ty, d = 7.5) => { const vx = cx - tx, vy = cy - ty, L = Math.hypot(vx, vy) || 1; return [tx + vx / L * d, ty + vy / L * d]; };
+    const turrets = [[78.9, 1235.51], [86.44, 1255.95], [128.49, 1281.68], [90.55, 1186.52], [135.53, 1265.3]].map(([x, y]) => inward(x, y, 7.5));
     for (const [tx, ty] of turrets) {
       const z = gz(tx, ty);
-      K.cyl(tx, ty, z + 37.5, 3.7, 5.8, stone, { c: true, seg: 8 });
-      K.cyl(tx, ty, z + 43.2, 4.2, 0.4, copper, { seg: 8 });
-      K.cyl(tx, ty, z + 43.6, 4.0, 7.2, copper, { r2: 0.15, seg: 8 });
-    }
-    // window belts on the long SW and NE flanks
-    const faces = [E([90.55, 1186.52], [78.87, 1212.75]), E([119.26, 1228.37], [110.86, 1203.69]), E([80.55, 1258.18], [92.53, 1270.88]), E([128.49, 1281.68], [135.53, 1265.3])];
-    for (const e of faces) {
-      if (e.L < 8) continue;
-      const z = gz(...e.at(0.5, 3));
-      for (const h of [8, 16, 24, 32]) K.box(...e.at(0.5, 0.45), z + h, e.L * 0.85, 0.12, 2.1, darkG, { a: e.ang });
+      K.cyl(tx, ty, z + 36.2, 3.6, 5.4, stone, { c: true, seg: 8 });
+      K.cyl(tx, ty, z + 41.5, 4.1, 0.4, copper, { seg: 8 });
+      K.cyl(tx, ty, z + 41.9, 3.9, 7.6, copper, { r2: 0.12, seg: 8 });
     }
     // south-west entrance toward downtown
     const EN = E([106.84, 1193.6], [90.55, 1186.52]);   // WSW along the south face so left/outward is south toward downtown
