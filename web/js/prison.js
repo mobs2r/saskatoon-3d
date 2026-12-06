@@ -10,6 +10,7 @@
 //  - the bus: one object. The intro animates it; afterwards it stays as a persistent, walkable wreck (side-top + rubble step from the pad)
 //  - ?prisoner=0 restores the old protagonist look + the Penthouse spawn and skips the intro. ?intro=1 forces the intro (QA).
 //  - hooks for the swim pass: window.__PRISON.wreck {x,y,a,len,wid,top,interior} and .onSwim (unused here)
+//  - m70b: inmate geo is sealed (boot-cuff overlap, stitched panel cracks, capped soles) so swim close-ups don't show pale gaps
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -52,6 +53,218 @@ export function paintGeo(pal) {
     arr[i * sz] = c[0]; arr[i * sz + 1] = c[1]; arr[i * sz + 2] = c[2]; if (sz === 4) arr[i * 4 + 3] = 1; }
   g.setAttribute('color', new THREE.BufferAttribute(arr, sz)); return g;
 }
+// m70b: the UAL player mesh is unstitched panels. Underwater you see pale gaps
+// where the black boots meet the legs (~4–10 cm of missing cuff) and around the
+// sole rims, plus thin dark/light cracks along the jumpsuit (open edges ~1–2 cm).
+// Seal the bind-pose inmate geometry: grow a boot cuff up the calf so it overlaps
+// the coverall, stitch close open edges, cap leftover sole loops, merge split
+// normals. Only the prison geos (player + inmate clones) use this.
+function sealInmateGeo(src) {
+  const g = src.clone();
+  const posA = g.attributes.position, norA = g.attributes.normal, colA = g.attributes.color;
+  const uvA = g.attributes.uv, jA = g.attributes.skinIndex, wA = g.attributes.skinWeight;
+  if (!posA || !norA || !colA || !g.index) return src;
+  const csz = colA.itemSize, jsz = jA ? jA.itemSize : 0;
+  let n = posA.count;
+  const pos = Array.from(posA.array), nor = Array.from(norA.array);
+  // colors may be normalized Uint16; always copy via getX/Y/Z so we store 0–1 floats
+  const col = [];
+  for (let i = 0; i < n; i++) { col.push(colA.getX(i), colA.getY(i), colA.getZ(i)); if (csz === 4) col.push(colA.getW ? colA.getW(i) : 1); }
+  const uv = uvA ? Array.from(uvA.array) : null;
+  const sj = jA ? Array.from(jA.array) : null, sw = wA ? Array.from(wA.array) : null;
+  const iv = Array.from(g.index.array);
+  const cl = Array.from(clusterOf({ count: n, getX: (i) => col[i * csz], getY: (i) => col[i * csz + 1], getZ: (i) => col[i * csz + 2] }));
+  const kn = (i) => KEYS[cl[i]] || 'jacket';
+  const py = (i) => pos[i * 3 + 1];
+  const keyOf = (i, nd = 4) => pos[i * 3].toFixed(nd) + '|' + pos[i * 3 + 1].toFixed(nd) + '|' + pos[i * 3 + 2].toFixed(nd);
+  const addVert = (i, x, y, z, nx, ny, nz) => {
+    pos.push(x, y, z); nor.push(nx, ny, nz);
+    for (let k = 0; k < csz; k++) col.push(col[i * csz + k]);
+    if (uv) { uv.push(uv[i * 2], uv[i * 2 + 1]); }
+    if (sj) for (let k = 0; k < jsz; k++) sj.push(sj[i * jsz + k]);
+    if (sw) for (let k = 0; k < jsz; k++) sw.push(sw[i * jsz + k]);
+    cl.push(cl[i]);
+    return n++;
+  };
+  const midOut = (a, b, c) => {
+    const ax = pos[a * 3], ay = pos[a * 3 + 1], az = pos[a * 3 + 2];
+    const bx = pos[b * 3], by = pos[b * 3 + 1], bz = pos[b * 3 + 2];
+    const cx = pos[c * 3], cy = pos[c * 3 + 1], cz = pos[c * 3 + 2];
+    const ux = bx - ax, uy = by - ay, uz = bz - az, vx = cx - ax, vy = cy - ay, vz = cz - az;
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const mx = (ax + bx + cx) / 3, my = (ay + by + cy) / 3, mz = (az + bz + cz) / 3;
+    // soles: want a downward face. otherwise, outward from the spine (y-axis).
+    if (my < 0.06) return ny < 0;
+    return nx * mx + nz * mz >= 0;
+  };
+  const addTri = (a, b, c) => { if (midOut(a, b, c)) iv.push(a, b, c); else iv.push(a, c, b); };
+  const addQuad = (a, b, c, d) => { addTri(a, b, c); addTri(a, c, d); };
+  const weldCanon = () => {
+    const map = new Map(), canon = new Int32Array(n);
+    for (let i = 0; i < n; i++) { const k = keyOf(i, 4); if (!map.has(k)) map.set(k, i); canon[i] = map.get(k); }
+    return canon;
+  };
+  const boundEdges = (canon) => {
+    const cnt = new Map();
+    const bump = (a, b) => {
+      const A = canon[a], B = canon[b]; if (A === B) return;
+      const k = A < B ? A + ',' + B : B + ',' + A;
+      cnt.set(k, (cnt.get(k) || 0) + 1);
+    };
+    for (let t = 0; t < iv.length; t += 3) { bump(iv[t], iv[t + 1]); bump(iv[t + 1], iv[t + 2]); bump(iv[t + 2], iv[t]); }
+    const edges = [];
+    for (const [k, c] of cnt) if (c === 1) { const p = k.split(','); edges.push([+p[0], +p[1]]); }
+    return edges;
+  };
+  // average normals of coincident verts so lighting doesn't draw a hard seam line
+  const mergeSplitNormals = () => {
+    const groups = new Map();
+    for (let i = 0; i < n; i++) { const k = keyOf(i, 4); let a = groups.get(k); if (!a) groups.set(k, a = []); a.push(i); }
+    for (const ids of groups.values()) {
+      if (ids.length < 2) continue;
+      let nx = 0, ny = 0, nz = 0;
+      for (const i of ids) { nx += nor[i * 3]; ny += nor[i * 3 + 1]; nz += nor[i * 3 + 2]; }
+      const L = Math.hypot(nx, ny, nz) || 1;
+      nx /= L; ny /= L; nz /= L;
+      for (const i of ids) { nor[i * 3] = nx; nor[i * 3 + 1] = ny; nor[i * 3 + 2] = nz; }
+    }
+  };
+  mergeSplitNormals();
+
+  // grow a boot cuff up the calf so the black boot overlaps the orange coverall
+  {
+    const edges = boundEdges(weldCanon());
+    const cuff = [];
+    for (const e of edges) if (kn(e[0]) === 'boots' && kn(e[1]) === 'boots' && (py(e[0]) + py(e[1])) / 2 > 0.08) cuff.push(e);
+    const cx = [0, 0], cz = [0, 0], cc = [0, 0];
+    const acc = (i) => { const s = pos[i * 3] >= 0 ? 0 : 1; cx[s] += pos[i * 3]; cz[s] += pos[i * 3 + 2]; cc[s]++; };
+    for (const [a, b] of cuff) { acc(a); acc(b); }
+    for (const s of [0, 1]) if (cc[s]) { cx[s] /= cc[s]; cz[s] /= cc[s]; }
+    const lifted = new Map();
+    const lift = (i) => {
+      if (lifted.has(i)) return lifted.get(i);
+      const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
+      const s = x >= 0 ? 0 : 1, ox = cx[s], oz = cz[s];
+      const px = ox + (x - ox) * 1.16, pz = oz + (z - oz) * 1.16, py_ = y + 0.12;
+      const nx = x - ox, nz = z - oz, L = Math.hypot(nx, nz) || 1;
+      const j = addVert(i, px, py_, pz, nx / L * 0.85, 0.15, nz / L * 0.85);
+      lifted.set(i, j); return j;
+    };
+    for (const [a, b] of cuff) addQuad(a, b, lift(b), lift(a));
+  }
+
+  // stitch close open edges (sole rims, jumpsuit panel cracks). hair stays a cap.
+  const PAIR_OK = new Set(['jacket,jacket', 'jeans,jeans', 'boots,boots', 'collar,collar', 'detail,detail', 'white,white',
+    'jacket,jeans', 'jacket,collar', 'jacket,detail', 'collar,detail', 'detail,white']);   // m70b: do not zipper boots to jeans — the cuff overlap covers that gap; stitching it draped orange flaps over the black boots
+  const okPair = (a, b, c, d) => {
+    for (const i of [a, b, c, d]) if (kn(i) === 'hair') return false;
+    const p = [kn(a), kn(b)].sort().join(',');
+    return PAIR_OK.has(p);
+  };
+  const dist = (i, j) => Math.hypot(pos[i * 3] - pos[j * 3], pos[i * 3 + 1] - pos[j * 3 + 1], pos[i * 3 + 2] - pos[j * 3 + 2]);
+  const emid = (e) => [(pos[e[0] * 3] + pos[e[1] * 3]) / 2, (pos[e[0] * 3 + 1] + pos[e[1] * 3 + 1]) / 2, (pos[e[0] * 3 + 2] + pos[e[1] * 3 + 2]) / 2];
+  const stitchPass = (maxd) => {
+    const edges = boundEdges(weldCanon());
+    const used = new Uint8Array(edges.length);
+    let nSt = 0;
+    for (let i = 0; i < edges.length; i++) {
+      if (used[i]) continue;
+      const e = edges[i], me = emid(e);
+      let best = -1, bd = maxd;
+      for (let j = i + 1; j < edges.length; j++) {
+        if (used[j]) continue;
+        const f = edges[j];
+        if (e[0] === f[0] || e[0] === f[1] || e[1] === f[0] || e[1] === f[1]) continue;
+        if (!okPair(e[0], e[1], f[0], f[1])) continue;
+        const mf = emid(f);
+        const d = Math.hypot(me[0] - mf[0], me[1] - mf[1], me[2] - mf[2]);
+        if (d < bd && Math.abs(me[1] - mf[1]) < 0.05) { bd = d; best = j; }
+      }
+      if (best < 0) continue;
+      const f = edges[best];
+      used[i] = used[best] = 1;
+      const a = e[0], b = e[1], c = f[0], d = f[1];
+      if (dist(a, d) + dist(b, c) < dist(a, c) + dist(b, d)) addQuad(a, b, c, d);
+      else addQuad(a, b, d, c);
+      nSt++;
+    }
+    return nSt;
+  };
+  // closer cracks first so we don't zipper the wrong partner; then a slightly wider pass for leftover sole rims
+  stitchPass(0.018); stitchPass(0.026); stitchPass(0.034);
+
+  // leftover sole openings: fan-cap any still-open boot loop that sits on the ground
+  {
+    const edges = boundEdges(weldCanon());
+    const adj = new Map();
+    const addE = (a, b) => { if (!adj.has(a)) adj.set(a, []); adj.get(a).push(b); };
+    for (const [a, b] of edges) { addE(a, b); addE(b, a); }
+    const seen = new Set();
+    for (const start of adj.keys()) {
+      if (seen.has(start)) continue;
+      const loop = [start]; seen.add(start);
+      let prev = -1, cur = start;
+      for (let guard = 0; guard < 80; guard++) {
+        const nxts = (adj.get(cur) || []).filter((q) => q !== prev);
+        const fresh = nxts.filter((q) => !seen.has(q));
+        if (!fresh.length) break;
+        prev = cur; cur = fresh[0]; loop.push(cur); seen.add(cur);
+        if (cur === start) break;
+      }
+      if (loop.length < 5) continue;
+      const closed = (adj.get(loop[loop.length - 1]) || []).includes(loop[0]);
+      if (!closed) continue;
+      let sy = 0, boots = 0;
+      for (const i of loop) { sy += py(i); if (kn(i) === 'boots') boots++; }
+      if (boots < loop.length * 0.8 || sy / loop.length > 0.04) continue;
+      // cap centre: slightly below the rim, boot-coloured, averaged weights
+      const i0 = loop[0];
+      let cx = 0, cy = 0, cz = 0;
+      for (const i of loop) { cx += pos[i * 3]; cy += pos[i * 3 + 1]; cz += pos[i * 3 + 2]; }
+      const m = loop.length;
+      const mid = addVert(i0, cx / m, cy / m - 0.004, cz / m, 0, -1, 0);
+      for (let k = 0; k < m; k++) addTri(mid, loop[k], loop[(k + 1) % m]);
+    }
+  }
+
+  // overlapping sole plates (slightly larger, slightly below) hide any leftover rim crack
+  {
+    for (const side of [1, -1]) {
+      const ids = [];
+      for (let i = 0; i < n; i++) if (kn(i) === 'boots' && py(i) < 0.02 && pos[i * 3] * side > 0) ids.push(i);
+      if (ids.length < 8) continue;
+      let cx = 0, cy = 0, cz = 0;
+      for (const i of ids) { cx += pos[i * 3]; cy += pos[i * 3 + 1]; cz += pos[i * 3 + 2]; }
+      const m = ids.length; cx /= m; cy /= m; cz /= m;
+      let rad = 0;
+      for (const i of ids) rad = Math.max(rad, Math.hypot(pos[i * 3] - cx, pos[i * 3 + 2] - cz));
+      rad *= 1.10;
+      const y = cy - 0.006;
+      // nearest original vert for weights/colour
+      let nearest = ids[0], bd = 1e9;
+      for (const i of ids) { const d = Math.hypot(pos[i * 3] - cx, pos[i * 3 + 2] - cz); if (d < bd) { bd = d; nearest = i; } }
+      const mid = addVert(nearest, cx, y, cz, 0, -1, 0);
+      const ring = [];
+      const N = 12;
+      for (let k = 0; k < N; k++) {
+        const a = k / N * Math.PI * 2;
+        ring.push(addVert(nearest, cx + Math.cos(a) * rad, y, cz + Math.sin(a) * rad, 0, -1, 0));
+      }
+      for (let k = 0; k < N; k++) addTri(mid, ring[k], ring[(k + 1) % N]);
+    }
+  }
+
+  mergeSplitNormals();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, csz));
+  if (uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  if (sj) g.setAttribute('skinIndex', new THREE.BufferAttribute(new (jA.array.constructor)(sj), jsz));
+  if (sw) g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, jsz));
+  g.setIndex(iv);
+  return g;
+}
+
 // stencil: orange spray-stencil number with bridges + overspray, transparent background
 const _stc = new Map();
 function stencilTex(num, big = true) { const k = num + big; if (_stc.has(k)) return _stc.get(k);
@@ -205,7 +418,7 @@ export function installPrisoner({ scene, S, ground, col, player, life, DAY, PSX,
   window.__PRISON = API;
   // ----- outfit the protagonist (rest pose for attachments; the mixer re-poses next frame) -----
   const { sm: psm } = rig(player.model);
-  BASEMODEL = SkeletonUtils.clone(player.model); { const r = rig(BASEMODEL); r.sm.skeleton.pose(); BASEGEO = r.sm.geometry.clone(); BASECL = clusterOf(BASEGEO.attributes.color); }
+  BASEMODEL = SkeletonUtils.clone(player.model); { const r = rig(BASEMODEL); r.sm.skeleton.pose(); BASEGEO = sealInmateGeo(r.sm.geometry.clone()); BASECL = clusterOf(BASEGEO.attributes.color); }   // m70b: close boot/suit seams
   player.__pmat = psm.material;
   if (PRISON.on) { psm.geometry = paintGeo(PAL.inmate()); psm.material = suitMat(); psm.skeleton.pose(); player.model.updateMatrixWorld(true); numberInmate(player.model, PRISON.number); }
   else { return API; }
