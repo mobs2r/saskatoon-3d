@@ -914,29 +914,35 @@ K.box(x, y, z, lx, ly, h, wm, { a, c: true, rep: 3 }); K.box(x, y, z + h, lx + 0
           float f = smoothstep(uFog.x, uFog.y, vD); gl_FragColor = vec4(mix(vec3(0.88, 0.9, 0.9), uFogCol, f), a * (1.0 - f)); }` });
     const fo = new THREE.Mesh(g, fm); fo.name = 'east-foam'; fo.renderOrder = 2; root.add(fo); }
   // m42: a sand dress on the west shelf. Far-west 8 m land-cover is ice-pale, and streamed coast skins often miss the first look.
+  // m70: the SW beach (Bare Bum Beach, s 33300–39000) uses smooth silt, not T.dirt cobble.
   { const smap = seamlessMap(T.dirt); smap.minFilter = smap.magFilter = THREE.LinearFilter; smap.generateMipmaps = false;
     const sand = mat({ map: smap, tint: 0xd6c09a, vertexColors: true }); sand.polygonOffset = true; sand.polygonOffsetFactor = -2; sand.polygonOffsetUnits = -4;
-    const pos = [], uv = [], colA = [], idx = []; let prevN = 0;
+    const swSand = mat({ map: siltTex(), tint: 0xf2e4c2, vertexColors: true, upFlat: true }); swSand.polygonOffset = true; swSand.polygonOffsetFactor = -3; swSand.polygonOffsetUnits = -6;
     const nZ = (x, y) => Math.sin(x * 0.37 + y * 0.21) * 0.035 + Math.sin(x * 0.11 - y * 0.17) * 0.025;
-    // m46: 1 m across-shore, waved rows so iso-d contours don't read as terrace rings
-    for (let s = 16680; s <= L + 0.1; s += 2) {
-      const t = typeAt(Math.min(s, L - 0.01)), dMax = t === 'beach' ? 28 : t === 'bank' ? 16 : 0;
-      if (dMax <= 0) { prevN = 0; continue; }
-      { const mid = at(s, dMax * 0.5); if (inShorePt(mid[0], mid[1])) { prevN = 0; continue; } }   // m52: shorePatch covers Hampton / north-join
-      const nD = dMax, n = nD + 1;
-      for (let j = 0; j <= nD; j++) {
-        const d = j + 0.55 * Math.sin(s / 13 + j * 0.7);
-        const [x, y] = at(s, d), z = Math.max(0.18, ground.at(x, y) + 0.05 + nZ(x, y));
-        const wet = Math.max(0, Math.min(1, 1 - (d + 0.5) / 5));   // m48: only a thin pale-wet edge, no dark mid-shore band
-        const SWB = s >= 33300 && s <= 39000 ? [1.6, 1.55, 1.42] : [1, 1, 1];   // m68: the SW beach shelf (naturist camp) read as dark cobble; lift the dress to sand
-        pos.push(x, z, -y); uv.push((x * 0.574 + y * 0.819) / 17, (-x * 0.819 + y * 0.574) / 17); colA.push((1.08 - 0.10 * wet) * SWB[0], (1.04 - 0.06 * wet) * SWB[1], (0.96 - 0.02 * wet) * SWB[2]);
+    const dress = (sA, sB, material, name, boost) => {
+      const pos = [], uv = [], colA = [], idx = []; let prevN = 0;
+      for (let s = sA; s <= sB + 0.1; s += 2) {
+        const t = typeAt(Math.min(s, L - 0.01)), dMax = t === 'beach' ? 28 : t === 'bank' ? 16 : 0;
+        if (dMax <= 0) { prevN = 0; continue; }
+        { const mid = at(s, dMax * 0.5); if (inShorePt(mid[0], mid[1])) { prevN = 0; continue; } }
+        const nD = dMax, n = nD + 1;
+        for (let j = 0; j <= nD; j++) {
+          const d = j + 0.55 * Math.sin(s / 13 + j * 0.7);
+          const [x, y] = at(s, d), z = Math.max(0.18, ground.at(x, y) + 0.05 + nZ(x, y));
+          const wet = Math.max(0, Math.min(1, 1 - (d + 0.5) / 5));
+          pos.push(x, z, -y); uv.push((x * 0.574 + y * 0.819) / 17, (-x * 0.819 + y * 0.574) / 17);
+          colA.push((1.08 - 0.10 * wet) * boost[0], (1.04 - 0.06 * wet) * boost[1], (0.96 - 0.02 * wet) * boost[2]);
+        }
+        if (prevN === n) { const b0 = pos.length / 3 - n, a0 = b0 - n; for (let j = 0; j < nD; j++) idx.push(a0 + j, b0 + j, a0 + j + 1, a0 + j + 1, b0 + j, b0 + j + 1); }
+        prevN = n;
       }
-      if (prevN === n) { const b0 = pos.length / 3 - n, a0 = b0 - n; for (let j = 0; j < nD; j++) idx.push(a0 + j, b0 + j, a0 + j + 1, a0 + j + 1, b0 + j, b0 + j + 1); }
-      prevN = n;
-    }
-    if (idx.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(colA, 3)); g.setIndex(idx); g.computeVertexNormals();
-      const nor = g.getAttribute('normal'); for (let i = 0; i < nor.count; i++) nor.setXYZ(i, 0, 1, 0); nor.needsUpdate = true;
-      const me = new THREE.Mesh(g, sand); me.name = 'west-sand-dress'; me.frustumCulled = false; root.add(me); }
+      if (idx.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(colA, 3)); g.setIndex(idx); g.computeVertexNormals();
+        const nor = g.getAttribute('normal'); for (let i = 0; i < nor.count; i++) nor.setXYZ(i, 0, 1, 0); nor.needsUpdate = true;
+        const me = new THREE.Mesh(g, material); me.name = name; me.frustumCulled = false; root.add(me); }
+    };
+    dress(16680, 33298, sand, 'west-sand-dress', [1, 1, 1]);
+    dress(33300, 39000, swSand, 'west-sand-dress-sw', [1.12, 1.10, 1.04]);
+    dress(39002, L, sand, 'west-sand-dress-far', [1, 1, 1]);
   }
   // m46: grass dress on the west bluff so 4 m nearest-neighbour landcover + 8 m mesh doesn't read as a blocky quilt
   { const grass = mat({ map: T.grass_dormant, tint: 0x8a9a64, vertexColors: true }); grass.polygonOffset = true; grass.polygonOffsetFactor = -4; grass.polygonOffsetUnits = -8;
