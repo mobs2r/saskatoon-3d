@@ -11,6 +11,7 @@
 //  - ?prisoner=0 restores the old protagonist look + the Penthouse spawn and skips the intro. ?intro=1 forces the intro (QA).
 //  - hooks for the swim pass: window.__PRISON.wreck {x,y,a,len,wid,top,interior} and .onSwim (unused here)
 //  - m70b: inmate geo is sealed (boot-cuff overlap, stitched panel cracks, capped soles) so swim close-ups don't show pale gaps
+//  - m70b2: sole caps are boot-shaped (convex hull at scale 1.00), not 12-gon discs, so they don't read as flippers or a walking pancake
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -227,30 +228,56 @@ function sealInmateGeo(src) {
     }
   }
 
-  // overlapping sole plates (slightly larger, slightly below) hide any leftover rim crack
+  // m70b2: boot-shaped sole caps (convex hull of the sole verts, scale 1.00,
+  // slightly below the rim). The m70b 12-gon discs at rad×1.10 read as flippers
+  // and as a black pancake under the walking foot; circular verts past the heel
+  // also showed up as ankle spikes.
   {
+    const cross = (o, a, b) => (a.x - o.x) * (b.z - o.z) - (a.z - o.z) * (b.x - o.x);
+    const hullXZ = (ids) => {
+      const pts = ids.map((i) => ({ i, x: pos[i * 3], z: pos[i * 3 + 2] }));
+      pts.sort((a, b) => a.x - b.x || a.z - b.z);
+      const uniq = [];
+      for (const p of pts) {
+        const last = uniq[uniq.length - 1];
+        if (!last || Math.hypot(p.x - last.x, p.z - last.z) > 1e-5) uniq.push(p);
+      }
+      if (uniq.length < 3) return uniq;
+      const lower = [];
+      for (const p of uniq) {
+        while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop();
+        lower.push(p);
+      }
+      const upper = [];
+      for (let i = uniq.length - 1; i >= 0; i--) {
+        const p = uniq[i];
+        while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop();
+        upper.push(p);
+      }
+      lower.pop(); upper.pop();
+      return lower.concat(upper);
+    };
     for (const side of [1, -1]) {
       const ids = [];
       for (let i = 0; i < n; i++) if (kn(i) === 'boots' && py(i) < 0.02 && pos[i * 3] * side > 0) ids.push(i);
       if (ids.length < 8) continue;
-      let cx = 0, cy = 0, cz = 0;
-      for (const i of ids) { cx += pos[i * 3]; cy += pos[i * 3 + 1]; cz += pos[i * 3 + 2]; }
+      const hull = hullXZ(ids);
+      if (hull.length < 5) continue;
+      let cx = 0, cy = 0, cz = 0, yMin = 1e9;
+      for (const i of ids) { cx += pos[i * 3]; cy += pos[i * 3 + 1]; cz += pos[i * 3 + 2]; if (pos[i * 3 + 1] < yMin) yMin = pos[i * 3 + 1]; }
       const m = ids.length; cx /= m; cy /= m; cz /= m;
-      let rad = 0;
-      for (const i of ids) rad = Math.max(rad, Math.hypot(pos[i * 3] - cx, pos[i * 3 + 2] - cz));
-      rad *= 1.10;
-      const y = cy - 0.006;
-      // nearest original vert for weights/colour
+      const SCALE = 1.00;
+      const y = yMin - 0.003;
       let nearest = ids[0], bd = 1e9;
       for (const i of ids) { const d = Math.hypot(pos[i * 3] - cx, pos[i * 3 + 2] - cz); if (d < bd) { bd = d; nearest = i; } }
       const mid = addVert(nearest, cx, y, cz, 0, -1, 0);
       const ring = [];
-      const N = 12;
-      for (let k = 0; k < N; k++) {
-        const a = k / N * Math.PI * 2;
-        ring.push(addVert(nearest, cx + Math.cos(a) * rad, y, cz + Math.sin(a) * rad, 0, -1, 0));
+      for (const p of hull) {
+        const x = cx + (p.x - cx) * SCALE;
+        const z = cz + (p.z - cz) * SCALE;
+        ring.push(addVert(p.i, x, y, z, 0, -1, 0));
       }
-      for (let k = 0; k < N; k++) addTri(mid, ring[k], ring[(k + 1) % N]);
+      for (let k = 0; k < ring.length; k++) addTri(mid, ring[k], ring[(k + 1) % ring.length]);
     }
   }
 
