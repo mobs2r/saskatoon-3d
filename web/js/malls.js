@@ -908,6 +908,95 @@ function dressMarketStreet(scene, ground, col) {
   K.build(scene);
 }
 
+// m65: The Mall at Lawson Heights street side (134 Primrose Dr, opened 1980, 2009 state). Real mall name (same rule as the
+// other malls). 2009 anchors (Primaris 2009 AIF + StarPhoenix via Wikipedia): Zellers at the west end (closed 2012 -> real name),
+// Safeway at the north end since 1980 (-> SAFEWEIGH, as at Market Mall), London Drugs in the 2002 east wing (operating -> LONDON DRUGZ).
+// OSM ring 286188228 is CW in map coords -> outward = left of a->b. North face (265 m) backs onto a service lane: left plain.
+// No interior yet -> no door triggers here; doors are dressing on the wall plane only.
+function dressLawsonStreet(scene, ground, col) {
+  const K = new Kit({ col, ground, name: 'lawson-ext' });
+  const gz = (x, y) => { const z = ground.at(x, y); return Number.isFinite(z) ? z : 0; };
+  const E = (a, b) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), ang = Math.atan2(b[1] - a[1], b[0] - a[0]), tx = (b[0] - a[0]) / L, ty = (b[1] - a[1]) / L, nx = -ty, ny = tx;
+    return { a, b, L, ang, nx, ny, at: (f, o = 0) => [a[0] + (b[0] - a[0]) * f + nx * o, a[1] + (b[1] - a[1]) * f + ny * o] }; };
+  // 1980 suburban: buff split-face block + dark bronze fascia band
+  const block = M('lh-block', () => psxMaterial({ map: canvasTex(128, 128, (g, w, h) => { g.fillStyle = '#c2b296'; g.fillRect(0, 0, w, h); const rows = 8, bh = h / rows, bw = w / 2;
+    for (let r = 0; r < rows; r++) for (let c = -1; c < 3; c++) { g.fillStyle = ['#cbbb9e', '#bcac90', '#c6b69a', '#b8a88c'][(r * 3 + c) & 3]; g.fillRect(c * bw + (r % 2 ? bw / 2 : 0) + 1, r * bh + 1, bw - 2, bh - 2); } }) }));
+  const bronze = M('lh-fascia', () => psxMaterial({ map: canvasTex(64, 32, (g, w, h) => { g.fillStyle = '#6e5844'; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(255,230,190,0.14)'; g.fillRect(0, 2, w, 2); g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(0, 0, 1, h); }) }));
+  const cap = tint(0x3a2e24), dark = tint(0x22262c), canopyM = tint(0x4a3a2c), lampM = basic(0xffe2a0);
+  const sign = (t, size, color, glow, key, w = 640, h = 128) => M(key, () => new THREE.MeshBasicMaterial({ map: signTex(w, h, null, [{ t, size, color, glow, blur: 3 }], { grime: false }), transparent: true, alphaTest: 0.35, side: THREE.DoubleSide }));
+  const skin = (e, h0 = 6.6) => { const [mx, my] = e.at(0.5, 0.22), base = gz(...e.at(0.5, 3));
+    K.box(mx, my, base - 0.3, e.L + 0.4, 0.44, 4.9, block, { a: e.ang, c: true, rep: 3 });
+    const [fx, fy] = e.at(0.5, 0.55); K.box(fx, fy, base + 4.4, e.L + 1.0, 1.0, h0 - 4.4, bronze, { a: e.ang, rep: 4 });
+    const [cx, cy] = e.at(0.5, 0.6); K.box(cx, cy, base + h0, e.L + 1.1, 1.1, 0.2, cap, { a: e.ang });
+    const nP = Math.max(1, Math.round(e.L / 9)); for (let i = 0; i <= nP; i++) { const [px, py] = e.at(i / nP, 0.5); K.box(px, py, base - 0.2, 0.8, 0.35, 4.6, tint(0xb0a084), { a: e.ang }); }
+    return base; };
+  const entrance = (e, f, w = 8) => { const base = gz(...e.at(f, 3)); const [dx, dy] = e.at(f, 0.48); K.box(dx, dy, base, w * 0.7, 0.1, 2.7, dark, { a: e.ang });
+    const [cx, cy] = e.at(f, 2.2); K.box(cx, cy, base + 3.1, w, 3.8, 0.35, canopyM, { a: e.ang });
+    for (const k of [-w * 0.35, w * 0.35]) { const [lx, ly] = e.at(f + k / e.L, 2.1); K.box(lx, ly, base + 3.0, 0.5, 0.5, 0.08, lampM, { a: e.ang }); } return base; };
+  // south front to the Primrose Dr lots
+  const S = [[[1752.9, 5863.4], [1709.5, 5875.1]], [[1703.0, 5911.2], [1640.5, 5927.9]], [[1557.3, 5884.8], [1515.6, 5896.0]], [[1497.2, 5947.5], [1460.8, 5957.4]], [[1414.9, 5976.0], [1386.1, 5983.9]], [[1368.0, 5989.2], [1339.5, 5996.8]]].map(([a, b]) => E(a, b));
+  S.forEach(e => skin(e));
+  { const e = S[1], base = entrance(e, 0.5, 11);   // raised 1990-style entrance tower = the focal point from the Primrose lot
+    const [tx, ty] = e.at(0.5, 0.9); K.box(tx, ty, base - 0.2, 18, 1.4, 9.8, block, { a: e.ang, rep: 3 }); const [kx, ky] = e.at(0.5, 1.0); K.box(kx, ky, base + 9.6, 18.8, 1.8, 0.35, cap, { a: e.ang });
+    const [gx, gy] = e.at(0.5, 1.62); K.box(gx, gy, base, 8, 0.08, 2.8, tint(0x2a3038), { a: e.ang }); K.box(...e.at(0.5, 1.64), base + 2.9, 8.4, 0.06, 2.2, M('lh-transom', () => new THREE.MeshBasicMaterial({ color: 0xd8cfb4 })), { a: e.ang });
+    const [ux, uy] = e.at(0.5, 1.7); K.plane(ux, uy, base + 8.7, 10, 1.0, sign('THE MALL AT', 72, '#f4e8c8', '#2a1a0a', 'lh-name1', 640, 96), e.ang + Math.PI);
+    const [sx, sy] = e.at(0.5, 1.7); K.plane(sx, sy, base + 7.0, 17, 2.4, sign('LAWSON HEIGHTS', 104, '#f4e8c8', '#2a1a0a', 'lh-name2', 1024, 160), e.ang + Math.PI); }
+  entrance(S[2], 0.5, 8); entrance(S[4], 0.5, 7);
+  // west end / Warman Rd: Zellers (real name, closed 2012) — white panel + red wordmark, own entrance
+  { const e = E([1311.2, 6010.7], [1325.0, 6060.3]), base = skin(e, 7.2); entrance(e, 0.5, 9);
+    const [wx, wy] = e.at(0.5, 1.05); K.box(wx, wy, base + 4.5, 15, 0.2, 3.1, tint(0xf2f0ea), { a: e.ang });
+    const [sx, sy] = e.at(0.5, 1.25); K.plane(sx, sy, base + 6.0, 13, 2.6, sign('Zellers', 104, '#d8202c', '#3a0006', 'lh-zellers', 512, 128), e.ang + Math.PI); }
+  // north-east: SAFEWEIGH (Safeway's 1980 north-end store) on the east return, LONDON DRUGZ on the 2002 east wing
+  { const e = E([1773.5, 5933.6], [1766.4, 5906.4]), base = skin(e, 7.0); entrance(e, 0.5, 7);
+    const [sx, sy] = e.at(0.5, 1.3); K.plane(sx, sy, base + 6.1, 14, 2.6, sign('SAFEWEIGH', 92, '#f2efe6', '#4a0a08', 'lh-safe', 672, 128), e.ang + Math.PI);
+    const [px, py] = e.at(0.5, 0.95); K.box(px, py, base + 4.6, e.L * 0.9, 0.3, 2.6, tint(0x9a3a2e), { a: e.ang }); }
+  { const e = E([1764.2, 5907.0], [1752.9, 5863.4]), base = skin(e, 7.0); entrance(e, 0.4, 8);
+    const [px, py] = e.at(0.5, 0.95); K.box(px, py, base + 4.6, e.L * 0.85, 0.3, 2.6, tint(0x1f3f8a), { a: e.ang });
+    const [sx, sy] = e.at(0.5, 1.3); K.plane(sx, sy, base + 6.0, 16, 2.4, sign('LONDON DRUGZ', 84, '#ffffff', '#0a1a4a', 'lh-ldz', 768, 128), e.ang + Math.PI); }
+  K.build(scene);
+}
+
+// m65: The Centre at Circle and Eighth (3510 8th St E; 1978/83; 2009 state). Real name (mall rule). Two OSM blocks either side of
+// Acadia Dr. 2009 anchors per Primaris 2009 AIF: Safeway (-> SAFEWEIGH), Zellers (closed 2013 -> real), Shoppers, Sport Chek (-> SPORT CHEX),
+// Cineplex in its own building (not touched). Rings CW -> outward = left of a->b. Door triggers: W (4090.9,-213.4), E (4339.0,-280.4):
+// canopies only near them, never colliders. Centre West's east face is 2-11 m from the Acadia Dr carriageway -> skin only there.
+function dressCentreStreet(scene, ground, col) {
+  const K = new Kit({ col, ground, name: 'centre-ext' });
+  const gz = (x, y) => { const z = ground.at(x, y); return Number.isFinite(z) ? z : 0; };
+  const E = (a, b) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), ang = Math.atan2(b[1] - a[1], b[0] - a[0]), tx = (b[0] - a[0]) / L, ty = (b[1] - a[1]) / L, nx = -ty, ny = tx;
+    return { a, b, L, ang, nx, ny, at: (f, o = 0) => [a[0] + (b[0] - a[0]) * f + nx * o, a[1] + (b[1] - a[1]) * f + ny * o] }; };
+  // late-70s precast: pale grey-beige panels with reveals + a deep chocolate fascia
+  const panel = M('ce-panel', () => psxMaterial({ map: canvasTex(64, 64, (g, w, h) => { g.fillStyle = '#c9c2b4'; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(60,50,40,0.28)'; g.fillRect(0, 0, 2, h); g.fillRect(0, h * 0.5, w, 1);
+    g.fillStyle = 'rgba(0,0,0,0.05)'; for (let i = 0; i < 40; i++) g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }) }));
+  const choc = M('ce-fascia', () => psxMaterial({ map: canvasTex(64, 32, (g, w, h) => { g.fillStyle = '#4e3426'; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(255,220,180,0.10)'; g.fillRect(0, h - 4, w, 2); }) }));
+  const cap = tint(0x3a281e), dark = tint(0x22262c), canopyM = tint(0x5a3e2c), lampM = basic(0xffe2a0);
+  const sign = (t, size, color, glow, key, w = 640, h = 128) => M(key, () => new THREE.MeshBasicMaterial({ map: signTex(w, h, null, [{ t, size, color, glow, blur: 3 }], { grime: false }), transparent: true, alphaTest: 0.35, side: THREE.DoubleSide }));
+  const skin = (e, h0 = 6.4, fascia = true) => { const [mx, my] = e.at(0.5, 0.22), base = gz(...e.at(0.5, 3));
+    K.box(mx, my, base - 0.3, e.L + 0.4, 0.44, 4.9, panel, { a: e.ang, c: true, rep: 3.2 });
+    if (fascia) { const [fx, fy] = e.at(0.5, 0.55); K.box(fx, fy, base + 4.4, e.L + 1.0, 1.0, h0 - 4.4, choc, { a: e.ang, rep: 4 }); const [cx, cy] = e.at(0.5, 0.6); K.box(cx, cy, base + h0, e.L + 1.1, 1.1, 0.2, cap, { a: e.ang }); }
+    return base; };
+  const entrance = (e, f, w = 8) => { const base = gz(...e.at(f, 3)); const [dx, dy] = e.at(f, 0.48); K.box(dx, dy, base, w * 0.7, 0.1, 2.7, dark, { a: e.ang });
+    const [cx, cy] = e.at(f, 2.2); K.box(cx, cy, base + 3.1, w, 3.8, 0.35, canopyM, { a: e.ang });
+    for (const k of [-w * 0.35, w * 0.35]) { const [lx, ly] = e.at(f + k / e.L, 2.1); K.box(lx, ly, base + 3.0, 0.5, 0.5, 0.08, lampM, { a: e.ang }); } return base; };
+  // ---- Centre West
+  const W43 = E([4090.9, -215.6], [4129.4, -216.4]), W10 = E([3968.9, -310.6], [4007.0, -311.6]), W42 = E([4090.2, -255.3], [4090.9, -215.6]);
+  { const base = skin(W43, 7.0); entrance(W43, 0.08, 6);   // main 8th St door trigger sits 2.2 m off the west corner of this face
+    const [sx, sy] = W43.at(0.5, 1.3); K.plane(sx, sy, base + 7.8, 14, 2.4, sign('THE CENTRE', 92, '#f2e6c8', '#2a1608', 'ce-name', 704, 128), W43.ang + Math.PI); }
+  skin(W42);
+  { const base = skin(W10, 7.0); const [px, py] = W10.at(0.5, 0.95); K.box(px, py, base + 4.6, W10.L * 0.9, 0.3, 2.6, tint(0x9a3a2e), { a: W10.ang });
+    const [sx, sy] = W10.at(0.5, 1.3); K.plane(sx, sy, base + 6.1, 14, 2.6, sign('SAFEWEIGH', 92, '#f2efe6', '#4a0a08', 'ce-safe', 672, 128), W10.ang + Math.PI); entrance(W10, 0.5, 7); }
+  for (const [a, b] of [[[4155.7, -261.1], [4155.2, -290.2]], [[4159.2, -290.2], [4158.5, -316.9]], [[4164.0, -317.0], [4163.4, -339.8]], [[4163.2, -345.1], [4162.9, -366.4]], [[4158.0, -366.2], [4157.5, -387.6]]]) skin(E(a, b), 6.4, false);   // Acadia side: flat skin only
+  // ---- Centre East
+  const E4 = E([4283.6, -281.1], [4339.0, -282.2]), E8 = E([4343.0, -285.3], [4489.4, -288.1]), E9 = E([4489.4, -288.1], [4487.6, -369.3]), E0 = E([4193.0, -272.2], [4266.4, -272.9]);
+  { const base = skin(E4, 7.0); entrance(E4, 0.93, 6); const [sx, sy] = E4.at(0.45, 1.3); K.plane(sx, sy, base + 7.8, 14, 2.4, sign('THE CENTRE', 92, '#f2e6c8', '#2a1608', 'ce-name', 704, 128), E4.ang + Math.PI); }
+  { const base = skin(E8); const [sx, sy] = E8.at(0.3, 1.2); K.box(...E8.at(0.3, 1.0), base + 4.5, 15, 0.2, 2.8, tint(0x1a1a1a), { a: E8.ang });
+    K.plane(sx, sy, base + 5.9, 13, 2.2, sign('SPORT CHEX', 84, '#e8e8e8', '#000000', 'ce-sport', 640, 128), E8.ang + Math.PI); }
+  { const base = skin(E9, 7.2); entrance(E9, 0.5, 9); const [wx, wy] = E9.at(0.5, 1.05); K.box(wx, wy, base + 4.5, 15, 0.2, 3.1, tint(0xf2f0ea), { a: E9.ang });
+    const [sx, sy] = E9.at(0.5, 1.25); K.plane(sx, sy, base + 6.0, 13, 2.6, sign('Zellers', 104, '#d8202c', '#3a0006', 'ce-zellers', 512, 128), E9.ang + Math.PI); }
+  skin(E0);
+  K.build(scene);
+}
+
 export function buildMalls({ scene, ground, col, INT, life, MS, player: P, props, camera }) {
   if (!INT) return null;
   const malls = [];
@@ -1578,7 +1667,9 @@ export function buildMalls({ scene, ground, col, INT, life, MS, player: P, props
   dressConfedStreet(scene, ground, col, confedStreet);
   dressRiversdale20th(scene, ground, col);   // m47: Riversdale 20th St W storefronts, awnings, signs
   try { dressMidtownStreet(scene, ground, col); } catch (e) { console.warn('m63 midtown exterior', e); }   // m63: Midtown Plaza 1st Ave station front, Tower, the Bay, Sears
-  try { dressMarketStreet(scene, ground, col); } catch (e) { console.warn('m64 market exterior', e); }   // m64: Market Mall Preston front, Safeweigh, Zellers, terminal, pylon
+  try { dressMarketStreet(scene, ground, col); } catch (e) { console.warn('m64 market exterior', e); }
+  try { dressLawsonStreet(scene, ground, col); } catch (e) { console.warn('m65 lawson exterior', e); }
+  try { dressCentreStreet(scene, ground, col); } catch (e) { console.warn('m65 centre exterior', e); }   // m64: Market Mall Preston front, Safeweigh, Zellers, terminal, pylon
 
   // QA hooks
   api.goto = (id, at) => { const m = malls.find(q => q.spec.id === id); if (m) INT.swapIn(m.def, at); };
