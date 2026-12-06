@@ -390,6 +390,18 @@ function dressConfedStreet(scene, ground, col, doors) {
     }
     const rx = e.x + e.nx * 1.7, ry = e.y + e.ny * 1.7;
     K.box(rx, ry, z + 3.35, 3.4, 6.8, 0.18, steel, { a: e.yaw });
+    // m67: lit interior glass at the wall so the vestibules don't read as empty dark bays
+    const litG = M('cf-litglass', () => new THREE.MeshBasicMaterial({
+      map: canvasTex(128, 192, (g, w, h) => {
+        const grd = g.createLinearGradient(0, 0, 0, h);
+        grd.addColorStop(0, '#fff6d8'); grd.addColorStop(0.4, '#e8c888'); grd.addColorStop(1, '#c9a060');
+        g.fillStyle = grd; g.fillRect(0, 0, w, h);
+        g.strokeStyle = '#2a2e34'; g.lineWidth = 5; g.strokeRect(2, 2, w - 4, h - 8);
+        g.beginPath(); g.moveTo(w / 2, 2); g.lineTo(w / 2, h - 6); g.moveTo(2, h * 0.52); g.lineTo(w - 2, h * 0.52); g.stroke();
+        g.fillStyle = '#1a1612'; g.fillRect(0, h - 8, w, 8);
+      })
+    }));
+    K.box(e.x + e.nx * 0.25, e.y + e.ny * 0.25, z, 0.1, 6.4, 2.85, litG, { a: e.yaw });
     // m43: a wider steel entrance canopy over the vestibule (does not skip the door)
     const cw = e.label === 'PARKING' ? 14.0 : 11.0;
     K.box(e.x + e.nx * 5.2, e.y + e.ny * 5.2, z + 3.85, 6.4, cw, 0.22, steel, { a: e.yaw });
@@ -458,8 +470,8 @@ function dressConfedStreet(scene, ground, col, doors) {
   {
     const [x, y] = P(FAC.south, 0, 0.4), z = gz(x, y);
     K.box(x, y, z + 4.6, 0.5, 18, 1.5, cream, { a: FAC.south.a });
-    const fascia = signMat('CONFEDERATION MALL', '', '#1a3a6a', '#ffffff', 'confed-south-fascia');
-    K.plane(...P(FAC.south, 0, 0.7), z + 5.45, 16, 1.15, fascia, FAC.south.yaw + Math.PI / 2);
+    const fascia = M('confed-south-fascia-m67', () => new THREE.MeshBasicMaterial({ map: signTex(1024, 192, '#1a3a6a', [{ t: 'CONFEDERATION MALL', size: 110, color: '#ffffff', glow: '#0a2040', blur: 2 }], { grime: false }), side: THREE.DoubleSide }));
+    K.plane(...P(FAC.south, 0, 0.7), z + 5.55, 22, 1.55, fascia, FAC.south.yaw + Math.PI / 2);
   }
   // loading docks on the east / Wallymart back (~22–28 m out), still well west of Circle Drive (~40 m)
   for (let i = 0; i < 4; i++) {
@@ -526,12 +538,13 @@ function dressConfedStreet(scene, ground, col, doors) {
     }
   }
 
-  // pylon in the SW lot (not in Confederation Dr)
+  // pylon in the SW lot (not in Confederation Dr) — m67: larger wordmarks for the Confederation Dr approach
   const px = -4316, py = 1988, pz = gz(px, py);
-  K.box(px, py, pz, 0.7, 0.7, 12.4, steel, { c: true });
-  K.box(px, py, pz + 12.4, 0.8, 6.6, 3.2, tint(0x1a3a6a), { c: true });
-  K.plane(px + 0.45, py, pz + 12.4, 6.2, 2.6, signMat('CONFEDERATION', 'MALL', '#1a3a6a', '#ffffff', 'confed-pylon'), 0);
-  K.plane(px - 0.45, py, pz + 12.4, 6.2, 2.6, signMat('CONFEDERATION', 'MALL', '#1a3a6a', '#ffffff', 'confed-pylon'), Math.PI);
+  const pylonM = M('confed-pylon-m67', () => new THREE.MeshBasicMaterial({ map: signTex(1024, 320, '#1a3a6a', [{ t: 'CONFEDERATION', size: 118, color: '#ffffff', glow: '#0a2040', blur: 2, y: 110 }, { t: 'MALL', size: 88, color: '#ffffff', glow: '#0a2040', blur: 2, y: 230 }], { grime: false }), side: THREE.DoubleSide }));
+  K.box(px, py, pz, 0.8, 0.8, 13.6, steel, { c: true });
+  K.box(px, py, pz + 13.6, 0.9, 8.0, 4.0, tint(0x1a3a6a), { c: true });
+  K.plane(px + 0.5, py, pz + 15.6, 7.6, 3.4, pylonM, 0);
+  K.plane(px - 0.5, py, pz + 15.6, 7.6, 3.4, pylonM, Math.PI);
 
   // ---------- m43 lot: facade-aligned stalls, paint, islands, cart corrals, banners, crosswalks ----------
   const pave = (x, y, lx, ly, a = 0) => { const z = gz(x, y); K.box(x, y, z - 0.04, lx, ly, 0.08, asphalt, { a }); };
@@ -747,6 +760,19 @@ function mallLotAPI(K, ground, col) {
       g.fillStyle = '#1a1612'; g.fillRect(0, h - 8, w, 8);
     }), transparent: false
   }));
+  const glassBright = M('ml-litglass-hi', () => new THREE.MeshBasicMaterial({
+    map: canvasTex(128, 192, (g, w, h) => {
+      g.fillStyle = '#ffe9b0'; g.fillRect(0, 0, w, h);
+      const grd = g.createLinearGradient(0, 0, 0, h);
+      grd.addColorStop(0, '#fffceb'); grd.addColorStop(0.35, '#ffd27a'); grd.addColorStop(1, '#e8a84a');
+      g.fillStyle = grd; g.fillRect(4, 4, w - 8, h - 12);
+      g.fillStyle = 'rgba(255,255,240,0.5)'; g.fillRect(8, 8, w * 0.4, 44);
+      g.strokeStyle = '#2a2e34'; g.lineWidth = 5;
+      g.strokeRect(2, 2, w - 4, h - 8);
+      g.beginPath(); g.moveTo(w / 2, 2); g.lineTo(w / 2, h - 6); g.moveTo(2, h * 0.52); g.lineTo(w - 2, h * 0.52); g.stroke();
+      g.fillStyle = '#1a1612'; g.fillRect(0, h - 8, w, 8);
+    }), transparent: false
+  }));
   const canopyDef = M('ml-canopy', () => tint(0x4a3e34));
 
   function vest(e, f, w, opt = {}) {
@@ -760,7 +786,7 @@ function mallLotAPI(K, ground, col) {
     K.box(rx, ry, base + h, deep + 0.2, w + 0.3, 0.16, steelF, { a: e.ang });
     // glass sits clear of the facade skin (o≈0.22, 0.44 deep); Lawson tower needs ~1.8 so it isn't buried in the mass
     const [gx, gy] = e.at(f, opt.glassOut ?? 0.7);
-    K.box(gx, gy, base, w * 0.78, 0.1, 2.75, glass, { a: e.ang });
+    K.box(gx, gy, base, w * 0.78, 0.1, 2.75, opt.bright ? glassBright : glass, { a: e.ang });
     K.box(gx, gy, base + 2.75, w * 0.82, 0.1, h - 2.75, transom, { a: e.ang });
     const [cx, cy] = e.at(f, deep + 1.4);
     K.box(cx, cy, base + h + 0.15, 3.2, w + 1.6, 0.22, canopyM, { a: e.ang });
@@ -1048,7 +1074,7 @@ function dressMarketStreet(scene, ground, col) {
   { const [x, y] = W1.at(0.2, 0.8); K.box(x, y, bw + 4.4, W1.L * 0.34, 1.0, 3.4, tint(0x9a3a2e), { a: W1.ang });   // f 0.03..0.37, clear of the door bay (f 0.455)
     const [sx, sy] = W1.at(0.2, 1.4); K.plane(sx, sy, bw + 6.1, 15, 2.9, sign('SAFEWEIGH', 92, '#f2efe6', '#4a0a08', 'mm-safe', 672, 128), W1.ang + Math.PI); }
   // main Preston doors (trigger f≈0.455 on W1): recessed lit vestibule + canopy, MARKET MALL on a dark board
-  { const fD = 0.455; Lot.vest(W1, fD, 10, { canopy: tint(0x3a3a40) });
+  { const fD = 0.455; Lot.vest(W1, fD, 10, { canopy: tint(0x3a3a40), bright: true, glassOut: 0.9 });
     const [bx, by] = W1.at(fD, 1.1); K.box(bx, by, bw + 5.6, 18, 0.28, 3.2, tint(0x3a2c20), { a: W1.ang });
     const [sx, sy] = W1.at(fD, 1.55); K.plane(sx, sy, bw + 7.2, 17, 2.7, sign('MARKET MALL', 100, '#f4ecd0', '#1a1008', 'mm-name-m66', 1024, 160), W1.ang + Math.PI); }
   // south / Louise St (edge 26) + south door canopy (trigger at f≈1 of the edge, the 2763.6 end) and the 2006 transit terminal shelters
@@ -1068,10 +1094,10 @@ function dressMarketStreet(scene, ground, col) {
   const N1 = E([2628.9, -1471.1], [2738.5, -1473.6]); skin(N1);
   // Preston Ave pylon in the west lot (≈13 m east of the Preston curb, no parked cars there): twin posts, Zellers cap panel, MARKET MALL board
   { const px = 2545, py = -1556, b = gz(px, py), ang = W1.ang;
-    for (const s of [-1.6, 1.6]) K.box(px, py + s, b, 0.5, 0.5, 9.2, tint(0x5a3e30), { c: true });
-    K.box(px, py, b + 5.2, 4.2, 0.6, 2.4, tint(0xe8e2d2), { a: ang, c: true }); K.box(px, py, b + 7.8, 4.2, 0.6, 1.6, tint(0xc8202a), { a: ang });   // lx runs along a (north)
-    for (const fl of [0, Math.PI]) { K.plane(px - 0.38 * Math.cos(fl), py, b + 6.4, 4.4, 1.45, sign('MARKET MALL', 88, '#3a2418', '#ffffff', 'mm-py1-m66', 768, 208), ang + Math.PI + fl);
-      K.plane(px - 0.38 * Math.cos(fl), py, b + 8.6, 4.4, 1.3, sign('Zellers', 104, '#ffffff', '#5a0008', 'mm-py2-m66', 640, 160), ang + Math.PI + fl); } }
+    for (const s of [-1.8, 1.8]) K.box(px, py + s, b, 0.55, 0.55, 10.2, tint(0x5a3e30), { c: true });
+    K.box(px, py, b + 5.2, 5.4, 0.7, 2.8, tint(0xe8e2d2), { a: ang, c: true }); K.box(px, py, b + 8.3, 5.4, 0.7, 2.0, tint(0xc8202a), { a: ang });   // lx runs along a (north)
+    for (const fl of [0, Math.PI]) { K.plane(px - 0.42 * Math.cos(fl), py, b + 6.55, 5.6, 1.9, sign('MARKET MALL', 108, '#3a2418', '#ffffff', 'mm-py1-m67', 1024, 240), ang + Math.PI + fl);
+      K.plane(px - 0.42 * Math.cos(fl), py, b + 9.25, 5.6, 1.7, sign('Zellers', 124, '#ffffff', '#5a0008', 'mm-py2-m67', 896, 200), ang + Math.PI + fl); } }
   // m66: west + north lots, cobra lamps, HVAC, rear docks
   { const ROADS = [
       [[2524.0, -1697.9], [2529.7, -1422.8]],
@@ -1286,6 +1312,92 @@ function dressCentreStreet(scene, ground, col) {
     Lot.plant(E8, 0.5, -16, 6.4, 10, 7, 3.2);
     const [hx, hy] = E8.at(0.55, 118); Lot.shelter(hx, hy, E8.ang, ROADS);
     parkMallCars(scene, ground, col, spots, 'centre-cars');
+  }
+  K.build(scene);
+}
+
+// m67: downtown landmarks so Midtown's neighbours read as TCU Place, Scotia Centre and the Bessborough.
+function dressDowntownLandmarks(scene, ground, col) {
+  const K = new Kit({ col, ground, name: 'dt-landmarks' });
+  const gz = (x, y) => { const z = ground.at(x, y); return Number.isFinite(z) ? z : 0; };
+  const E = (a, b) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ang = Math.atan2(b[1] - a[1], b[0] - a[0]), nx = -(b[1] - a[1]) / L, ny = (b[0] - a[0]) / L;
+    return { a, b, L, ang, nx, ny, at: (f, o = 0) => [a[0] + (b[0] - a[0]) * f + nx * o, a[1] + (b[1] - a[1]) * f + ny * o] }; };
+  const brick = M('dt-tcu-brick', () => psxMaterial({ map: canvasTex(64, 64, (g, w, h) => { g.fillStyle = '#c4b09a'; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(70,50,40,0.28)'; g.fillRect(0, 0, 2, h); g.fillRect(0, h * 0.5, w, 1); }) }));
+  const stone = M('dt-bess-stone', () => psxMaterial({ map: canvasTex(64, 64, (g, w, h) => { g.fillStyle = '#d8c8a8'; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(90,70,50,0.2)'; for (let r = 0; r < 8; r++) g.fillRect(0, r * 8, w, 1); }) }));
+  const glass = M('dt-glass', () => new THREE.MeshBasicMaterial({ color: 0x8aa0b4, transparent: true, opacity: 0.55, depthWrite: false }));
+  const darkG = M('dt-dkglass', () => tint(0x2a3a4a));
+  const copper = tint(0x3d5a48), cream = tint(0xe8dcc0), cap = tint(0x3a2e24), steel = tint(0x3a3e44);
+  const sign = (t, size, color, glow, key, w = 768, h = 160) => M(key, () => new THREE.MeshBasicMaterial({ map: signTex(w, h, null, [{ t, size, color, glow, blur: 3 }], { grime: false }), transparent: true, alphaTest: 0.35, side: THREE.DoubleSide }));
+  const skin = (e, h0, mat, winH, winZ) => {
+    const base = gz(...e.at(0.5, 3));
+    const [mx, my] = e.at(0.5, 0.35);
+    K.box(mx, my, base - 0.2, e.L + 0.3, 0.5, h0, mat, { a: e.ang, c: true, rep: 3.2 });
+    if (winH) { const [wx, wy] = e.at(0.5, 0.55); K.box(wx, wy, base + winZ, e.L * 0.92, 0.12, winH, darkG, { a: e.ang }); }
+    return base;
+  };
+
+  // ---- TCU Place (35 22nd St E; renamed from the Centennial Auditorium in 2006 — 2007 state). Civic hall.
+  { const ring = [[-553.9, 1477.77], [-544.03, 1507.93], [-538.99, 1506.26], [-517.19, 1572.42], [-486.18, 1562.37], [-483.23, 1568.27], [-480.09, 1571.69], [-475.27, 1575.5], [-474.17, 1573.61], [-468.52, 1576.72], [-467.74, 1575.0], [-461.87, 1577.79], [-460.24, 1574.57], [-455.24, 1576.21], [-450.66, 1576.34], [-439.88, 1573.49], [-463.58, 1498.89], [-475.13, 1502.55], [-490.37, 1456.7], [-553.9, 1477.77]];
+    const edges = [];
+    for (let i = 0; i < ring.length - 1; i++) { const e = E(ring[i], ring[i + 1]); if (e.L > 8) edges.push(e); }
+    let nBase = 12;
+    edges.forEach(e => { nBase = gz(...e.at(0.5, 3)); skin(e, 16.2, brick, 3.2, 5.6); });
+    // fly / stage tower on the NE wing
+    K.box(-455, 1568, nBase - 0.2, 18, 16, 22.5, brick, { c: true, rep: 3 });
+    K.box(-455, 1568, nBase + 22.3, 19, 17, 0.4, cap, {});
+    // 22nd St glass lobby (north face, mid-run)
+    const N = E([-517.19, 1572.42], [-486.18, 1562.37]);
+    const bN = gz(...N.at(0.5, 3));
+    const lit = M('dt-tcu-lit', () => new THREE.MeshBasicMaterial({
+      map: canvasTex(128, 192, (g, w, h) => {
+        const grd = g.createLinearGradient(0, 0, 0, h);
+        grd.addColorStop(0, '#fffceb'); grd.addColorStop(0.35, '#ffd27a'); grd.addColorStop(1, '#e8a84a');
+        g.fillStyle = grd; g.fillRect(0, 0, w, h);
+        g.fillStyle = 'rgba(255,255,240,0.45)'; g.fillRect(8, 8, w * 0.4, 44);
+        g.strokeStyle = '#2a2e34'; g.lineWidth = 5; g.strokeRect(2, 2, w - 4, h - 8);
+        g.beginPath(); g.moveTo(w / 2, 2); g.lineTo(w / 2, h - 6); g.moveTo(2, h * 0.52); g.lineTo(w - 2, h * 0.52); g.stroke();
+        g.fillStyle = '#1a1612'; g.fillRect(0, h - 8, w, 8);
+      })
+    }));
+    for (const s of [-1, 1]) K.box(...N.at(0.5 + s * 7.2 / N.L, 2.0), bN, 0.35, 3.8, 8.2, cream, { a: N.ang });
+    K.box(...N.at(0.5, 0.9), bN, 14, 0.12, 6.8, lit, { a: N.ang });   // in front of the 16 m skin (o≈0.35, ly=0.5)
+    K.box(...N.at(0.5, 2.2), bN + 8.3, 16, 4.2, 0.3, cap, { a: N.ang });
+    K.box(...N.at(0.5, 0.55), bN + 9.2, 16, 0.4, 3.2, cream, { a: N.ang });
+    K.plane(...N.at(0.5, 0.8), bN + 10.7, 14.5, 2.6, sign('TCU PLACE', 110, '#1a1208', '#f4ecd8', 'dt-tcu', 1024, 160), N.ang + Math.PI);
+  }
+
+  // ---- Scotia Centre (2nd Ave / 22nd St; 1979 office). Still operating; dressed as the civic office block, 2007 state.
+  { const W = E([-362.18, 1460.15], [-346.39, 1510.53]), S = E([-362.18, 1460.15], [-330.61, 1450.04]), N = E([-346.39, 1510.53], [-299.59, 1495.3]);
+    const base = gz(...W.at(0.5, 3));
+    // existing mid-rise already has punched windows; a flush name board only (belt bands hid the façade)
+    K.box(...W.at(0.45, 0.55), base + 20.5, 22, 0.3, 3.4, cream, { a: W.ang });
+    K.plane(...W.at(0.45, 0.75), base + 22.1, 20, 2.6, sign('SCOTIA CENTRE', 100, '#1a1208', '#f4ecd8', 'dt-scotia', 1024, 160), W.ang + Math.PI);
+  }
+
+  // ---- The Bessborough (1935 CN hotel; 2007: Delta Bessborough). Landmark lettering uses the historic name.
+  { const cx = 100.5, cy = 1235.0, base = gz(cx, cy);
+    const turrets = [[78.9, 1235.5], [86.4, 1256.0], [128.5, 1265.3], [110.86, 1203.69]];   // last is on the south mass, not a floating low-wing corner
+    for (const [tx, ty] of turrets) {
+      const z = gz(tx, ty);
+      K.cyl(tx, ty, z + 37.5, 3.7, 5.8, stone, { c: true, seg: 8 });
+      K.cyl(tx, ty, z + 43.2, 4.2, 0.4, copper, { seg: 8 });
+      K.cyl(tx, ty, z + 43.6, 4.0, 7.2, copper, { r2: 0.15, seg: 8 });
+    }
+    // window belts on the long SW and NE flanks
+    const faces = [E([90.55, 1186.52], [78.87, 1212.75]), E([119.26, 1228.37], [110.86, 1203.69]), E([80.55, 1258.18], [92.53, 1270.88]), E([128.49, 1281.68], [135.53, 1265.3])];
+    for (const e of faces) {
+      if (e.L < 8) continue;
+      const z = gz(...e.at(0.5, 3));
+      for (const h of [8, 16, 24, 32]) K.box(...e.at(0.5, 0.45), z + h, e.L * 0.85, 0.12, 2.1, darkG, { a: e.ang });
+    }
+    // south-west entrance toward downtown
+    const EN = E([106.84, 1193.6], [90.55, 1186.52]);   // WSW along the south face so left/outward is south toward downtown
+    const zb = gz(...EN.at(0.5, 3));
+    K.box(...EN.at(0.5, 1.6), zb, 8, 3.0, 0.3, stone, { a: EN.ang });
+    K.box(...EN.at(0.5, 2.0), zb + 5.4, 10, 4.2, 0.28, copper, { a: EN.ang });
+    K.box(...EN.at(0.5, 0.4), zb, 8, 0.12, 4.6, glass, { a: EN.ang });
+    K.box(...EN.at(0.5, 1.2), zb + 18.5, 14, 0.3, 3.4, cream, { a: EN.ang });
+    K.plane(...EN.at(0.5, 1.45), zb + 20.1, 13, 2.6, sign('THE BESSBOROUGH', 96, '#1a1208', '#f4ecd8', 'dt-bess', 1024, 160), EN.ang + Math.PI);
   }
   K.build(scene);
 }
@@ -1963,6 +2075,7 @@ export function buildMalls({ scene, ground, col, INT, life, MS, player: P, props
   try { dressMarketStreet(scene, ground, col); } catch (e) { console.warn('m64 market exterior', e); }
   try { dressLawsonStreet(scene, ground, col); } catch (e) { console.warn('m65 lawson exterior', e); }
   try { dressCentreStreet(scene, ground, col); } catch (e) { console.warn('m65 centre exterior', e); }   // m64: Market Mall Preston front, Safeweigh, Zellers, terminal, pylon
+  try { dressDowntownLandmarks(scene, ground, col); } catch (e) { console.warn('m67 downtown landmarks', e); }
 
   // QA hooks
   api.goto = (id, at) => { const m = malls.find(q => q.spec.id === id); if (m) INT.swapIn(m.def, at); };
