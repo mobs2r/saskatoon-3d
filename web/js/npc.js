@@ -43,10 +43,11 @@ export function initNpc(model) {
 export const npcReady = () => !!BASE;
 
 function hash(x, y, z) { const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return s - Math.floor(s); }
-function paint(pal, zombie) {
+function paint(pal, zombie, naked) {
   const g = SKM.geometry.clone(), col = g.attributes.color, pos = g.attributes.position, itemSize = col.itemSize, arr = new Float32Array(col.count * itemSize);
   for (let i = 0; i < col.count; i++) {
     const k = KEYS[CLUSTER[i]]; let c = pal[k] || [col.getX(i), col.getY(i), col.getZ(i)];
+    if (naked && (k === 'detail' || k === 'white') && pos.getY(i) < 1.46) c = pal.skin;   // m68: no stray dark/white clothing bits on the body (face details above the chin stay)
     if (zombie && (k === 'jacket' || k === 'jeans' || k === 'collar')) {
       const h = hash(pos.getX(i) * 9, pos.getY(i) * 9, pos.getZ(i) * 9);
       if (h < 0.07) c = pal.skin;                                                    // tears showing grey skin
@@ -70,6 +71,9 @@ function variant(kind, o = {}) {
     }
     return R(variants.zombie);
   }
+  if (o.naked) {   // m68: naturists — every clothing cluster painted skin; the model has no nipples/genitals, leaf geometry covers the rest (naturists.js). Cached per skin+hair.
+    const key = (o.skin ?? 0) + '|' + (o.hairc ?? 0), sk = hex(o.skin ?? 0xe0b8a0); variants.naked ||= {};
+    return variants.naked[key] ||= paint({ skin: sk, hair: hex(o.hairc ?? 0x4a3020), jacket: sk, jeans: sk, boots: sk, collar: sk }, false, true); }
   const custom = o.coat != null || o.skin != null || o.pants != null || o.hairc != null;
   if (custom || variants.civ.length < 10) {
     const pal = { skin: hex(o.skin ?? R(PALETTE.skin)), hair: hex(o.hairc ?? R(PALETTE.hair)), jacket: hex(o.coat ?? R(PALETTE.parka)), jeans: hex(o.pants ?? R(PALETTE.jeans)), boots: hex(R(PALETTE.boots)), collar: hex(R(PALETTE.collar)) };
@@ -96,6 +100,7 @@ export function makeRigged(kind, o = {}) {
     if (o.vest) add(bones.spine_03, new THREE.BoxGeometry(0.4, 0.34, 0.3), mat(0xf07818), [0, 1.32, 0.0]);
     if (o.fitted) { add(head, new THREE.SphereGeometry(0.118, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.5), mat(o.fitted), [0, 1.73, 0.0]); add(head, new THREE.BoxGeometry(0.2, 0.014, 0.12), mat(o.fitted), [0, 1.735, 0.15]); }   // m24: fitted cap, flat brim
     if (o.tee) add(bones.spine_03, new THREE.BoxGeometry(0.15, 0.3, 0.02), mat(o.tee), [0, 1.3, 0.125]);   // m24: tee showing between open jacket fronts
+    if (o.beard) add(head, new THREE.BoxGeometry(0.13, 0.11, 0.06), mat(o.beard), [0, 1.575, 0.1]);   // m68: a full beard (naturist elder)
     if (o.chain) { add(bones.neck_01, new THREE.TorusGeometry(0.095, 0.011, 4, 14).rotateX(Math.PI / 2.6), mat(0xd8b040), [0, 1.43, 0.04]); add(bones.spine_03, new THREE.BoxGeometry(0.05, 0.06, 0.015), mat(0xe8c050), [0, 1.355, 0.14]); }   // m24: gold chain + pendant
   } else if (Math.random() < 0.2) add(head, new THREE.SphereGeometry(0.115, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.55), mat(R([0x3a3a34, 0x4a2a22, 0x2a3040])), [0, 1.735, 0]);
   let gun = null; if (o.gun) { gun = add(bones.hand_r, new THREE.BoxGeometry(0.78, 0.075, 0.055), mat(0x1a1612), [-0.98, 1.43, 0.0]);

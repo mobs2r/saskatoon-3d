@@ -24,6 +24,7 @@ export const FACTIONS = {
   v_golf: { name: 'Golf USA', turf: 'golf & sports (a Klaus Veen joint)', color: '#4ab06a', vendor: true },
   v_tom: { name: "Vlad Norton's", turf: 'coffee & donuts', color: '#c8302a', vendor: true },
   v_063: { name: '0.63', turf: 'convenience stores', color: '#f08020', vendor: true },
+  naturists: { name: 'Bare Bum Beach Naturists', turf: 'the West beach (a small camp of leaf-clad sun worshippers)', color: '#e8a838', blurb: 'Friendly, tanned and unbothered. They kept the beach, the fire and the volleyball net going after the fall, and they will trade you a driftwood favour. Maple leaves are mandatory.' },
   kestrel: { name: 'Task Force Kestrel', turf: 'Buckwold Bridge deck (military base of operations)', color: '#7a8a4a' },   // fictional military unit; hostile once provoked
 };
 export const Save = {

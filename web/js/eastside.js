@@ -928,7 +928,8 @@ K.box(x, y, z, lx, ly, h, wm, { a, c: true, rep: 3 }); K.box(x, y, z + h, lx + 0
         const d = j + 0.55 * Math.sin(s / 13 + j * 0.7);
         const [x, y] = at(s, d), z = Math.max(0.18, ground.at(x, y) + 0.05 + nZ(x, y));
         const wet = Math.max(0, Math.min(1, 1 - (d + 0.5) / 5));   // m48: only a thin pale-wet edge, no dark mid-shore band
-        pos.push(x, z, -y); uv.push((x * 0.574 + y * 0.819) / 17, (-x * 0.819 + y * 0.574) / 17); colA.push(1.08 - 0.10 * wet, 1.04 - 0.06 * wet, 0.96 - 0.02 * wet);
+        const SWB = s >= 33300 && s <= 39000 ? [1.6, 1.55, 1.42] : [1, 1, 1];   // m68: the SW beach shelf (naturist camp) read as dark cobble; lift the dress to sand
+        pos.push(x, z, -y); uv.push((x * 0.574 + y * 0.819) / 17, (-x * 0.819 + y * 0.574) / 17); colA.push((1.08 - 0.10 * wet) * SWB[0], (1.04 - 0.06 * wet) * SWB[1], (0.96 - 0.02 * wet) * SWB[2]);
       }
       if (prevN === n) { const b0 = pos.length / 3 - n, a0 = b0 - n; for (let j = 0; j < nD; j++) idx.push(a0 + j, b0 + j, a0 + j + 1, a0 + j + 1, b0 + j, b0 + j + 1); }
       prevN = n;
@@ -944,6 +945,7 @@ K.box(x, y, z, lx, ly, h, wm, { a, c: true, rep: 3 }); K.box(x, y, z + h, lx + 0
     for (let s = 17000; s <= L + 0.1; s += 3) {   // m46: start after the north-join cap so grass doesn't paint a green wedge in the sea
       const t = typeAt(Math.min(s, L - 0.01)), d0 = t === 'beach' ? 26 : t === 'bank' ? 14 : 0;
       if (d0 <= 0) { prevN = 0; continue; }
+      if (s > 38700 && s < 41000) { prevN = 0; continue; }   // m68: no grass fan across the SW river-mouth estuary (it folded into a flat green patch with a spike)
       { const mid = at(s, d0 + 80); if (inShorePt(mid[0], mid[1])) { prevN = 0; continue; } }   // m52: kill iso-d grass rings; shorePatch is the dress here
       const d1 = d0 + 200, nD = 20, n = nD + 1, step = (d1 - d0) / nD;
       for (let j = 0; j <= nD; j++) {

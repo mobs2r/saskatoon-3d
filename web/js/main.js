@@ -95,6 +95,7 @@ import { loadRoadFix, applyRoadJoins, applyRamps, withApronPress } from './roadf
 import { initShooter } from './shooter.js';
 import { installFactionJobs } from './factionjobs.js';
 import { buildFarms } from './farms.js';
+import { buildNaturists } from './naturists.js';   // m68: Bare Bum Beach naturist camp (West beach)
 import { loadEast, installEastGround, prepEastCoast, buildEastSide, FINE as EAST_FINE } from './eastside.js';
 import { FEATURES as FLAGS } from './features.js';
 import { buildBus } from './bus.js';
@@ -617,6 +618,7 @@ async function main() {
     try { const LV = buildLeaves({ scene, ground, player, inLane: PROPSM?.inLane }); (window.__TICKS ||= []).push(dt => LV.update(dt)); } catch (e) { console.warn('leaves', e); } }
   try { const AP = buildAmbPeds({ scene, life: LIFE, makePerson, col, ground }); if (AP) (window.__TICKS ||= []).push(dt => AP.update(dt)); } catch (e) { console.warn('ambpeds', e); }
   try { const JOBS = installFactionJobs({ MS, life: LIFE, ground }); window.__JOBS = JOBS; MS?.gate?.(); } catch (e) { console.warn('factionjobs', e); }   // t359u: six faction jobs
+  if (EASTD && !Q.has('nonat')) try { const NATS = buildNaturists({ scene, ground, col, life: LIFE, MS, E: EASTD }); if (NATS) (window.__TICKS ||= []).push(dt => NATS.update(dt)); } catch (e) { console.warn('naturists', e); }   // m68
   installSideQuests({ MS, life: LIFE }).then(d => { window.__SQ = d; MS?.gate?.(); }).catch(e => console.warn('sidequests', e));   // M13: eight East-side side quests
   // M6c: split the merged city-sized static meshes into culled 220 m chunks + fog-distance cull (was ~9 M tris every frame)
   let CHUNK = null; if (new URLSearchParams(location.search).get('chunk') !== '0') try { const inGrp = (o, nm) => { for (let q = o; q; q = q.parent) if (nm.includes(q.name)) return true; return false; };
