@@ -12,6 +12,7 @@ import { psxMaterial } from './psx.js';
 import { makePerson } from './life.js';
 import { makeClown } from './clowns.js';
 import { guildPerson } from './marquee.js';
+import { SETS } from './setpieces.js';
 
 const MM = new Map(); const pm = (c) => { let m = MM.get(c); if (!m) MM.set(c, m = psxMaterial({ tint: c })); return m; };
 const ZONES = [
@@ -37,7 +38,8 @@ function bannerMesh(name = '', who = '') {   // m73g/h: a big cream banner on a 
   g.font = 'bold 22px Questrial, sans-serif'; lines.slice(0, 3).forEach((l, k) => g.fillText(l, 128, 292 + k * 24));
   const T = new THREE.CanvasTexture(c); T.colorSpace = THREE.SRGBColorSpace; T.magFilter = THREE.NearestFilter;
   const grp = new THREE.Group(); const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 9.0, 6), pm(0x2e2e2e)); pole.position.y = 4.5; grp.add(pole);
-  const cloth = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 3.0, 6, 1), new THREE.MeshBasicMaterial({ map: T, side: THREE.DoubleSide })); cloth.position.set(1.1, 7.0, 0); grp.add(cloth); grp.userData.cloth = cloth;
+  // m73i: two front-facing planes back to back (one rotated 180°) so the text reads the right way round from BOTH sides (a DoubleSide plane shows the back mirrored)
+  const cloth = new THREE.Group(); const cm = new THREE.MeshBasicMaterial({ map: T }); const fr = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 3.0, 6, 1), cm); fr.position.z = 0.012; const bk = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 3.0, 6, 1), cm); bk.rotation.y = Math.PI; bk.position.z = -0.012; cloth.add(fr, bk); cloth.position.set(1.1, 7.0, 0); grp.add(cloth); grp.userData.cloth = cloth;
   const ring = new THREE.Mesh(new THREE.RingGeometry(1.0, 1.55, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xe8b848, transparent: true, opacity: 0.55, depthWrite: false })); ring.position.y = 0.06; grp.add(ring);
   const lc = document.createElement('canvas'); lc.width = 512; lc.height = 96; const l = lc.getContext('2d'); l.font = 'bold 44px Questrial, sans-serif'; l.textAlign = 'center'; l.lineWidth = 8; l.strokeStyle = '#000'; l.strokeText(`TAKEN · ${name.toUpperCase()}`, 256, 62, 500); l.fillStyle = '#ffe2a0'; l.fillText(`TAKEN · ${name.toUpperCase()}`, 256, 62, 500);
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(lc), transparent: true })); sp.scale.set(7.2, 1.35, 1); sp.position.y = 9.9; grp.add(sp);
@@ -72,24 +74,42 @@ export function buildTurf(CL) {
   function spawnFoe(z, x, y, lt = false) { const [px, py] = freeAt(x, y); const g = makeFoe(z.d.fac, lt); const n = life?.addNpc(g, px, py, { role: 'guard', range: z.d.r + 10, yaw: Math.random() * 6 });
     if (!n) return null; const u = n.userData; Object.assign(u, { faction: z.d.fac, hostile: true, turf: z.d.id, hp: lt ? 10 : 4, clown: z.d.fac === 'clowns' || undefined, name: lt ? `${z.d.who} lieutenant` : undefined });
     if (lt) n.scale.setScalar(1.08); return n; }
-  // the banner / tribute point: the nearest clear, off-road spot to the zone centre (never in a lane, never inside a collider)
-  function bannerSpot(z) { const [cx, cy] = z.d.c, c = CL.col; const clear = (x, y) => { for (const [dx, dy] of [[0, 0], [1.6, 0], [-1.6, 0], [0, 1.6], [0, -1.6]]) if (roadAt(x + dx, y + dy) != null) return false;
+  // m73i: street trees (window.__S.trees = [x, y, z, species, scale, rot]) — the banner pole and the set pieces keep out from under their canopy
+  let TG = null, TN = -1; const treeGrid = () => { const T = window.__S?.trees; if (!T?.length) return null; if (TG && TN === T.length) return TG; TG = new Map(); TN = T.length; for (const t of T) { const k = Math.floor(t[0] / 10) + ',' + Math.floor(t[1] / 10); (TG.get(k) || TG.set(k, []).get(k)).push(t); } return TG; };
+  const treeD = (x, y) => { const g = treeGrid(); if (!g) return 99; let m = 99, ix = Math.floor(x / 10), iy = Math.floor(y / 10); for (let a = ix - 1; a <= ix + 1; a++) for (let b = iy - 1; b <= iy + 1; b++) for (const t of g.get(a + ',' + b) || []) { const d = Math.hypot(x - t[0], y - t[1]) - (2.4 * (t[4] || 1) + 0.8); if (d < m) m = d; } return m; };   // distance past the canopy edge (negative = under it)
+  // the banner / tribute point: the nearest clear, off-road spot to the zone centre (never in a lane, never inside a collider, never under a tree)
+  function bannerSpot(z, tm = 1.6) { const [cx, cy] = z.d.c, c = CL.col; const clear = (x, y) => { for (const [dx, dy] of [[0, 0], [1.6, 0], [-1.6, 0], [0, 1.6], [0, -1.6]]) if (roadAt(x + dx, y + dy) != null) return false;
+      if (treeD(x, y) < tm) return false;
       if (c) for (const o of c.query(x, y)) { if (o.t === 1) { if (Math.hypot(x - o.x, y - o.y) < (o.r || 0.5) + 1.4) return false; } else if (o.t === 0 && distSeg(x, y, o) < 1.6) return false; } return true; };
-    // m73h: from the spot, how many of 16 rays reach a road within 14 m without crossing a roof-height wall/prop? (a banner you can see from the street)
-    const tall = (px, py) => { if (c) for (const o of c.query(px, py)) { if ((o.zTop ?? 99) < 2.6) continue; if (o.t === 1 ? Math.hypot(px - o.x, py - o.y) < (o.r || 0.5) + 0.2 : (o.t === 0 && distSeg(px, py, o) < 0.5)) return true; } return false; };
+    // m73h: from the spot, how many of 16 rays reach a road within 14 m without crossing a roof-height wall/prop or a tree canopy? (a banner you can see from the street)
+    const tall = (px, py) => { if (treeD(px, py) < 0.2) return true; if (c) for (const o of c.query(px, py)) { if ((o.zTop ?? 99) < 2.6) continue; if (o.t === 1 ? Math.hypot(px - o.x, py - o.y) < (o.r || 0.5) + 0.2 : (o.t === 0 && distSeg(px, py, o) < 0.5)) return true; } return false; };
     const rays = (x, y) => { let n = 0, vp = null, vd = 99; for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a); for (let s = 1.5; s <= 14; s += 1) { const px = x + ca * s, py = y + sa * s; if (tall(px, py)) break; if (roadAt(px, py) != null) { n++; if (s < vd && s >= 3) { vd = s; vp = [x + ca * (s + 1.2), y + sa * (s + 1.2)]; } break; } } } return { n, vp }; };
     let fb = null, tries = 0;
     for (let r = 0; r <= 44; r += 2) for (let k = 0; k < (r ? 16 : 1); k++) { const a = k / 16 * Math.PI * 2 + r * 0.37, x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r; if (!clear(x, y)) continue; fb ||= [x, y, null]; if (++tries > 45) break;
       const q = rays(x, y); if (q.n >= 2 && q.vp) { z.vp = q.vp; return [x, y]; } if (q.vp && !fb[2]) fb = [x, y, q.vp]; }
     if (fb) { z.vp = fb[2]; return [fb[0], fb[1]]; }
+    if (tm > -9) return bannerSpot(z, tm > 1 ? 0.2 : tm > 0 ? -1.2 : -99);   // no spot clear of the canopy: relax the tree margin in steps (1.6 → 0.2 → -1.2 → anywhere)
     return [cx, cy]; }
+  // m73i: set-piece lot — a clear off-road patch (no road within 6 m, no collider within 6 m, off the canopy, 9+ m from the banner), facing the nearest street
+  function setSpot(z) { const [cx, cy] = z.d.c, c = CL.col; const bad = (x, y) => { let s = 0;
+      for (let k = 0; k < 8; k++) for (const r of [3, 6]) { const px = x + Math.cos(k * 0.785) * r, py = y + Math.sin(k * 0.785) * r; if (roadAt(px, py) != null) s += 10; if (treeD(px, py) < -0.5) s += 0.4; if (c) for (const o of c.query(px, py)) { if (o.t === 1 ? Math.hypot(px - o.x, py - o.y) < (o.r || 0.5) + 0.6 : (o.t === 0 && distSeg(px, py, o) < 0.8)) { s += 4; break; } } }
+      if (roadAt(x, y) != null) s += 30; if (treeD(x, y) < 0) s += 3; if (c) for (const o of c.query(x, y)) if (o.t === 1 ? Math.hypot(x - o.x, y - o.y) < (o.r || 0.5) + 1.2 : (o.t === 0 && distSeg(x, y, o) < 1.4)) s += 8;
+      const bd = Math.hypot(x - z.bp[0], y - z.bp[1]); if (bd < 9) s += (9 - bd) * 2; return s; };
+    let best = null; for (let r = 0; r <= z.d.r * 1.15; r += 4) for (let k = 0; k < (r ? Math.max(6, Math.round(r / 2.2)) : 1); k++) { const a = k / Math.max(6, Math.round(r / 2.2)) * Math.PI * 2 + r * 0.7, x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r, sc = bad(x, y) + r * 0.08; if (!best || sc < best[2]) best = [x, y, sc]; if (best[2] < 0.5) break; }
+    if (!best) return null; const [x, y] = best; let yaw = 0, found = false; for (let r = 4; r <= 34 && !found; r += 2) for (let k = 0; k < 24; k++) { const a = k / 24 * Math.PI * 2; if (roadAt(x + Math.cos(a) * r, y + Math.sin(a) * r) != null) { yaw = Math.atan2(Math.cos(a), -Math.sin(a)); found = true; break; } }
+    return { x, y, yaw, score: +best[2].toFixed(1) }; }
   for (const z of Z) {
     z.bp = bannerSpot(z);
     if (z.d.post) checkpointPost(scene, ground, z.d.post[0], z.d.post[1]);   // off-road corner lot, 4.6 m clear of the kerb (offline check vs OSM)
     const b = bannerMesh(z.d.name, z.d.who); b.position.copy(V(z.bp[0], z.bp[1], ground.at(z.bp[0], z.bp[1]))); b.visible = owned(z); scene.add(b); z.banner = b;
-    CL.addAct({ x: z.bp[0], y: z.bp[1], r: 2.6, when: () => owned(z) && z.phase === 'idle', label: () => `E — collect tribute · ${z.d.name} (${fmt(Math.floor(C.turf[z.d.id].till || 0))} caps)`,
+    z.act = CL.addAct({ x: z.bp[0], y: z.bp[1], r: 2.6, when: () => owned(z) && z.phase === 'idle', label: () => `E — collect tribute · ${z.d.name} (${fmt(Math.floor(C.turf[z.d.id].till || 0))} caps)`,
       do: () => { const s = C.turf[z.d.id], n = Math.floor(s.till || 0); if (n <= 0) { CL.pop('No tribute yet'); return; } s.till -= n; caps.add(n); CL.pop(`+${fmt(n)} caps tribute from ${z.d.name}`, '#ffe2a0'); } });
   }
+  // m73i: once the street trees are known (window.__S is published after the world is built) re-seat each banner clear of the canopy and raise the zone's set piece
+  let placed = false, waitN = 0;
+  function relocate() { if (placed) return; if (!treeGrid() && ++waitN < 240) return; placed = true;
+    for (const z of Z) { const old = z.bp; z.vp = null; z.bp = bannerSpot(z); z.banner.position.copy(V(z.bp[0], z.bp[1], ground.at(z.bp[0], z.bp[1]))); if (z.act) { z.act.x = z.bp[0]; z.act.y = z.bp[1]; } z.treeClear = +Math.min(99, treeD(z.bp[0], z.bp[1])).toFixed(1); void old;
+      const mk = SETS[z.d.id]; if (mk && !z.d.post) { try { const sp = setSpot(z); if (sp) { const g = mk(); g.position.copy(V(sp.x, sp.y, ground.at(sp.x, sp.y))); g.rotation.y = sp.yaw; scene.add(g); z.set = { x: sp.x, y: sp.y, yaw: sp.yaw, score: sp.score, g }; } } catch (e) { console.warn('set piece', z.d.id, e); } } } }
   function muster(z) { z.phase = 'contest'; z.def = []; const [cx, cy] = z.d.c; for (let i = 0; i < z.d.n; i++) { const a = i / z.d.n * Math.PI * 2, r = z.d.r * (0.35 + Math.random() * 0.5); const n = spawnFoe(z, cx + Math.cos(a) * r, cy + Math.sin(a) * r); n && z.def.push(n); }
     const lt = spawnFoe(z, cx + 2, cy + 1, true); lt && z.def.push(lt); CL.pop(`${z.d.who} TURF — ${z.d.name}: take it${z.d.note ? ' ' + z.d.note : ''}`, '#ff8060'); }
   function wave(z, k) { const [cx, cy] = z.d.c; for (let i = 0; i < k; i++) { const a = Math.random() * Math.PI * 2; const n = spawnFoe(z, cx + Math.cos(a) * (z.d.r + 25), cy + Math.sin(a) * (z.d.r + 25)); n && z.wave.push(n); } CL.pop(`Counter-attack — hold ${z.d.name}!`, '#ff6040'); }
@@ -99,6 +119,7 @@ export function buildTurf(CL) {
     z.banner.visible = true; z.wave.length = 0; CL.save(); CL.pop(`TURF TAKEN — ${z.d.name} (${Z.filter(q => owned(q)).length}/${Z.length} zones yours)`, '#ffe2a0'); }
   const API = { Z, ZONES, get count() { return Z.filter(q => owned(q)).length; }, muster, capture, wave, get fighting() { return Z.some(z => z.phase === 'contest' || z.phase === 'hold' || z.phase === 'defend'); },
     update(dt) {
+      relocate();
       const t = now(), inside = !!CL.INT?.inside || !!CL.PH?.state?.inside; let show = null;
       for (const z of Z) { const [cx, cy] = z.d.c, d = Math.hypot(P.p.x - cx, P.p.y - cy);
         if (z.banner.visible) z.banner.userData.cloth.rotation.y = Math.sin(t / 700 + cx) * 0.25;

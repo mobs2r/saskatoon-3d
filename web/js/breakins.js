@@ -11,6 +11,7 @@ import { V } from './world.js';
 import { ITEMS } from './items.js';
 import { KINDS } from './containers.js';
 import { makePerson } from './life.js';
+import { dressHouse } from './furnish.js';
 
 const HOT = {
   'Wii Console': { w: 2, h: 1, kg: 1.2, $: 180, desc: 'Nintendo Wii, still in its stand. Somebody\'s Christmas, 2008.' },
@@ -54,7 +55,7 @@ export async function buildBreakIns(CL) {
       K.floor(1.0, 1.0, 4.2, 3.2, 0.01, M(0x7a3a2a), 1);
       K.box(2.6, 0.55, 0, 2.2, 0.85, 0.42, M(0x5a6a4a), { c: 'solid', top: true }); K.box(2.6, 0.2, 0.42, 2.2, 0.22, 0.45, M(0x4e5c40), { c: 'solid' });
       K.box(2.6, 1.9, 0, 1.1, 0.6, 0.4, M(0x6a4a30), { c: 'solid', top: true });
-      K.box(2.6, 3.9, 0, 1.6, 0.5, 0.6, M(0x3a2a1e), { c: 'solid', top: true }); K.box(2.6, 3.95, 0.6, 0.75, 0.55, 0.6, M(0x1e1e22), {}); K.plane(2.6, 3.66, 0.92, 0.56, 0.42, M(0x3a5a6a), Math.PI);
+      K.box(2.6, 3.9, 0, 1.6, 0.5, 0.6, M(0x3a2a1e), { c: 'solid', top: true });   // stand (the CRT is furnish.js)
       K.box(1.95, 3.85, 0.6, 0.35, 0.25, 0.08, M(0xe8e8e8), {});   // a white Wii on the stand
       LOOTS.push({ kind: 'av', u: 2.6, v: 3.9, z: 0, name: 'Entertainment unit' });
       K.cyl(0.5, 3.9, 0, 0.12, 1.6, M(0x2a2a2a), {}); K.cyl(0.5, 3.9, 1.6, 0.25, 0.3, M(0xe8d8b0), { r2: 0.15 });
@@ -74,8 +75,9 @@ export async function buildBreakIns(CL) {
       K.box(9.9, 7.0, 0, 1.0, 1.9, 0.45, M(0xe8e4dc), { c: 'solid', top: true }); K.box(9.9, 7.0, 0.45, 1.0, 1.9, 0.06, M(0x3a7a3a), {});
       K.box(7.6, 7.5, 0, 1.2, 0.6, 0.74, M(0x8a7a5a), { c: 'solid', top: true }); K.box(7.6, 7.6, 0.74, 0.45, 0.4, 0.38, M(0xd8d0c0), {});
       LOOTS.push({ kind: 'desk', u: 7.6, v: 7.5, z: 0, name: 'Desk' });
+      dressHouse(K, M, 'house');   // m73i furnishings
       return { spawn: [5.5, 1.0, Math.PI / 2], exits: [{ u: 5.5, v: 0.35, label: 'FRONT DOOR', sub: 'BACK OUTSIDE' }] };
-    }, { lights: [[0.5, 3.9, 1.8, 0xffd49a, 5.5, 1], [8.4, 2.4, 2.45, 0xfff0d0, 6.5, 0], [5.7, 6.2, 2.45, 0xffe8c0, 4.5, 0], [2.3, 6.3, 2.45, 0xffe0b0, 5.0, 0], [9.3, 6.3, 2.45, 0xffe0b0, 5.0, 0.35]], res: [3.6, 2.2, 0], shots: { living: { p: [9.6, 0.9, 1.75], l: [2.8, 3.2, 0.9] }, bed: { p: [0.8, 4.0, 1.7], l: [3.8, 7.4, 0.7] } } });
+    }, { lights: [[0.5, 3.9, 1.8, 0xffd49a, 5.5, 1], [8.4, 2.4, 2.45, 0xfff0d0, 6.5, 0], [5.7, 6.2, 2.45, 0xffe8c0, 4.5, 0], [2.3, 6.3, 2.45, 0xffe0b0, 5.0, 0], [9.3, 6.3, 2.45, 0xffe0b0, 5.0, 0.35]], res: [3.6, 2.2, 0], shots: { living: { p: [9.6, 0.9, 1.75], l: [2.8, 3.2, 0.9] }, tv: { p: [2.6, 1.25, 1.3], l: [2.6, 3.9, 0.85] }, kitchen: { p: [7.0, 0.75, 1.65], l: [10.3, 2.5, 1.0] }, bed: { p: [0.8, 4.0, 1.7], l: [3.8, 7.4, 0.7] } } });
   // ---------- m73h: two more 2009 Saskatoon house layouts (the bungalow above is the third) ----------
   // Two-storey (1912 Nutana/Buena Vista foursquare, 8.6 × 9 m): front door into the living room, stairs up the left side to three rooms.
   layout('two', [W2 + 2, D2 + 2], (zr) => zr > 1.5 ? 5.3 : 2.7, (K, LY) => {
@@ -91,7 +93,7 @@ export async function buildBreakIns(CL) {
     K.floor(3.6, 0.8, 7.6, 3.8, 0.01, M(0x7a3a2a), 1);
     K.box(5.0, 2.3, 0, 0.9, 2.2, 0.45, M(0x5a6a4a), { c: 'solid', top: true }); K.box(4.6, 2.3, 0.45, 0.2, 2.2, 0.45, M(0x4e5c40), { c: 'solid' });
     K.box(6.5, 2.3, 0, 0.6, 1.1, 0.4, M(0x6a4a30), { c: 'solid', top: true });
-    K.box(W - 0.4, 2.3, 0, 0.6, 1.5, 0.5, M(0x3a2a1e), { c: 'solid', top: true }); K.box(W - 0.45, 2.3, 0.5, 0.5, 0.65, 0.5, M(0x1e1e22), {}); K.box(W - 0.74, 2.3, 0.55, 0.04, 0.55, 0.4, M(0x3a5a6a), {}); K.box(W - 0.5, 1.6, 0.5, 0.25, 0.35, 0.08, M(0xe8e8e8), {});
+    K.box(W - 0.4, 2.3, 0, 0.6, 1.5, 0.5, M(0x3a2a1e), { c: 'solid', top: true }); K.box(W - 0.5, 1.6, 0.5, 0.25, 0.35, 0.08, M(0xe8e8e8), {});
     LO.push({ kind: 'av', u: W - 0.4, v: 2.3, z: 0, name: 'Entertainment unit' });
     K.cyl(2.1, 0.5, 0, 0.12, 1.6, M(0x2a2a2a), {}); K.cyl(2.1, 0.5, 1.6, 0.25, 0.3, M(0xe8d8b0), { r2: 0.15 });
     // kitchen (back right) + dining table; den (back left)
@@ -110,10 +112,11 @@ export async function buildBreakIns(CL) {
     K.box(7.8, 7.9, ZU, 1.0, 1.9, 0.45, M(0xe8e4dc), { c: 'solid', top: true }); K.box(7.8, 7.9, ZU + 0.45, 1.0, 1.9, 0.06, M(0x3a7a3a), {});
     K.box(3.6, 8.5, ZU, 1.2, 0.6, 0.74, M(0x8a7a5a), { c: 'solid', top: true }); K.box(3.6, 8.6, ZU + 0.74, 0.45, 0.4, 0.38, M(0xd8d0c0), {}); LO.push({ kind: 'desk', u: 3.6, v: 8.5, z: ZU, name: 'Desk' });
     K.box(0.4, 7.5, ZU, 0.35, 1.2, 1.5, M(0x4a3420), { c: 'solid' });
+    dressHouse(K, M, 'two');
     return { spawn: [4.3, 1.0, Math.PI / 2], exits: [{ u: 4.3, v: 0.35, label: 'FRONT DOOR', sub: 'BACK OUTSIDE' }] };
   }, {
     lights: [[W2 - 1.0, 2.2, 2.3, 0xffd49a, 6, 1], [6.0, 7.0, 2.3, 0xfff0d0, 6.5, 0], [1.2, 7.0, 2.3, 0xffe8c0, 5, 0], [5.5, 1.8, 5.0, 0xffe0b0, 5.5, 0.35], [4.0, 7.2, 5.0, 0xffe0b0, 5, 0.35]],
-    res: [3.6, 2.4, 0], shots: { living: { p: [2.2, 0.8, 1.8], l: [7.8, 2.6, 0.8] }, kitchen: { p: [3.5, 5.0, 1.75], l: [6.6, 8.2, 0.9] }, upper: { p: [3.0, 3.3, 4.5], l: [6.4, 0.9, 3.3] } } });
+    res: [3.6, 2.4, 0], shots: { living: { p: [2.2, 0.8, 1.8], l: [7.8, 2.6, 0.8] }, tv: { p: [3.3, 2.3, 1.4], l: [8.2, 2.3, 0.85] }, kitchen: { p: [3.5, 5.0, 1.75], l: [6.6, 8.2, 0.9] }, upper: { p: [3.0, 3.3, 4.5], l: [6.4, 0.9, 3.3] } } });
   // Split-level (1960s–70s, 10.4 × 9.6 m): the entry level (living + kitchen) with a half-flight up to two bedrooms and a half-flight down to a rec room + laundry.
   layout('split', [W3 + 2, D3 + 2], (zr) => zr > 0.6 ? 3.8 : zr < -0.9 ? 1.0 : 2.6, (K, LY) => {
     const M = (c) => K.mat(c), wm = LY.wallMat, LO = LY.LOOTS, W = W3, D = D3, ceilM = M(0xe8e4dc), thin = { t: 0.12 }, ZU = 1.4, ZL = -1.4;
@@ -129,7 +132,7 @@ export async function buildBreakIns(CL) {
     K.stairs(7.5, 6.2, -Math.PI / 2, 1.2, 5, 0.28, 0.28, M(0x6a5a4a), ZL);   // down half-flight: rec room (v 6.2, z -1.4) ← main (v 4.8)
     // entry level: living (u 0..5.4) with the entertainment unit on the west wall, kitchen (u 5.8..W)
     K.floor(0.8, 0.6, 4.4, 3.2, 0.01, M(0x7a3a2a), 1);
-    K.box(0.35, 1.8, 0, 0.6, 1.5, 0.5, M(0x3a2a1e), { c: 'solid', top: true }); K.box(0.4, 1.8, 0.5, 0.5, 0.65, 0.5, M(0x1e1e22), {}); K.box(0.71, 1.8, 0.55, 0.04, 0.55, 0.4, M(0x3a5a6a), {}); K.box(0.45, 1.2, 0.5, 0.25, 0.35, 0.08, M(0xe8e8e8), {});
+    K.box(0.35, 1.8, 0, 0.6, 1.5, 0.5, M(0x3a2a1e), { c: 'solid', top: true }); K.box(0.45, 1.2, 0.5, 0.25, 0.35, 0.08, M(0xe8e8e8), {});
     LO.push({ kind: 'av', u: 0.35, v: 1.8, z: 0, name: 'Entertainment unit' });
     K.box(3.3, 1.8, 0, 0.9, 2.2, 0.45, M(0x5a6a4a), { c: 'solid', top: true }); K.box(3.7, 1.8, 0.45, 0.2, 2.2, 0.45, M(0x4e5c40), { c: 'solid' }); K.box(1.9, 1.8, 0, 0.6, 1.1, 0.4, M(0x6a4a30), { c: 'solid', top: true });
     K.cyl(4.9, 0.6, 0, 0.12, 1.6, M(0x2a2a2a), {}); K.cyl(4.9, 0.6, 1.6, 0.25, 0.3, M(0xe8d8b0), { r2: 0.15 });
@@ -149,10 +152,11 @@ export async function buildBreakIns(CL) {
     K.box(8.0, 9.1, ZL, 2.2, 0.9, 0.45, M(0x6a4a5a), { c: 'solid', top: true }); K.box(W - 0.4, 7.9, ZL, 0.6, 1.2, 0.5, M(0x3a2a1e), { c: 'solid', top: true });
     K.box(6.3, 9.2, ZL, 0.7, 0.7, 0.9, M(0xf0f0ea), { c: 'solid' }); K.box(7.2, 9.25, ZL, 0.7, 0.7, 0.9, M(0xe8e4dc), { c: 'solid' });
     K.box(6.2, 7.0, ZL, 0.5, 0.9, 1.0, M(0xd8d0c0), { c: 'solid' }); LO.push({ kind: 'cabinet', u: 6.2, v: 7.0, z: ZL, name: 'Laundry cabinet' });
+    dressHouse(K, M, 'split');
     return { spawn: [4.8, 1.0, Math.PI / 2], exits: [{ u: 4.8, v: 0.35, label: 'FRONT DOOR', sub: 'BACK OUTSIDE' }] };
   }, {
     lights: [[1.5, 1.8, 2.3, 0xffd49a, 6, 1], [8.4, 2.4, 2.3, 0xfff0d0, 6, 0], [3.6, 6.0, 3.4, 0xffe0b0, 5, 0.35], [7.5, 8.0, 0.7, 0xffe8c0, 5, 0.35], [3.6, 8.2, 3.4, 0xffe0b0, 5, 0.35]],
-    res: [2.6, 1.8, 0], shots: { living: { p: [4.6, 0.8, 1.7], l: [0.8, 2.0, 0.8] }, upper: { p: [2.2, 5.0, 3.0], l: [4.4, 6.5, 2.0] }, lower: { p: [6.1, 6.7, 0.3], l: [8.0, 9.0, -0.9] } } });
+    res: [2.6, 1.8, 0], shots: { living: { p: [4.6, 0.8, 1.7], l: [0.8, 2.0, 0.8] }, kitchen: { p: [6.2, 0.7, 1.7], l: [10.0, 2.6, 1.0] }, rectv: { p: [7.2, 7.0, -0.2], l: [10.0, 7.9, -0.75] }, upper: { p: [2.2, 5.0, 3.0], l: [4.4, 6.5, 2.0] }, lower: { p: [6.1, 6.7, 0.3], l: [8.0, 9.0, -0.9] } } });
   // lights (the PSX point-light slots, only while you're inside the house): the living-room lamp is always left on; the others are on only when someone's home — an empty house at night is dim, not black
   for (const LY of LAYS) for (const [u, v, z, c, r, always] of LY.lights) CL.DAY?.addLight?.({ pos: () => LY.def.O ? V(LY.def.O.x + u, LY.def.O.y + v, LY.def.O.h + z) : null, col: new THREE.Color(c).multiplyScalar(1.1), r,
     k: () => INT.inside !== LY.def ? 0 : always === 1 ? 1 : (cur && C.bi[cur.id]?.home) ? 1 : always });
