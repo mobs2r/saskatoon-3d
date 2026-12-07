@@ -18,8 +18,15 @@ const ZONES = [
   { id: 't_omerta', fac: 'marquee', name: 'Broadway Theatre block', who: 'THE OMERTA', c: [236, 371], r: 30, n: 6, rep: { marquee: -30, lanewatch: 15, civ: 5 }, heat: 1 },
   { id: 't_kestrel', fac: 'kestrel', name: 'Idylwyld Checkpoint', who: 'TASK FORCE KESTREL', c: [-648, 1584], r: 30, n: 6, rep: { kestrel: -40, lanewatch: -15, civ: 10 }, heat: 3, post: [-644, 1577] },
   { id: 't_clowns', fac: 'clowns', name: 'Exhibition midway', who: 'THE KILLER CLOWNS', c: [-844, -1803], r: 42, n: 7, rep: { midway: 15, civ: 10 }, heat: 0 },
+  // m73h: six more (real intersections from the OSM road names in scene.json, snapped to the nearest clear off-road spot) → 9 zones, three per faction
+  { id: 't_riversdale', fac: 'marquee', name: 'Riversdale 20th St strip', who: 'THE OMERTA', c: [-783.4, 1257.2], r: 28, n: 6, rep: { marquee: -30, lanewatch: 15, civ: 5 }, heat: 1, note: 'They have set up behind the Rocksy Theatre.' },
+  { id: 't_caswell', fac: 'marquee', name: 'Caswell Hill, Avenue C', who: 'THE OMERTA', c: [-882.8, 1615.6], r: 28, n: 6, rep: { marquee: -30, lanewatch: 15, civ: 5 }, heat: 1 },
+  { id: 't_downtown', fac: 'kestrel', name: 'Downtown, 2nd Avenue', who: 'TASK FORCE KESTREL', c: [-336, 1190.4], r: 30, n: 7, rep: { kestrel: -40, lanewatch: -15, civ: 10 }, heat: 3 },
+  { id: 't_varsity', fac: 'kestrel', name: 'Varsity View, Clarence & Taylor', who: 'TASK FORCE KESTREL', c: [904.8, -874.3], r: 28, n: 6, rep: { kestrel: -40, lanewatch: -15, civ: 10 }, heat: 3 },
+  { id: 't_buenavista', fac: 'clowns', name: 'Buena Vista, Eastlake & Taylor', who: 'THE KILLER CLOWNS', c: [14.7, -853.8], r: 36, n: 7, rep: { midway: 15, civ: 10 }, heat: 0 },
+  { id: 't_pleasant', fac: 'clowns', name: 'Pleasant Hill, Avenue F', who: 'THE KILLER CLOWNS', c: [-1222, 1271.3], r: 36, n: 7, rep: { midway: 15, civ: 10 }, heat: 0 },
 ];
-function bannerMesh(name = '', who = '') {   // m73g: a big cream banner on a tall pole, a ground ring and a floating name label so the taken zone reads from the street
+function bannerMesh(name = '', who = '') {   // m73g/h: a big cream banner on a 9 m pole (clears the roofs), a ground ring and a floating name label so the taken zone reads from the street
   const c = document.createElement('canvas'); c.width = 256; c.height = 384; const g = c.getContext('2d');
   g.fillStyle = '#efe6cc'; g.fillRect(0, 0, 256, 384); for (let i = 0; i < 1400; i++) { g.fillStyle = `rgba(90,70,40,${Math.random() * 0.1})`; g.fillRect(Math.random() * 256, Math.random() * 384, 3, 3); }
   g.fillStyle = '#26221c'; g.fillRect(0, 0, 256, 26); g.fillRect(0, 358, 256, 26);
@@ -29,11 +36,11 @@ function bannerMesh(name = '', who = '') {   // m73g: a big cream banner on a ta
   const words = name.toUpperCase().split(' '), lines = []; let cur = ''; for (const w of words) { if ((cur + ' ' + w).trim().length > 14) { lines.push(cur); cur = w; } else cur = (cur + ' ' + w).trim(); } lines.push(cur);
   g.font = 'bold 22px Questrial, sans-serif'; lines.slice(0, 3).forEach((l, k) => g.fillText(l, 128, 292 + k * 24));
   const T = new THREE.CanvasTexture(c); T.colorSpace = THREE.SRGBColorSpace; T.magFilter = THREE.NearestFilter;
-  const grp = new THREE.Group(); const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 6.0, 6), pm(0x2e2e2e)); pole.position.y = 3.0; grp.add(pole);
-  const cloth = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 3.0, 6, 1), new THREE.MeshBasicMaterial({ map: T, side: THREE.DoubleSide })); cloth.position.set(1.1, 4.1, 0); grp.add(cloth); grp.userData.cloth = cloth;
+  const grp = new THREE.Group(); const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 9.0, 6), pm(0x2e2e2e)); pole.position.y = 4.5; grp.add(pole);
+  const cloth = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 3.0, 6, 1), new THREE.MeshBasicMaterial({ map: T, side: THREE.DoubleSide })); cloth.position.set(1.1, 7.0, 0); grp.add(cloth); grp.userData.cloth = cloth;
   const ring = new THREE.Mesh(new THREE.RingGeometry(1.0, 1.55, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xe8b848, transparent: true, opacity: 0.55, depthWrite: false })); ring.position.y = 0.06; grp.add(ring);
   const lc = document.createElement('canvas'); lc.width = 512; lc.height = 96; const l = lc.getContext('2d'); l.font = 'bold 44px Questrial, sans-serif'; l.textAlign = 'center'; l.lineWidth = 8; l.strokeStyle = '#000'; l.strokeText(`TAKEN · ${name.toUpperCase()}`, 256, 62, 500); l.fillStyle = '#ffe2a0'; l.fillText(`TAKEN · ${name.toUpperCase()}`, 256, 62, 500);
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(lc), transparent: true })); sp.scale.set(6.4, 1.2, 1); sp.position.y = 6.9; grp.add(sp);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(lc), transparent: true })); sp.scale.set(7.2, 1.35, 1); sp.position.y = 9.9; grp.add(sp);
   return grp;
 }
 function checkpointPost(scene, ground, x, y) {   // sandbag ring, tent, boom gate beside the road (never in the lanes), sign
@@ -68,7 +75,13 @@ export function buildTurf(CL) {
   // the banner / tribute point: the nearest clear, off-road spot to the zone centre (never in a lane, never inside a collider)
   function bannerSpot(z) { const [cx, cy] = z.d.c, c = CL.col; const clear = (x, y) => { for (const [dx, dy] of [[0, 0], [1.6, 0], [-1.6, 0], [0, 1.6], [0, -1.6]]) if (roadAt(x + dx, y + dy) != null) return false;
       if (c) for (const o of c.query(x, y)) { if (o.t === 1) { if (Math.hypot(x - o.x, y - o.y) < (o.r || 0.5) + 1.4) return false; } else if (o.t === 0 && distSeg(x, y, o) < 1.6) return false; } return true; };
-    for (let r = 0; r <= 40; r += 2) for (let k = 0; k < (r ? 16 : 1); k++) { const a = k / 16 * Math.PI * 2 + r * 0.37, x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r; if (clear(x, y)) return [x, y]; }
+    // m73h: from the spot, how many of 16 rays reach a road within 14 m without crossing a roof-height wall/prop? (a banner you can see from the street)
+    const tall = (px, py) => { if (c) for (const o of c.query(px, py)) { if ((o.zTop ?? 99) < 2.6) continue; if (o.t === 1 ? Math.hypot(px - o.x, py - o.y) < (o.r || 0.5) + 0.2 : (o.t === 0 && distSeg(px, py, o) < 0.5)) return true; } return false; };
+    const rays = (x, y) => { let n = 0, vp = null, vd = 99; for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a); for (let s = 1.5; s <= 14; s += 1) { const px = x + ca * s, py = y + sa * s; if (tall(px, py)) break; if (roadAt(px, py) != null) { n++; if (s < vd && s >= 3) { vd = s; vp = [x + ca * (s + 1.2), y + sa * (s + 1.2)]; } break; } } } return { n, vp }; };
+    let fb = null, tries = 0;
+    for (let r = 0; r <= 44; r += 2) for (let k = 0; k < (r ? 16 : 1); k++) { const a = k / 16 * Math.PI * 2 + r * 0.37, x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r; if (!clear(x, y)) continue; fb ||= [x, y, null]; if (++tries > 45) break;
+      const q = rays(x, y); if (q.n >= 2 && q.vp) { z.vp = q.vp; return [x, y]; } if (q.vp && !fb[2]) fb = [x, y, q.vp]; }
+    if (fb) { z.vp = fb[2]; return [fb[0], fb[1]]; }
     return [cx, cy]; }
   for (const z of Z) {
     z.bp = bannerSpot(z);
@@ -78,13 +91,13 @@ export function buildTurf(CL) {
       do: () => { const s = C.turf[z.d.id], n = Math.floor(s.till || 0); if (n <= 0) { CL.pop('No tribute yet'); return; } s.till -= n; caps.add(n); CL.pop(`+${fmt(n)} caps tribute from ${z.d.name}`, '#ffe2a0'); } });
   }
   function muster(z) { z.phase = 'contest'; z.def = []; const [cx, cy] = z.d.c; for (let i = 0; i < z.d.n; i++) { const a = i / z.d.n * Math.PI * 2, r = z.d.r * (0.35 + Math.random() * 0.5); const n = spawnFoe(z, cx + Math.cos(a) * r, cy + Math.sin(a) * r); n && z.def.push(n); }
-    const lt = spawnFoe(z, cx + 2, cy + 1, true); lt && z.def.push(lt); CL.pop(`${z.d.who} TURF — ${z.d.name}: take it`, '#ff8060'); }
+    const lt = spawnFoe(z, cx + 2, cy + 1, true); lt && z.def.push(lt); CL.pop(`${z.d.who} TURF — ${z.d.name}: take it${z.d.note ? ' ' + z.d.note : ''}`, '#ff8060'); }
   function wave(z, k) { const [cx, cy] = z.d.c; for (let i = 0; i < k; i++) { const a = Math.random() * Math.PI * 2; const n = spawnFoe(z, cx + Math.cos(a) * (z.d.r + 25), cy + Math.sin(a) * (z.d.r + 25)); n && z.wave.push(n); } CL.pop(`Counter-attack — hold ${z.d.name}!`, '#ff6040'); }
   function clear(list) { for (const n of list) if (!n.userData.dead) { const i = life.npcs.indexOf(n); if (i >= 0) life.npcs.splice(i, 1); scene.remove(n); } list.length = 0; }
   function capture(z) { z.phase = 'idle'; C.turf[z.d.id] = { owner: 'player', t: now(), till: 0, last: now(), retakeAt: now() + (40 + Math.random() * 20) * 60e3 };
-    for (const [f, v] of Object.entries(z.d.rep)) SV.rep[f] = Math.max(-100, Math.min(100, (SV.rep[f] || 0) + v)); if (z.d.heat) CL.heat?.add(z.d.heat, `you took ${z.d.name} from Kestrel`);
-    z.banner.visible = true; z.wave.length = 0; CL.save(); CL.pop(`TURF TAKEN — ${z.d.name}`, '#ffe2a0'); }
-  const API = { Z, ZONES, muster, capture, wave, get fighting() { return Z.some(z => z.phase === 'contest' || z.phase === 'hold' || z.phase === 'defend'); },
+    for (const [f, v] of Object.entries(z.d.rep)) SV.rep[f] = Math.max(-100, Math.min(100, (SV.rep[f] || 0) + v)); if (z.d.heat) CL.heat?.add(z.d.heat, `you took ${z.d.name} from ${z.d.who}`);
+    z.banner.visible = true; z.wave.length = 0; CL.save(); CL.pop(`TURF TAKEN — ${z.d.name} (${Z.filter(q => owned(q)).length}/${Z.length} zones yours)`, '#ffe2a0'); }
+  const API = { Z, ZONES, get count() { return Z.filter(q => owned(q)).length; }, muster, capture, wave, get fighting() { return Z.some(z => z.phase === 'contest' || z.phase === 'hold' || z.phase === 'defend'); },
     update(dt) {
       const t = now(), inside = !!CL.INT?.inside || !!CL.PH?.state?.inside; let show = null;
       for (const z of Z) { const [cx, cy] = z.d.c, d = Math.hypot(P.p.x - cx, P.p.y - cy);

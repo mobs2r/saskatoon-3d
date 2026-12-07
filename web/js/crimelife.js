@@ -34,6 +34,10 @@ export function installCrimeLife({ scene, ground, player: P, MS, INT, PH, DAY, l
   Object.assign(fade.style, { position: 'fixed', inset: '0', background: '#000', opacity: '0', pointerEvents: 'none', transition: 'opacity 0.6s', zIndex: 41 });
   document.body.appendChild(fade);
   const acts = []; let target = null; let CL = null;
+  // m73h prompt-bleed fix: P.pops (the HUD pop-ups) only age inside Player.update, which is skipped while driving (and during holds / fixed cams), so a pop
+  // shown in a car (the Vlad's Auto bay hint, 'E — get out') hung on screen until you stepped out. Age them here whenever Player.update did not run.
+  { const u0 = P.update; if (typeof u0 === 'function' && !u0.__pops) { P.update = function (...a) { this._upd = 1; return u0.apply(this, a); }; P.update.__pops = true; } }
+  const agePops = (dt) => { if (P._upd) { P._upd = 0; return; } if (P.pops?.length) { for (const q of P.pops) q.life -= dt; P.pops = P.pops.filter(q => q.life > 0); } };
   const busy = () => CL?.panelOpen || P.driving || window.__INV?.open || MS.blocking || window.__DOORT?.active || P.paused || P.mode === 'skate' && Math.abs(P.v || 0) > 2;
   function near(a) {
     if (a.when && !a.when()) return -1;
@@ -108,5 +112,5 @@ export function installCrimeLife({ scene, ground, player: P, MS, INT, PH, DAY, l
   try { CL.tune = buildTuning(CL); } catch (er) { console.warn('tune', er); }
   try { CL.coop = installCoop(CL); } catch (er) { console.warn('coop', er); }
   CL.bi = null; buildBreakIns(CL).then(b => { CL.bi = b; }).catch(er => console.warn('breakins', er));
-  return { CL, update(dt) { tick(); CL.safe?.update?.(dt); CL.biz?.update?.(dt); CL.bi?.update?.(dt); CL.heat?.update?.(dt); CL.turf?.update?.(dt); CL.tune?.update?.(dt); CL.coop?.update?.(dt); } };
+  return { CL, update(dt) { agePops(dt); tick(); CL.safe?.update?.(dt); CL.biz?.update?.(dt); CL.bi?.update?.(dt); CL.heat?.update?.(dt); CL.turf?.update?.(dt); CL.tune?.update?.(dt); CL.coop?.update?.(dt); } };
 }

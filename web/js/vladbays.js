@@ -79,5 +79,5 @@ export function buildVladBays({ scene, col, ground, GAS, VEH, life, player }) {
     if (!it.can) return render(v, 'Maxed out.'); if (S().cash < it.p) return render(v, `<span style="color:#f96">Need ${it.p} caps</span>`);
     S().cash -= it.p; const m = it.go(); try { Save.save(S()); } catch (er) {} window.__RADIO?.sfx?.('spray'); render(v, m); }, true);
   return { grp, lights, BAYS, inBay, paint, COLS,
-    update(dt) { const v = cur(); if (!v) { if (open) close(); hintT = 0; return; } if (!open && hintT <= 0) { player?.pop?.("T — Vlad's Auto (paint · tune · armour · repair)", 2.5); hintT = 6; } hintT -= dt; } };
+    update(dt) { const v = cur(); if (!v) { if (open) close(); if (hintT > 0 && player?.pops) player.pops = player.pops.filter(q => !/Vlad's Auto \(paint/.test(q.t)); hintT = 0; return; } if (!open && hintT <= 0) { player?.pop?.("T — Vlad's Auto (paint · tune · armour · repair)", 2.5); hintT = 6; } hintT -= dt; } };
 }
