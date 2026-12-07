@@ -167,10 +167,13 @@ export function buildNaturists({ scene, ground, col, life, MS, E }) {
   const feminize = (g, skin, hairc) => {
     const B = g.userData.rig?.bones; if (!B) return;
     const sc = (n, x, y, z) => { if (B[n]) { B[n].scale.x *= x; B[n].scale.y *= y; B[n].scale.z *= z; } };
-    sc('pelvis', 1.14, 1.0, 1.10); sc('Hips', 1.12, 1.0, 1.08);
-    sc('spine_01', 0.90, 1.0, 0.88);
-    sc('clavicle_l', 0.90, 1, 0.94); sc('clavicle_r', 0.90, 1, 0.94);
-    sc('upperarm_l', 0.88, 0.95, 0.88); sc('upperarm_r', 0.88, 0.95, 0.88);
+    const applyFem = () => {
+      sc('pelvis', 1.14, 1.0, 1.10); sc('Hips', 1.12, 1.0, 1.08);
+      sc('spine_01', 0.90, 1.0, 0.88);
+      sc('clavicle_l', 0.90, 1, 0.94); sc('clavicle_r', 0.90, 1, 0.94);
+      sc('upperarm_l', 0.88, 0.95, 0.88); sc('upperarm_r', 0.88, 0.95, 0.88);
+    };
+    applyFem(); g.userData._fem = applyFem;   // m70d: the lying pose resets the skeleton each frame (skeleton.pose() also resets bone scale), so it re-applies this
     // modest breast volume: flattened ellipsoids, no nipple tip; leaves sit on top
     const br = new THREE.SphereGeometry(0.085, 8, 6); br.scale(1.05, 0.82, 0.72);
     const skinM = new THREE.MeshBasicMaterial({ color: skin ?? 0xe8a48c });
@@ -187,20 +190,24 @@ export function buildNaturists({ scene, ground, col, life, MS, E }) {
     const hold = new THREE.Group(); hold.name = 'lie-hold';
     r.model.parent.add(hold); hold.add(r.model);
     hold.rotation.x = -Math.PI / 2;
-    hold.position.set(0, 0.14, 0.95);   // origin was at the feet; slide so the back rests on the towel
+    // m70d: the rig model is built with rotation.y = PI/2 (npc.js), so its chest faced sideways after the hold and the sunbather lay on her side
+    // (twisted torso, one arm/leg up, leaves floating). Zero it so the chest faces up; feet at +z, head at -z.
+    r.model.rotation.y = 0;
+    hold.position.set(0, 0.2, 0.95);   // origin was at the feet; centre the 1.7 m body on the 1.9 m towel with the back just above the cloth
     r._lied = true;
     g.userData.lie = true; g.userData.idle = true; g.userData.wander = false;
-    // m70c: don't leave Idle_Loop playing (that standing weight-shift is the awkward knee-up / splay).
-    // Reset to bind pose each frame, then a relaxed flat-on-back: legs almost straight, arms down by the sides, head slightly turned.
+    // Reset to bind pose every frame (after the idle clip), then a relaxed supine pose. Offline probe of player.glb: bone-local X swings an arm
+    // in the lying plane toward the feet, Z lifts/lowers it; -1.05 rad puts the hands beside the hips (0.5 m out, 0.13 up), legs straight and slightly apart.
     g.userData.poseFn = (rig) => {
-      if (!rig._sk) { rig._sk = []; rig.model.traverse(o => { if (o.isSkinnedMesh && o.skeleton && !rig._sk.includes(o.skeleton)) rig._sk.push(o.skeleton); }); } for (const s of rig._sk) s.pose();   // m70c3/m70c4: rig.sm was undefined, so the Idle_Loop knee-up stayed; reset every skeleton to bind each frame
+      if (!rig._sk) { rig._sk = []; rig.model.traverse(o => { if (o.isSkinnedMesh && o.skeleton && !rig._sk.includes(o.skeleton)) rig._sk.push(o.skeleton); }); }
+      for (const s of rig._sk) s.pose();
+      g.userData._fem?.();   // m70d: put the woman's hip/chest/arm scaling back so the leaf covers sit on the body instead of floating off a slimmer hip
       const B = rig.bones; if (!B) return;
       const rot = (n, ax, ang) => { if (B[n]) { const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(...ax), ang); B[n].quaternion.premultiply(q); } };
-      rot('upperarm_l', [0, 0, 1], 1.6); rot('upperarm_r', [0, 0, -1], 1.6);   // m70c5: with the sunbather lying down 0 rad points the arm straight up, 1.25 left it half raised; ~1.6 lays it along the body
-      rot('lowerarm_l', [1, 0, 0], -0.4); rot('lowerarm_r', [1, 0, 0], -0.4);
-      rot('thigh_l', [0, 0, 1], 0.06); rot('thigh_r', [0, 0, 1], -0.06);
-      rot('calf_l', [1, 0, 0], 0.08); rot('calf_r', [1, 0, 0], 0.08);
-      rot('neck_01', [0, 1, 0], 0.28);
+      rot('upperarm_l', [1, 0, 0], -1.4); rot('upperarm_r', [1, 0, 0], -1.4);   // m70d2: -1.05 left the hands 0.5 m out (one read as sticking out); -1.4 rests them just off the hips
+      rot('upperarm_l', [0, 0, 1], 0.3); rot('upperarm_r', [0, 0, 1], -0.3);
+      rot('thigh_l', [0, 0, 1], 0.06); rot('thigh_r', [0, 0, -1], 0.06);
+      rot('neck_01', [0, 1, 0], 0.15);
     };
   };
   const mk = (i, o, x, y, yaw, opt = {}) => {
@@ -216,8 +223,8 @@ export function buildNaturists({ scene, ground, col, life, MS, E }) {
   };
   const sit = 'Sitting_Idle_Loop', people = [];
   // sunbathers: one woman lying on a towel, one man sitting
-  { const [u, v, a] = TW[0]; const p = L(u, v); people.push(mk(4, { female: true, top: true, lie: true }, p[0], p[1], -(A + a) + Math.PI, { idle: true })); }
-  { const [u, v, a] = TW[1]; const p = L(u, v); people.push(mk(5, { idle: sit, idleClip: sit, top: false }, p[0], p[1], -(A + a) + Math.PI, { idle: true })); }
+  { const [u, v, a] = TW[0]; const p = L(u, v); people.push(mk(4, { female: true, top: true, lie: true }, p[0], p[1], A + a + Math.PI / 2, { idle: true }   /* m70d: yaw = the towel box's rotateY, so the body lies along the towel */)); }
+  { const [u, v, a] = TW[1]; const p = L(u, v); people.push(mk(5, { idle: sit, idleClip: sit, top: false }, p[0], p[1], A + a + Math.PI / 2, { idle: true }   /* m70d: yaw = the towel box's rotateY, so the body lies along the towel */)); }
   // by the fire (one woman, one man)
   [[-2.7, 0.2, 2, true], [2.5, -0.5, 6, false]].forEach(([u, v, i, female]) => { const p = L(u, v), q = FIRE; people.push(mk(i, { idle: sit, idleClip: sit, top: female, female }, p[0], p[1], Math.atan2(q[1] - p[1], q[0] - p[0]), { idle: true })); });
   const VB = [[-2.4, -2.2, 3, false], [-3.2, 1.6, 1, true], [2.6, -1.6, 7, true], [3.4, 2.0, 8, false]];
