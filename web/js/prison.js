@@ -300,9 +300,46 @@ function sealInmateGeo(src) {
     }
   }
 
+  // m70b4: the ankle where the jeans hem meets the boot top kept 6 original open edges (3 per ankle, y≈0.13–0.20). They are the white
+  // triangle at the top of the near boot on land_walk. Cap each remaining jeans/boots polyline with a fan whose centre sits just inside the leg.
+  for (let pass = 0; pass < 2; pass++) {
+    const edges = boundEdges(weldCanon()).filter(([a, b]) => { const y = (py(a) + py(b)) / 2; const ka = kn(a), kb = kn(b); return y > 0.10 && y < 0.26 && (ka === 'boots' || ka === 'jeans') && (kb === 'boots' || kb === 'jeans'); });
+    const adj = new Map();
+    const addE = (a, b) => { if (!adj.has(a)) adj.set(a, []); adj.get(a).push(b); };
+    for (const [a, b] of edges) { addE(a, b); addE(b, a); }
+    const seen = new Set();
+    for (const start of adj.keys()) {
+      if (seen.has(start)) continue;
+      const comp = [start]; seen.add(start);
+      for (let i = 0; i < comp.length; i++) for (const q of (adj.get(comp[i]) || [])) if (!seen.has(q)) { seen.add(q); comp.push(q); }
+      const ends = comp.filter((i) => (adj.get(i) || []).length === 1);
+      if (ends.length < 1 || comp.length < 2) continue;
+      const path = [ends[0]];
+      let prev = -1, cur = ends[0];
+      for (let g = 0; g < 40; g++) { const nxts = (adj.get(cur) || []).filter((q) => q !== prev); if (!nxts.length) break; prev = cur; cur = nxts[0]; path.push(cur); }
+      if (path.length < 2) continue;
+      let cx = 0, cy = 0, cz = 0;
+      for (const i of path) { cx += pos[i * 3]; cy += pos[i * 3 + 1]; cz += pos[i * 3 + 2]; }
+      const m = path.length; cx /= m; cy /= m; cz /= m;
+      const side = pos[path[0] * 3] >= 0 ? 1 : -1;
+      let ax = 0, az = 0, ac = 0;
+      for (let i = 0; i < n; i++) if (kn(i) === 'boots' && py(i) > 0.08 && py(i) < 0.13 && pos[i * 3] * side > 0) { ax += pos[i * 3]; az += pos[i * 3 + 2]; ac++; }
+      if (ac) { ax /= ac; az /= ac; cx += (ax - cx) * 0.35; cz += (az - cz) * 0.35; }
+      const bootIdx = path.find((i) => kn(i) === 'boots') ?? path[0];
+      const mid = addVert(bootIdx, cx, cy, cz, 0, 0, 0);
+      for (let k = 0; k < path.length - 1; k++) addTri(mid, path[k], path[k + 1]);
+      addTri(mid, path[m - 1], path[0]);
+    }
+  }
+
   // m70b3: no extra convex-hull sole disc. The m70b2 hull fan (and the m70b 12-gon)
   // added a new open rim or hull-chords; loop caps + polyline caps close real sole holes
   // without a detached plate, pancake, or flipper.
+
+  // m70b4: boots are double-sided by duplication. Several small stitch/cap triangles on the inner foot are wound away from the camera, so FrontSide
+  // culls them and the white ice shows through as the last glints/wedges. A reversed copy of every all-boot triangle (same verts, same skinning)
+  // fills those without DoubleSide on the whole suit (the head interiors are pale and must stay culled).
+  { const nT = iv.length; for (let q = 0; q < nT; q += 3) { const a = iv[q], b = iv[q + 1], c = iv[q + 2]; if (kn(a) === 'boots' && kn(b) === 'boots' && kn(c) === 'boots') iv.push(a, c, b); } }
 
   mergeSplitNormals();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
