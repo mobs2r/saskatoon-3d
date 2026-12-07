@@ -3,6 +3,7 @@
 // over the groin on everyone and over the chest on the women; the player mesh has no nipples or genitals.
 // m70: real maple silhouettes (not brief-shaped patches), a female body variant, a visible volleyball net,
 // pale sand on the camp shore, and a lying-down sunbathing pose. Modest leaves. Faction 'naturists'.
+// m70c: grainy pale-tan shore (not highlighter yellow), relaxed flat-on-back sunbather, slatted chairs off the towel.
 import * as THREE from 'three';
 import { Kit, mat, basic, signTex, ctex, rng } from './kit3.js';
 import { makePerson } from './life.js';
@@ -116,7 +117,26 @@ export function buildNaturists({ scene, ground, col, life, MS, E }) {
     K.box(p[0], p[1], z + 1.85, 2.9, 2.8, 0.05, tarpM, { a: A + Math.PI / 2, rx: 0.0 }); K.box(p[0] - tx * 1.25, p[1] - ty * 1.25, z, 0.1, 2.9, 1.6, canvasM, { a: A + Math.PI / 2 }); }
   { const p = L(-7.5, 2.4); K.box(p[0], p[1], gz(p[0], p[1]), 0.8, 0.5, 0.45, cooler, { a: A + 0.3, c: true }); K.box(p[0], p[1], gz(p[0], p[1]) + 0.45, 0.82, 0.52, 0.08, coolerW, { a: A + 0.3 });
     const q = L(3.6, 6.0); K.box(q[0], q[1], gz(q[0], q[1]), 0.34, 0.2, 0.2, radioM, { a: A }); K.box(q[0], q[1], gz(q[0], q[1]) + 0.2, 0.1, 0.1, 0.3, metal, { a: A }); }
-  for (const [u, v, a] of [[-3.4, 3.1, 0.2], [3.0, 3.4, -0.3]]) { const p = L(u, v), z = gz(p[0], p[1]); K.box(p[0], p[1], z, 0.6, 0.6, 0.06 + 0.3, M(0x2a6a3a), { a: A + a }); K.box(p[0] - Math.cos(A + a) * 0.3, p[1] - Math.sin(A + a) * 0.3, z, 0.06, 0.6, 0.8, M(0x2a6a3a), { a: A + a }); }
+  // m70c: slatted lawn chairs, moved off the lying sunbather (was a green block on TW[0])
+  { const green = M(0x2a6a3a), frame = M(0x1e4a28);
+    const lawnChair = (u, v, a) => {
+      const p = L(u, v), z = gz(p[0], p[1]), ang = A + a;
+      const fx = Math.cos(ang), fy = Math.sin(ang), sx = -Math.sin(ang), sy = Math.cos(ang);
+      for (const du of [-0.22, 0.22]) for (const dv of [-0.20, 0.20]) {
+        K.cyl(p[0] + fx * du + sx * dv, p[1] + fy * du + sy * dv, z, 0.025, 0.34, frame, { seg: 5 });
+      }
+      for (let i = 0; i < 6; i++) {
+        const t = (i - 2.5) * 0.078;
+        K.box(p[0] + fx * t, p[1] + fy * t, z + 0.34, 0.54, 0.055, 0.03, green, { a: ang });
+      }
+      for (let i = 0; i < 6; i++) {
+        const t = (i - 2.5) * 0.072;
+        const bx = p[0] - fx * 0.28 + sx * t, by = p[1] - fy * 0.28 + sy * t;
+        K.box(bx, by, z + 0.38, 0.05, 0.04, 0.62, green, { a: ang, rx: -0.28 });
+      }
+    };
+    lawnChair(-1.6, 5.2, 0.4); lawnChair(3.2, 5.0, -0.25);
+  }
   { const p = L(-18, 2), z = gz(p[0], p[1]), a0 = A + Math.PI / 2;
     for (const s of [-1, 1]) { const q = [p[0] + nx * 1.1 * s, p[1] + ny * 1.1 * s]; K.cyl(q[0], q[1], gz(q[0], q[1]) - 0.1, 0.07, 2.4, wood, { seg: 6, c: true }); }
     const st = signTex(512, 256, '#d8c690', [{ t: 'BARE BUM BEACH', size: 52, color: '#3a2a18', y: 66 }, { t: 'CLOTHING OPTIONAL', size: 38, color: '#a83a22', y: 132 }, { t: '(maple leaves mandatory · be nice · no phones)', size: 21, color: '#3a2a18', y: 186 }, { t: '~ the naturalists ~', size: 26, color: '#2a5a2a', y: 224 }], { border: '#5a3a1c', bw: 10, grime: 60 });
@@ -167,9 +187,21 @@ export function buildNaturists({ scene, ground, col, life, MS, E }) {
     const hold = new THREE.Group(); hold.name = 'lie-hold';
     r.model.parent.add(hold); hold.add(r.model);
     hold.rotation.x = -Math.PI / 2;
-    hold.position.set(0, 0.16, 0.9);   // origin was at the feet; slide so the back rests on the towel
+    hold.position.set(0, 0.14, 0.95);   // origin was at the feet; slide so the back rests on the towel
     r._lied = true;
     g.userData.lie = true; g.userData.idle = true; g.userData.wander = false;
+    // m70c: don't leave Idle_Loop playing (that standing weight-shift is the awkward knee-up / splay).
+    // Reset to bind pose each frame, then a relaxed flat-on-back: legs almost straight, arms down by the sides, head slightly turned.
+    g.userData.poseFn = (rig) => {
+      if (!rig._sk) { rig._sk = []; rig.model.traverse(o => { if (o.isSkinnedMesh && o.skeleton && !rig._sk.includes(o.skeleton)) rig._sk.push(o.skeleton); }); } for (const s of rig._sk) s.pose();   // m70c3/m70c4: rig.sm was undefined, so the Idle_Loop knee-up stayed; reset every skeleton to bind each frame
+      const B = rig.bones; if (!B) return;
+      const rot = (n, ax, ang) => { if (B[n]) { const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(...ax), ang); B[n].quaternion.premultiply(q); } };
+      rot('upperarm_l', [0, 0, 1], 1.6); rot('upperarm_r', [0, 0, -1], 1.6);   // m70c5: with the sunbather lying down 0 rad points the arm straight up, 1.25 left it half raised; ~1.6 lays it along the body
+      rot('lowerarm_l', [1, 0, 0], -0.4); rot('lowerarm_r', [1, 0, 0], -0.4);
+      rot('thigh_l', [0, 0, 1], 0.06); rot('thigh_r', [0, 0, 1], -0.06);
+      rot('calf_l', [1, 0, 0], 0.08); rot('calf_r', [1, 0, 0], 0.08);
+      rot('neck_01', [0, 1, 0], 0.28);
+    };
   };
   const mk = (i, o, x, y, yaw, opt = {}) => {
     const female = !!o.female, lie = !!o.lie;

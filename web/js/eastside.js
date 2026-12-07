@@ -66,6 +66,28 @@ function siltTex() {
   tex.generateMipmaps = true; tex.needsUpdate = true;
   siltTex._t = tex; return tex;
 }
+// m70c: grainy desaturated pale-tan for Bare Bum Beach (m70 silt+hot tint read as highlighter yellow)
+function campSandTex() {
+  if (campSandTex._t) return campSandTex._t;
+  const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+  const g = c.getContext('2d');
+  const img = g.createImageData(256, 256), d = img.data;
+  const hsh = (x, y) => { const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return v - Math.floor(v); };
+  for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
+    const n = 0.42 * hsh(x * 0.28, y * 0.28) + 0.32 * hsh(x * 0.85 + 4, y * 0.9) + 0.18 * hsh(x * 2.4, y * 2.1) + 0.08 * hsh(x * 7.1 + y * 0.3, y * 6.4);
+    const i = (y * 256 + x) * 4;
+    // pale tan, pulled off yellow: more grey-brown grain
+    // m70c2: greyer, the warm sun + tint was pushing it orange
+    d[i] = 166 + n * 34; d[i + 1] = 160 + n * 30; d[i + 2] = 150 + n * 26; d[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = true; tex.needsUpdate = true;
+  campSandTex._t = tex; return tex;
+}
 
 export const FINE = [-1672, -1628, 610, 1140];
 // m52: shared so buildEastSide and buildCoastProps can both skip / cover the same Hampton + north-join boxes
@@ -917,9 +939,9 @@ K.box(x, y, z, lx, ly, h, wm, { a, c: true, rep: 3 }); K.box(x, y, z + h, lx + 0
   // m70: the SW beach (Bare Bum Beach, s 33300–39000) uses smooth silt, not T.dirt cobble.
   { const smap = seamlessMap(T.dirt); smap.minFilter = smap.magFilter = THREE.LinearFilter; smap.generateMipmaps = false;
     const sand = mat({ map: smap, tint: 0xd6c09a, vertexColors: true }); sand.polygonOffset = true; sand.polygonOffsetFactor = -2; sand.polygonOffsetUnits = -4;
-    const swSand = mat({ map: siltTex(), tint: 0xf2e4c2, vertexColors: true, upFlat: true }); swSand.polygonOffset = true; swSand.polygonOffsetFactor = -3; swSand.polygonOffsetUnits = -6;
+    const swSand = mat({ map: campSandTex(), tint: 0xbdb5a4, vertexColors: true, upFlat: true }); swSand.polygonOffset = true; swSand.polygonOffsetFactor = -3; swSand.polygonOffsetUnits = -6;
     const nZ = (x, y) => Math.sin(x * 0.37 + y * 0.21) * 0.035 + Math.sin(x * 0.11 - y * 0.17) * 0.025;
-    const dress = (sA, sB, material, name, boost) => {
+    const dress = (sA, sB, material, name, boost, wetK = [0.10, 0.06, 0.02]) => {
       const pos = [], uv = [], colA = [], idx = []; let prevN = 0;
       for (let s = sA; s <= sB + 0.1; s += 2) {
         const t = typeAt(Math.min(s, L - 0.01)), dMax = t === 'beach' ? 28 : t === 'bank' ? 16 : 0;
@@ -931,7 +953,7 @@ K.box(x, y, z, lx, ly, h, wm, { a, c: true, rep: 3 }); K.box(x, y, z + h, lx + 0
           const [x, y] = at(s, d), z = Math.max(0.18, ground.at(x, y) + 0.05 + nZ(x, y));
           const wet = Math.max(0, Math.min(1, 1 - (d + 0.5) / 5));
           pos.push(x, z, -y); uv.push((x * 0.574 + y * 0.819) / 17, (-x * 0.819 + y * 0.574) / 17);
-          colA.push((1.08 - 0.10 * wet) * boost[0], (1.04 - 0.06 * wet) * boost[1], (0.96 - 0.02 * wet) * boost[2]);
+          colA.push((1.08 - wetK[0] * wet) * boost[0], (1.04 - wetK[1] * wet) * boost[1], (0.96 - wetK[2] * wet) * boost[2]);
         }
         if (prevN === n) { const b0 = pos.length / 3 - n, a0 = b0 - n; for (let j = 0; j < nD; j++) idx.push(a0 + j, b0 + j, a0 + j + 1, a0 + j + 1, b0 + j, b0 + j + 1); }
         prevN = n;
@@ -941,7 +963,7 @@ K.box(x, y, z, lx, ly, h, wm, { a, c: true, rep: 3 }); K.box(x, y, z + h, lx + 0
         const me = new THREE.Mesh(g, material); me.name = name; me.frustumCulled = false; root.add(me); }
     };
     dress(16680, 33298, sand, 'west-sand-dress', [1, 1, 1]);
-    dress(33300, 39000, swSand, 'west-sand-dress-sw', [1.12, 1.10, 1.04]);
+    dress(33300, 39000, swSand, 'west-sand-dress-sw', [1.00, 0.98, 0.95], [0.28, 0.22, 0.14]);   // m70c: pale tan, stronger wet band
     dress(39002, L, sand, 'west-sand-dress-far', [1, 1, 1]);
   }
   // m46: grass dress on the west bluff so 4 m nearest-neighbour landcover + 8 m mesh doesn't read as a blocky quilt
